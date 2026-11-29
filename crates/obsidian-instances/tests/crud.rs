@@ -105,3 +105,26 @@ async fn custom_create_does_not_start_install() {
 	assert!(created.directory.exists());
 	assert!(!manager.status(created.id).await.expect("status").installing);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rcon_ports_are_unique_and_kept_apart_from_game_ports() {
+	let (manager, _paths, db) = open("instances-rcon").await;
+	let owner = add_user(&db, "carol", 3).await;
+	let first = manager.create(request("First", None), owner).await.expect("create first");
+	let second = manager.create(request("Second", None), owner).await.expect("create second");
+	let (first_rcon, second_rcon) = (first.rcon_port.expect("first rcon"), second.rcon_port.expect("second rcon"));
+	assert!(first.rcon_enabled && second.rcon_enabled);
+	assert_ne!(first_rcon, second_rcon);
+	assert!(obsidian_rcon::RCON_PORTS.contains(&first_rcon) && obsidian_rcon::RCON_PORTS.contains(&second_rcon));
+
+	assert!(matches!(manager.create(request("Clash", Some(first_rcon)), owner).await, Err(CommonError::Invalid(_))));
+	assert!(matches!(
+		manager.update(first.id, UpdateInstance { port: Some(second_rcon), ..Default::default() }).await,
+		Err(CommonError::Invalid(_))
+	));
+	let off = manager
+		.update(first.id, UpdateInstance { rcon_enabled: Some(false), ..Default::default() })
+		.await
+		.expect("turn rcon off");
+	assert!(!off.rcon_enabled);
+}

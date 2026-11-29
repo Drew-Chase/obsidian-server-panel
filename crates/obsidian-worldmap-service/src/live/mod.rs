@@ -8,7 +8,6 @@ mod skins;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,7 +19,6 @@ use obsidian_runner::RunState;
 use obsidian_worldmap::level::discover;
 use obsidian_worldmap::players::{EntityPosition, EntityRotation, PlayerList, parse_list, parse_positions, parse_rotations};
 use serde::Serialize;
-use tokio::net::TcpListener;
 use tokio::time::MissedTickBehavior;
 use utoipa::ToSchema;
 
@@ -40,7 +38,6 @@ const LIST_WAIT: Duration = Duration::from_secs(1);
 const POSITION_WAIT: Duration = Duration::from_secs(1);
 const RCON_RETRY: Duration = Duration::from_secs(10);
 const SKIN_RETRY: Duration = Duration::from_secs(600);
-const FIRST_RCON_PORT: u16 = 25575;
 const DEFAULT_DIMENSION: &str = "minecraft:overworld";
 const DEFAULT_LEVEL: &str = "world";
 const NOT_RUNNING: &str = "The server is not running.";
@@ -161,36 +158,6 @@ impl LiveService {
 
 	pub fn skin_path(&self, name: &str) -> Option<std::path::PathBuf> {
 		skins::is_skin_file(name).then(|| self.skins.path(name))
-	}
-
-	/// Writes the RCON keys into the server's properties. The server reads them when it next starts.
-	pub async fn configure_rcon(&self, id: InstanceId, enabled: bool) -> Result<()> {
-		let mut properties = self.instances.properties(id).await?;
-		if enabled {
-			let taken = self.rcon_ports_elsewhere(id).await?;
-			let current = properties.get("rcon.port").and_then(|port| port.parse::<u16>().ok());
-			let port = match current.filter(|port| !taken.contains(port)) {
-				Some(port) => port,
-				None => free_rcon_port(&taken).await?,
-			};
-			properties.insert("rcon.port".into(), port.to_string());
-			if properties.get("rcon.password").is_none_or(String::is_empty) {
-				properties.insert("rcon.password".into(), obsidian_auth::generate_token());
-			}
-		}
-		properties.insert("enable-rcon".into(), enabled.to_string());
-		self.instances.set_properties(id, properties).await
-	}
-
-	async fn rcon_ports_elsewhere(&self, id: InstanceId) -> Result<HashSet<u16>> {
-		let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, directory FROM instances").fetch_all(self.db.pool()).await?;
-		let mut taken = HashSet::new();
-		for (_, directory) in rows.iter().filter(|(other_id, _)| *other_id != id) {
-			if let Ok(properties) = read_server_properties(Path::new(directory)).await {
-				taken.extend(properties.get("rcon.port").and_then(|port| port.parse::<u16>().ok()));
-			}
-		}
-		Ok(taken)
 	}
 
 	async fn run(self: Arc<Self>) {
@@ -554,13 +521,4 @@ fn now_millis() -> i64 {
 
 fn other(error: impl std::fmt::Display) -> CommonError {
 	CommonError::Other(error.to_string())
-}
-
-async fn free_rcon_port(taken: &HashSet<u16>) -> Result<u16> {
-	for port in FIRST_RCON_PORT..=u16::MAX {
-		if !taken.contains(&port) && TcpListener::bind(("0.0.0.0", port)).await.is_ok() {
-			return Ok(port);
-		}
-	}
-	Err(CommonError::Conflict("no free port is left for RCON".into()))
 }

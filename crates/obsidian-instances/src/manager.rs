@@ -18,7 +18,6 @@ use crate::software::software_change;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
 use crate::store::{self, instance_select};
 
-const DEFAULT_PORT: u16 = 25565;
 const DEFAULT_MEMORY_MIN_MB: u32 = 1024;
 const DEFAULT_MEMORY_MAX_MB: u32 = 2048;
 const MAX_NAME_CHARS: usize = 64;
@@ -115,10 +114,11 @@ impl InstanceManager {
 			None => self.upnp_default().await?,
 		};
 
+		let rcon_port = self.next_rcon_port().await?;
 		let mut tx = self.db.pool().begin().await?;
 		let id: i64 = sqlx::query_scalar(
 			"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
-			 memory_min, memory_max, port, upnp_enabled, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '') RETURNING id",
+			 memory_min, memory_max, port, upnp_enabled, rcon_port, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '') RETURNING id",
 		)
 		.bind(owner)
 		.bind(&name)
@@ -132,6 +132,7 @@ impl InstanceManager {
 		.bind(i64::from(DEFAULT_MEMORY_MAX_MB))
 		.bind(i64::from(port))
 		.bind(upnp_enabled)
+		.bind(i64::from(rcon_port))
 		.fetch_one(&mut *tx)
 		.await?;
 		let directory = self.paths.instance_dir(id);
@@ -221,7 +222,7 @@ impl InstanceManager {
 		};
 		sqlx::query(
 			"UPDATE instances SET name = ?, jvm_args = ?, minecraft_args = ?, memory_min = ?, memory_max = ?, java_runtime_id = ?, \
-			 port = ?, upnp_enabled = ?, auto_start = ?, loader = ?, mc_version = ?, loader_version = ?, \
+			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, loader = ?, mc_version = ?, loader_version = ?, \
 			 java_component = CASE WHEN ? THEN NULL ELSE java_component END, updated_at = unixepoch() WHERE id = ?",
 		)
 		.bind(name)
@@ -232,6 +233,7 @@ impl InstanceManager {
 		.bind(java_runtime_id)
 		.bind(i64::from(port))
 		.bind(patch.upnp_enabled.unwrap_or(current.upnp_enabled))
+		.bind(patch.rcon_enabled.unwrap_or(current.rcon_enabled))
 		.bind(patch.auto_start.unwrap_or(current.auto_start))
 		.bind(software.as_ref().map_or(current.loader, |change| change.loader).to_string())
 		.bind(software.as_ref().map_or_else(|| current.mc_version.clone(), |change| change.mc_version.clone()))
@@ -345,28 +347,6 @@ impl InstanceManager {
 			return Err(CommonError::Forbidden("your instance limit has been reached".into()));
 		}
 		Ok(())
-	}
-
-	async fn ensure_port_free(&self, port: u16, exclude: Option<InstanceId>) -> Result<()> {
-		if port == 0 {
-			return Err(CommonError::Invalid("port must be between 1 and 65535".into()));
-		}
-		let taken: Option<i64> = sqlx::query_scalar("SELECT id FROM instances WHERE port = ? AND id <> ?")
-			.bind(i64::from(port))
-			.bind(exclude.unwrap_or(-1))
-			.fetch_optional(self.db.pool())
-			.await?;
-		match taken {
-			Some(_) => Err(CommonError::Conflict(format!("port {port} is already used by another server"))),
-			None => Ok(()),
-		}
-	}
-
-	pub async fn next_free_port(&self) -> Result<u16> {
-		let used: Vec<i64> = sqlx::query_scalar("SELECT port FROM instances").fetch_all(self.db.pool()).await?;
-		(DEFAULT_PORT..=u16::MAX)
-			.find(|port| !used.contains(&i64::from(*port)))
-			.ok_or_else(|| CommonError::Conflict("no free server ports are left".into()))
 	}
 
 	pub(crate) async fn ensure_java(&self, runtime: i64) -> Result<()> {

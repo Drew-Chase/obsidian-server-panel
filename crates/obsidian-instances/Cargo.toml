@@ -11,11 +11,13 @@ craftping = { workspace = true }
 futures-util = { workspace = true }
 image = { workspace = true }
 java-properties = { workspace = true }
+obsidian-auth = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
 obsidian-java = { workspace = true }
 obsidian-loaders = { workspace = true }
 obsidian-net = { workspace = true }
+obsidian-rcon = { workspace = true }
 obsidian-runner = { workspace = true }
 regex = "1"
 serde = { workspace = true }

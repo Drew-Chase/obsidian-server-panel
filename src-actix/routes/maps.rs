@@ -69,6 +69,9 @@ pub async fn update_map(
 	if update.port.is_some_and(|port| port == instance.port) {
 		return Err(CommonError::Conflict("the map port cannot be the same as the server port".into()).into());
 	}
+	if let Some(port) = update.port {
+		state.instances.ensure_map_port_free(port, id).await?;
+	}
 	let dir = state.paths.instance_dir(id);
 	let Some((relative, text)) = config_text(&dir, kind).await? else {
 		return Err(CommonError::Conflict(format!("start the server once so {} can create its config", kind.label())).into());
@@ -148,6 +151,7 @@ pub async fn update_entry(
 		if port == state.instances.get(id).await?.port {
 			return Err(CommonError::Conflict("the map port cannot be the same as the server port".into()).into());
 		}
+		state.instances.ensure_map_port_free(port, id).await?;
 	}
 	let dir = state.paths.instance_dir(id);
 	let Some((relative, text)) = config_text(&dir, kind).await? else {

@@ -117,12 +117,12 @@ impl WorldMapService {
 
 	pub async fn update_settings(self: &Arc<Self>, id: InstanceId, update: WorldMapSettings) -> Result<WorldMapSettings> {
 		update.validate()?;
-		self.instances.get(id).await?;
+		let instance = self.instances.get(id).await?;
+		if update.rcon && !instance.rcon_enabled {
+			return Err(CommonError::Conflict("turn on RCON for this server before reading players over it".into()));
+		}
 		let previous = settings::load(&self.db, id).await?;
 		settings::save(&self.db, id, &update).await?;
-		if update.rcon != previous.rcon {
-			self.live.configure_rcon(id, update.rcon).await?;
-		}
 		self.reconcile_watch(id).await;
 		if update.enabled && !previous.enabled {
 			self.request(id, BuildMode::Full);

@@ -87,6 +87,7 @@ impl InstanceManager {
 		{
 			tracing::warn!(%error, instance = id, "pre-start hook failed");
 		}
+		self.ensure_rcon_port(id).await?;
 		let instance = self.get(id).await?;
 		self.reserve(id, instance.port)?;
 		match self.launch(&instance).await {
@@ -281,6 +282,7 @@ impl InstanceManager {
 	}
 
 	async fn launch(&self, instance: &Instance) -> Result<mpsc::Receiver<RunnerMsg>> {
+		self.write_managed_properties(instance).await?;
 		let runtime = self.resolve_java(instance).await?;
 		let mut args = load_launch(&instance.directory).await?;
 		args.extend(minecraft_arguments(instance));

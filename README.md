@@ -214,6 +214,11 @@ Then mount it with `-v ./obsidian-data:/data`, or in Compose with
 - **Minecraft ports:** each new instance takes the next free port from 25565
   upwards. With published ports, publish a range that covers as many instances
   as you plan to run. You can change an instance's port in its settings.
+- **RCON ports:** each instance also gets an RCON port from 25600–25699. The
+  panel uses it locally to read TPS and MSPT, so never publish that range.
+  UPnP refuses to forward it, and game ports cannot be set inside it. On a VPS,
+  block the range in the firewall, because Minecraft listens for RCON on every
+  interface unless `server-ip` is set.
 - **UPnP:** UPnP discovery needs the host's network, so the per-instance UPnP
   toggle only works with the [host network](#option-2-host-network) option.
 - **Updates:** Docker builds never update themselves. Pull a new image and

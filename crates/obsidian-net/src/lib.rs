@@ -60,6 +60,9 @@ impl UpnpManager {
 	}
 
 	pub async fn map(&self, port: u16, protocol: Protocol, description: &str) -> Result<()> {
+		if obsidian_rcon::RCON_PORTS.contains(&port) {
+			return Err(CommonError::Invalid(format!("port {port} is reserved for RCON and is never forwarded")));
+		}
 		let gateway = self.gateway().await?;
 		let local = SocketAddr::new(local_ip_address::local_ip().map_err(other)?, port);
 		gateway
@@ -113,6 +116,19 @@ async fn renew(gateway: Arc<Gateway<Tokio>>, protocol: Protocol, port: u16, loca
 		ticker.tick().await;
 		if let Err(error) = gateway.add_port(protocol.into(), port, local, LEASE_SECS, &description).await {
 			tracing::warn!(%error, port, "failed to renew UPnP mapping");
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[tokio::test]
+	async fn never_forwards_an_rcon_port() {
+		for port in [*obsidian_rcon::RCON_PORTS.start(), *obsidian_rcon::RCON_PORTS.end()] {
+			let error = UpnpManager::new().map(port, Protocol::Tcp, "test").await.expect_err("RCON ports are refused");
+			assert!(error.to_string().contains("reserved for RCON"), "{error}");
 		}
 	}
 }

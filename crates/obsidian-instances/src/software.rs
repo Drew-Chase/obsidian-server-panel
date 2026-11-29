@@ -67,6 +67,8 @@ mod tests {
 			memory_max_mb: 2048,
 			port: 25565,
 			upnp_enabled: false,
+			rcon_enabled: true,
+			rcon_port: Some(25600),
 			auto_start: false,
 			icon_path: None,
 			banner_path: None,

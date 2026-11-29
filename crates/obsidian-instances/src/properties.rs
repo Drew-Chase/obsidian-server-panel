@@ -57,6 +57,8 @@ impl InstanceManager {
 			self.update(id, UpdateInstance { port: Some(port), ..Default::default() }).await?;
 		}
 		let instance = self.get(id).await?;
+		let stored = read(&instance.directory).await?;
+		crate::rcon_config::keep_stored(&mut properties, &stored);
 		properties.insert(PORT_KEY.to_owned(), instance.port.to_string());
 		write(&instance.directory, &properties).await
 	}

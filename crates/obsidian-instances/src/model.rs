@@ -23,6 +23,8 @@ pub struct Instance {
 	pub memory_max_mb: u32,
 	pub port: u16,
 	pub upnp_enabled: bool,
+	pub rcon_enabled: bool,
+	pub rcon_port: Option<u16>,
 	pub auto_start: bool,
 	#[schema(value_type = Option<String>)]
 	pub icon_path: Option<PathBuf>,
@@ -82,6 +84,7 @@ pub struct UpdateInstance {
 	pub java_runtime_id: Option<Option<i64>>,
 	pub port: Option<u16>,
 	pub upnp_enabled: Option<bool>,
+	pub rcon_enabled: Option<bool>,
 	pub auto_start: Option<bool>,
 	#[schema(value_type = Option<String>)]
 	pub loader: Option<Loader>,

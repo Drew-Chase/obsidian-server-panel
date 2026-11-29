@@ -2,6 +2,7 @@
 
 mod client;
 mod link;
+mod properties;
 #[cfg(test)]
 mod testing;
 
@@ -10,6 +11,7 @@ use thiserror::Error;
 
 pub use client::RconClient;
 pub use link::RconLink;
+pub use properties::{REDACTED, is_properties_file, redact_properties_text};
 
 #[derive(Debug, Error)]
 pub enum RconError {
@@ -30,3 +32,6 @@ impl From<RconError> for CommonError {
 }
 
 pub type Result<T> = std::result::Result<T, RconError>;
+
+/// The range each server's RCON port is drawn from. UPnP refuses these ports, and game ports never take them.
+pub const RCON_PORTS: std::ops::RangeInclusive<u16> = 25600..=25699;
