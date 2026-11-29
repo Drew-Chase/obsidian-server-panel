@@ -211,11 +211,19 @@ Examples of what to record:
   - `ticks/` runs one probe task per running instance, stored as
     `Live::probe`. It is started in `on_status` on Running and aborted on stop
     or detach. Unknown commands are dropped for the run, so the candidate order
-    in `candidates()` needs no version gate. Parser fixtures in `parse.rs` that
-    are named after a version were captured from a real server. The rest are
-    unverified guesses.
-  - Vanilla RCON command replies are not written to `latest.log`. Only
-    connects and disconnects are, so the probe keeps one connection open.
+    in `candidates()` needs no version gate. Parser fixtures named after a
+    version were captured from real servers: vanilla, Paper and NeoForge, plus
+    spark on Fabric. `forge tps` is unverified, because the Forge installer
+    fails on hosts with zlib-ng.
+  - RCON command replies are not written to `latest.log` on vanilla, Paper or
+    NeoForge. Only connects and disconnects are, so the probe keeps one
+    connection open.
+  - spark is the exception. `spark tps` returns an empty RCON reply, and a
+    worker thread writes the answer to the log. `ticks/spark.rs` reads it from
+    the console, the probe asks at most once a minute and only while a metric
+    is missing, and the lines its own poll causes are hidden from the console
+    tab. Carpet is not supported: 1.20.3+ has no `tick health`, and before
+    that it is unverified.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

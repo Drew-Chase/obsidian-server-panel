@@ -1,17 +1,26 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use obsidian_common::InstanceId;
 use obsidian_rcon::{RconError, RconLink, rcon_address};
 use tokio::time::MissedTickBehavior;
 
-use super::{Combined, Outcome, Plan, TickStatus, candidates};
+use super::{Combined, Outcome, Plan, TickSource, TickStatus, candidates, parse};
 use crate::manager::InstanceManager;
 use crate::properties;
 
 const INTERVAL: Duration = Duration::from_secs(5);
 /// A server that cannot answer within this is lagging badly, so the probe reports no response instead of waiting.
 const COMMAND_LIMIT: Duration = Duration::from_millis(2500);
+/// spark's answer lands in the server log, about nine lines each time, so it is asked rarely.
+const SPARK_EVERY: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spark {
+	Unknown,
+	Present,
+	Missing,
+}
 
 impl InstanceManager {
 	/// Starts reading TPS and MSPT for a running server. Each server has its own task, so a stalled one cannot hold up
@@ -40,15 +49,44 @@ impl InstanceManager {
 		let password = stored.get("rcon.password").cloned().unwrap_or_default();
 		let mut link = RconLink::new(rcon_address(stored.get("server-ip").map(String::as_str), port), password);
 		let mut plan = Plan::new(candidates(instance.loader));
+		let mut spark = Spark::Unknown;
+		let mut spark_asked: Option<Instant> = None;
 		let mut ticker = tokio::time::interval(INTERVAL);
 		ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
 		loop {
 			ticker.tick().await;
-			let outcome = sample(id, &mut plan, &mut link).await;
-			self.update_stats(id, |stats| stats.ticks.record(&outcome, Utc::now().timestamp_millis()));
-			if outcome == Outcome::Unavailable {
+			let native = if plan.exhausted() { Outcome::Unavailable } else { sample(id, &mut plan, &mut link).await };
+			let wants_spark = match native {
+				Outcome::Reading(combined) => combined.incomplete(),
+				Outcome::Unavailable => true,
+				Outcome::NoResponse | Outcome::Waiting => false,
+			};
+			if wants_spark && spark != Spark::Missing && spark_asked.is_none_or(|at| at.elapsed() >= SPARK_EVERY) {
+				spark_asked = Some(Instant::now());
+				spark = self.ask_spark(id, &mut link).await.unwrap_or(spark);
+			}
+			let outcome = if native == Outcome::Unavailable && spark != Spark::Missing { Outcome::Waiting } else { native };
+			self.record_ticks(id, &outcome);
+			if plan.exhausted() && spark == Spark::Missing {
 				return;
 			}
+		}
+	}
+
+	/// Sends `spark tps`. The reply over RCON is empty when spark is installed, and its output follows in the console.
+	async fn ask_spark(&self, id: InstanceId, link: &mut RconLink) -> Option<Spark> {
+		if let Some(live) = self.live().get_mut(&id) {
+			live.spark.expect_poll();
+		}
+		let reply = link.command(TickSource::Spark.command(), COMMAND_LIMIT).await.ok()?;
+		Some(if parse::is_unknown_command(&reply) { Spark::Missing } else { Spark::Present })
+	}
+
+	fn record_ticks(&self, id: InstanceId, outcome: &Outcome) {
+		let now = Utc::now().timestamp_millis();
+		if let Some(live) = self.live().get_mut(&id) {
+			let spark = live.spark.last;
+			live.stats.ticks.record(outcome, spark, now);
 		}
 	}
 }

@@ -341,11 +341,13 @@ impl InstanceManager {
 			if let Some(tps) = ticks::console_tps(&text) {
 				entry.stats.ticks.console_tps = Some(tps);
 			}
+			let polled_spark = !replayed && entry.spark.observe(&text, Utc::now().timestamp_millis());
 			if !replayed && ticks::is_lag_warning(&text) {
 				entry.stats.ticks.mark_lag(Utc::now().timestamp_millis());
 			}
 			entry.roster.observe(&text);
-			let hidden = (replayed && self.replay_filter.get().is_some_and(|hides| hides(&text)))
+			let hidden = polled_spark
+				|| (replayed && self.replay_filter.get().is_some_and(|hides| hides(&text)))
 				|| entry.console_filter.as_ref().is_some_and(|filter| filter.hides(&text));
 			if !hidden {
 				entry.push_console(text.clone());
@@ -367,6 +369,7 @@ impl InstanceManager {
 			if !live::is_active(status.state) {
 				entry.stats = InstanceStats::default();
 				entry.roster.clear();
+				entry.spark = Default::default();
 				if let Some(probe) = entry.probe.take() {
 					probe.abort();
 				}

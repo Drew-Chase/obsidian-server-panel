@@ -2,6 +2,7 @@
 
 mod parse;
 mod probe;
+mod spark;
 
 use std::collections::VecDeque;
 
@@ -10,10 +11,12 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 pub(crate) use parse::{console_tps, is_lag_warning};
+pub(crate) use spark::{SparkConsole, SparkReading};
 
 const HISTORY_SAMPLES: usize = 120;
 const LAG_WINDOW_MS: i64 = 10 * 60 * 1000;
 const MAX_MISSES: u8 = 3;
+const SPARK_FRESH_MS: i64 = 90 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -98,7 +101,21 @@ pub struct TickStats {
 }
 
 impl TickStats {
-	pub(crate) fn record(&mut self, outcome: &Outcome, now: i64) {
+	/// Records one probe. A spark reading from the last 90 s fills whatever the server's own commands left out.
+	pub(crate) fn record(&mut self, outcome: &Outcome, spark: Option<SparkReading>, now: i64) {
+		let spark = spark.filter(|reading| reading.at >= now - SPARK_FRESH_MS);
+		let filled;
+		let outcome = match (outcome, spark) {
+			(Outcome::Reading(combined), Some(reading)) => {
+				filled = Outcome::Reading(combined.with_spark(reading));
+				&filled
+			}
+			(Outcome::Waiting | Outcome::Unavailable, Some(reading)) => {
+				filled = Outcome::Reading(Combined::default().with_spark(reading));
+				&filled
+			}
+			_ => outcome,
+		};
 		self.status = match outcome {
 			Outcome::Reading(_) => TickStatus::Live,
 			Outcome::NoResponse => TickStatus::NoResponse,
@@ -136,11 +153,11 @@ impl TickStats {
 pub(crate) fn candidates(loader: Loader) -> Vec<TickSource> {
 	use TickSource::*;
 	match loader {
-		Loader::Paper | Loader::Purpur => vec![PaperMspt, BukkitTps, TickQuery, Spark],
-		Loader::Spigot | Loader::CraftBukkit => vec![BukkitTps, TickQuery, Spark],
-		Loader::Forge => vec![ForgeTps, TickQuery, Spark],
-		Loader::NeoForge => vec![NeoForgeTps, TickQuery, Spark],
-		Loader::Vanilla | Loader::Fabric | Loader::Quilt | Loader::Custom => vec![TickQuery, Spark],
+		Loader::Paper | Loader::Purpur => vec![PaperMspt, BukkitTps, TickQuery],
+		Loader::Spigot | Loader::CraftBukkit => vec![BukkitTps, TickQuery],
+		Loader::Forge => vec![ForgeTps, TickQuery],
+		Loader::NeoForge => vec![NeoForgeTps, TickQuery],
+		Loader::Vanilla | Loader::Fabric | Loader::Quilt | Loader::Custom => vec![TickQuery],
 	}
 }
 
@@ -148,6 +165,23 @@ pub(crate) fn candidates(loader: Loader) -> Vec<TickSource> {
 pub(crate) struct Combined {
 	tps: Option<(f32, TickSource)>,
 	mspt: Option<(f32, TickSource, MsptStat)>,
+}
+
+impl Combined {
+	fn with_spark(mut self, reading: SparkReading) -> Self {
+		if self.tps.is_none() {
+			self.tps = reading.tps.map(|tps| (tps, TickSource::Spark));
+		}
+		if self.mspt.is_none() {
+			self.mspt = reading.mspt.map(|mspt| (mspt, TickSource::Spark, MsptStat::Median));
+		}
+		self
+	}
+
+	/// Whether a metric is still missing, so spark is worth asking.
+	pub(crate) fn incomplete(&self) -> bool {
+		self.tps.is_none() || self.mspt.is_none()
+	}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -235,8 +269,8 @@ mod tests {
 	}
 
 	#[test]
-	fn unknown_commands_fall_through_to_spark_and_stay_dropped() {
-		let mut plan = Plan::new(candidates(Loader::Vanilla));
+	fn unknown_commands_stay_dropped() {
+		let mut plan = Plan::new(candidates(Loader::Spigot));
 		let mut combined = Combined::default();
 		plan.absorb(1, 0, UNKNOWN, &mut combined);
 		assert_eq!(plan.next(0, &combined), Some(1));
@@ -260,14 +294,28 @@ mod tests {
 		let mut stats = TickStats::default();
 		let combined = Combined { tps: Some((20.0, TickSource::TickQuery)), mspt: Some((4.0, TickSource::TickQuery, MsptStat::Average)) };
 		for at in 0..HISTORY_SAMPLES as i64 {
-			stats.record(&Outcome::Reading(combined), at);
+			stats.record(&Outcome::Reading(combined), None, at);
 		}
-		stats.record(&Outcome::NoResponse, 999);
+		stats.record(&Outcome::NoResponse, None, 999);
 		assert_eq!(stats.status, TickStatus::NoResponse);
 		assert_eq!(stats.history.len(), HISTORY_SAMPLES);
 		assert_eq!(stats.history.back().map(|sample| (sample.tps, sample.mspt)), Some((None, None)));
-		stats.record(&Outcome::Waiting, 1000);
+		stats.record(&Outcome::Waiting, None, 1000);
 		assert_eq!(stats.history.len(), HISTORY_SAMPLES);
+	}
+
+	#[test]
+	fn a_fresh_spark_reading_fills_missing_metrics() {
+		let spark = SparkReading { tps: Some(19.0), mspt: Some(30.0), at: 0 };
+		let tps_only = Combined { tps: Some((20.0, TickSource::BukkitTps)), mspt: None };
+		let mut stats = TickStats::default();
+		stats.record(&Outcome::Reading(tps_only), Some(spark), 5_000);
+		assert_eq!((stats.tps, stats.tps_source), (Some(20.0), Some(TickSource::BukkitTps)));
+		assert_eq!((stats.mspt, stats.mspt_source, stats.mspt_stat), (Some(30.0), Some(TickSource::Spark), Some(MsptStat::Median)));
+		stats.record(&Outcome::Unavailable, Some(spark), 5_000);
+		assert_eq!(stats.status, TickStatus::Live);
+		stats.record(&Outcome::Unavailable, Some(spark), SPARK_FRESH_MS + 1);
+		assert_eq!(stats.status, TickStatus::Unavailable);
 	}
 
 	#[test]
