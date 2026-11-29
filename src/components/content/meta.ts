@@ -105,3 +105,9 @@ export function httpUrl(value: string | null | undefined): string | null {
 export function acceptsLoader(kind: ContentKind, loader: LoaderKind): boolean {
   return !LOADER_BOUND_KINDS.has(kind) || LOADERS_BY_KIND[kind].includes(loader);
 }
+
+const DISABLED_SUFFIX = /\.disabled$/;
+
+export function plainFilename(filename: string): string {
+  return filename.replace(DISABLED_SUFFIX, "");
+}

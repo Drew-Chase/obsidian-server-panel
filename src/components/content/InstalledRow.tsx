@@ -9,7 +9,7 @@ import { GhostButton } from "../ui/GhostButton";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { stopRowClick } from "../ui/openUnlessInteractive";
 import { useContextMenu } from "../ui/useContextMenu";
-import { PLATFORM_NAMES } from "./meta";
+import { PLATFORM_NAMES, plainFilename } from "./meta";
 import { ProjectIcon } from "./ProjectIcon";
 import type { RelationsTab } from "./RelationsModal";
 
@@ -26,8 +26,6 @@ interface InstalledRowProps {
   onSwitchVersion: () => void;
 }
 
-const DISABLED_SUFFIX = /\.disabled$/;
-
 export function InstalledRow({
   item,
   update,
@@ -40,7 +38,7 @@ export function InstalledRow({
   onAssociate,
   onSwitchVersion,
 }: InstalledRowProps) {
-  const filename = item.filename.replace(DISABLED_SUFFIX, "");
+  const filename = plainFilename(item.filename);
   const title = item.name ?? filename;
   const menu = useContextMenu();
 
