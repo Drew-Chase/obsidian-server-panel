@@ -1,6 +1,6 @@
 import type { EditorProps } from "@monaco-editor/react";
 import { Icon } from "@iconify-icon/react";
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { downloadUrl, useTextFile } from "../../api/files";
 import { Chip } from "../ui/Chip";
 import { EmptyState } from "../ui/EmptyState";
@@ -12,6 +12,13 @@ import { defineObsidianTheme, OBSIDIAN_THEME } from "./monacoTheme";
 import type { FileOps } from "./useFileOps";
 
 const MonacoEditor = lazy(() => import("./MonacoEditor"));
+
+type MountedEditor = Parameters<NonNullable<EditorProps["onMount"]>>[0];
+
+function revealLine(editor: MountedEditor, line: number) {
+  editor.revealLineInCenter(line);
+  editor.setPosition({ lineNumber: line, column: 1 });
+}
 
 const EDITOR_OPTIONS: EditorProps["options"] = {
   minimap: { enabled: false },
@@ -28,16 +35,27 @@ const EDITOR_OPTIONS: EditorProps["options"] = {
 interface FileEditorProps {
   instanceId: number;
   path: string;
+  line?: number | null;
   ops: FileOps;
   onClose: () => void;
 }
 
-export function FileEditor({ instanceId, path, ops, onClose }: FileEditorProps) {
+export function FileEditor({ instanceId, path, line, ops, onClose }: FileEditorProps) {
   const text = useTextFile(instanceId, path);
   const download = () => triggerDownload(downloadUrl(instanceId, path));
 
   if (text.data) {
-    return <EditorBody key={path} path={path} initial={text.data.content} ops={ops} onClose={onClose} onDownload={download} />;
+    return (
+      <EditorBody
+        key={path}
+        path={path}
+        initial={text.data.content}
+        line={line}
+        ops={ops}
+        onClose={onClose}
+        onDownload={download}
+      />
+    );
   }
 
   return (
@@ -59,18 +77,20 @@ export function FileEditor({ instanceId, path, ops, onClose }: FileEditorProps) 
 interface EditorBodyProps {
   path: string;
   initial: string;
+  line?: number | null;
   ops: FileOps;
   onClose: () => void;
   onDownload: () => void;
 }
 
-function EditorBody({ path, initial, ops, onClose, onDownload }: EditorBodyProps) {
+function EditorBody({ path, initial, line, ops, onClose, onDownload }: EditorBodyProps) {
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dirty = draft !== saved;
+  const editorRef = useRef<MountedEditor | null>(null);
 
   const save = useCallback(async () => {
     if (!dirty || saving) return;
@@ -105,6 +125,10 @@ function EditorBody({ path, initial, ops, onClose, onDownload }: EditorBodyProps
     return () => window.removeEventListener("beforeunload", onUnload);
   }, [dirty]);
 
+  useEffect(() => {
+    if (editorRef.current && line) revealLine(editorRef.current, line);
+  }, [line]);
+
   const requestClose = () => (dirty ? setConfirmDiscard(true) : onClose());
 
   return (
@@ -127,6 +151,10 @@ function EditorBody({ path, initial, ops, onClose, onDownload }: EditorBodyProps
               value={draft}
               onChange={(value) => setDraft(value ?? "")}
               beforeMount={defineObsidianTheme}
+              onMount={(editor) => {
+                editorRef.current = editor;
+                if (line) revealLine(editor, line);
+              }}
               options={EDITOR_OPTIONS}
             />
           </Suspense>

@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { downloadUrl, selectionUrl, useDirectory, type FileEntry } from "../../../api/files";
+import { downloadUrl, selectionUrl, useDirectory, useFileSearch, type FileEntry, type FileMatch } from "../../../api/files";
 import { useInstance } from "../../../api/instances";
 import { Breadcrumbs } from "../../../components/files/Breadcrumbs";
 import { ContextMenu } from "../../../components/ui/ContextMenu";
 import { FileDialogs, type FileDialog } from "../../../components/files/FileDialogs";
 import { FileDropZone } from "../../../components/files/FileDropZone";
 import { FileEditor } from "../../../components/files/FileEditor";
+import { FileSearchBar } from "../../../components/files/FileSearchBar";
+import { FileSearchResults } from "../../../components/files/FileSearchResults";
 import { FileTable } from "../../../components/files/FileTable";
 import { FileToolbar } from "../../../components/files/FileToolbar";
 import { SftpCard } from "../../../components/files/SftpCard";
@@ -20,6 +22,7 @@ import { uploadQueue } from "../../../components/files/useUploads";
 import type { UploadEntry } from "../../../components/files/uploadEntries";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { GhostButton } from "../../../components/ui/GhostButton";
+import { useDebouncedValue } from "../../../components/ui/useDebouncedValue";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 
 interface ContextTarget {
@@ -28,7 +31,20 @@ interface ContextTarget {
   entries: FileEntry[];
 }
 
+interface TextSearch {
+  dir: string;
+  text: string;
+}
+
+interface SearchScope {
+  subfolders: boolean;
+  contents: boolean;
+}
+
 const NO_ENTRIES: FileEntry[] = [];
+const NO_SEARCH: TextSearch = { dir: "", text: "" };
+const NO_SCOPE: SearchScope = { subfolders: false, contents: false };
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function FilesTab() {
   const id = useInstanceId();
@@ -37,30 +53,61 @@ export function FilesTab() {
   const dir = normalizeDir(params.get("path") ?? "");
   const listing = useDirectory(id, dir);
   const entries = listing.data ?? NO_ENTRIES;
-  const order = useMemo(() => entries.map((entry) => entry.path), [entries]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editLine, setEditLine] = useState<number | null>(null);
+  const [search, setSearch] = useState<TextSearch>(NO_SEARCH);
+  const [scope, setScope] = useState<SearchScope>(NO_SCOPE);
+  const text = search.dir === dir ? search.text : "";
+  const query = text.trim();
+  const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
+  const remote = scope.subfolders || scope.contents;
+  const showingResults = editing === null && remote && query !== "";
+  const filtering = editing === null && !remote && query !== "";
+  const remoteSearch = useFileSearch(
+    id,
+    { path: dir, q: debouncedQuery, ...scope },
+    showingResults && debouncedQuery !== "",
+  );
+  const listed = useMemo(() => {
+    if (!filtering) return entries;
+    const needle = query.toLowerCase();
+    return entries.filter((entry) => entry.name.toLowerCase().includes(needle));
+  }, [filtering, entries, query]);
+  const order = useMemo(() => listed.map((entry) => entry.path), [listed]);
   const { selected, pick, focusOnly } = useSelection(order);
-  const selectedEntries = useMemo(() => entries.filter((entry) => selected.has(entry.path)), [entries, selected]);
+  const selectedEntries = useMemo(
+    () => (showingResults ? NO_ENTRIES : listed.filter((entry) => selected.has(entry.path))),
+    [showingResults, listed, selected],
+  );
   const ops = useFileOps(id);
   useArchiveRefresh(id);
 
-  const [editing, setEditing] = useState<string | null>(null);
   const [dialog, setDialog] = useState<FileDialog | null>(null);
   const [target, setTarget] = useState<ContextTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const navigate = useCallback(
-    (path: string) =>
+    (path: string) => {
+      setSearch(NO_SEARCH);
       setParams((previous) => {
         const next = new URLSearchParams(previous);
         if (path) next.set("path", path);
         else next.delete("path");
         return next;
-      }),
+      });
+    },
     [setParams],
   );
   const closeMenu = useCallback(() => setTarget(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
-  const openFile = useCallback((path: string) => setEditing(path), []);
+  const openFile = useCallback((path: string, line: number | null = null) => {
+    setEditing(path);
+    setEditLine(line);
+  }, []);
+  const openMatch = useCallback(
+    (match: FileMatch) => (match.is_dir ? navigate(match.path) : openFile(match.path, match.line)),
+    [navigate, openFile],
+  );
 
   const upload = useCallback(
     (uploads: UploadEntry[]) => {
@@ -142,7 +189,14 @@ export function FilesTab() {
           </div>
         </section>
         <div className="flex min-h-0 min-w-0 flex-col">
-          <FileEditor key={editing} instanceId={id} path={editing} ops={ops} onClose={() => setEditing(null)} />
+          <FileEditor
+            key={editing}
+            instanceId={id}
+            path={editing}
+            line={editLine}
+            ops={ops}
+            onClose={() => setEditing(null)}
+          />
         </div>
         {dialog && <FileDialogs dialog={dialog} dir={dir} entries={entries} ops={ops} onOpenFile={openFile} onClose={closeDialog} />}
         {target && <ContextMenu x={target.x} y={target.y} label="File actions" actions={menuActions} onClose={closeMenu} />}
@@ -164,24 +218,51 @@ export function FilesTab() {
               onRefresh={() => void listing.refetch()}
               onUpload={upload}
             />
+            <FileSearchBar
+              query={text}
+              onQueryChange={(value) => setSearch({ dir, text: value })}
+              subfolders={scope.subfolders}
+              onSubfoldersChange={(on) => setScope((previous) => ({ ...previous, subfolders: on }))}
+              contents={scope.contents}
+              onContentsChange={(on) => setScope((previous) => ({ ...previous, contents: on }))}
+            />
             <Breadcrumbs path={dir} onNavigate={navigate} />
           </div>
           {error && <p className="border-b border-line px-4 py-2 text-sm text-rose">{error}</p>}
-          <Listing
-            isPending={listing.isPending}
-            error={listing.isError ? errorMessage(listing.error) : null}
-            isEmpty={listing.isSuccess && entries.length === 0}
-            parent={dir ? parentPath(dir) : null}
-            onNavigate={navigate}
-          >
-            <FileTable
-              entries={entries}
-              selected={selected}
-              onPick={pick}
-              onOpen={onOpen}
-              onContextMenu={onContextMenu}
+          {showingResults ? (
+            <FileSearchResults
+              query={query}
+              contents={scope.contents}
+              result={remoteSearch.data}
+              isFetching={remoteSearch.isFetching}
+              error={remoteSearch.isError ? errorMessage(remoteSearch.error) : null}
+              onOpen={openMatch}
             />
-          </Listing>
+          ) : (
+            <Listing
+              isPending={listing.isPending}
+              error={listing.isError ? errorMessage(listing.error) : null}
+              isEmpty={listing.isSuccess && entries.length === 0}
+              parent={dir ? parentPath(dir) : null}
+              onNavigate={navigate}
+            >
+              {filtering && listed.length === 0 ? (
+                <EmptyState
+                  icon="lucide:search-x"
+                  title="Nothing matches"
+                  description={`No file or folder here matches "${query}".`}
+                />
+              ) : (
+                <FileTable
+                  entries={listed}
+                  selected={selected}
+                  onPick={pick}
+                  onOpen={onOpen}
+                  onContextMenu={onContextMenu}
+                />
+              )}
+            </Listing>
+          )}
         </section>
       </FileDropZone>
 

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ApiError, BASE, CSRF_HEADER, api, csrfToken, messageFrom } from "./client";
 import { REFRESH_MS } from "./polling";
 
@@ -138,5 +138,44 @@ export function useTextFile(id: number, path: string) {
     queryFn: () => readText(id, path),
     staleTime: 0,
     retry: false,
+  });
+}
+
+export interface FileMatch {
+  path: string;
+  name: string;
+  is_dir: boolean;
+  line: number | null;
+  snippet: string | null;
+}
+
+export interface FileSearchResult {
+  matches: FileMatch[];
+  truncated: boolean;
+}
+
+export interface FileSearchParams {
+  path: string;
+  q: string;
+  subfolders: boolean;
+  contents: boolean;
+}
+
+export const searchFiles = (id: number, params: FileSearchParams) =>
+  api.get<FileSearchResult>(
+    `${filesPath(id)}/search?${query({
+      path: params.path,
+      q: params.q,
+      subfolders: String(params.subfolders),
+      contents: String(params.contents),
+    })}`,
+  );
+
+export function useFileSearch(id: number, params: FileSearchParams, enabled: boolean) {
+  return useQuery({
+    queryKey: [...filesKey(id), "search", params],
+    queryFn: () => searchFiles(id, params),
+    enabled,
+    placeholderData: keepPreviousData,
   });
 }
