@@ -7,7 +7,6 @@ mod hot;
 mod skins;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -311,7 +310,8 @@ impl LiveService {
 		}
 		let port: u16 = properties.get("rcon.port")?.parse().ok()?;
 		let password = properties.get("rcon.password").map_or("", String::as_str);
-		match RconClient::connect(SocketAddr::from(([127, 0, 0, 1], port)), password).await {
+		let address = obsidian_rcon::rcon_address(properties.get("server-ip").map(String::as_str), port);
+		match RconClient::connect(address, password).await {
 			Ok(client) => {
 				session.rcon_retry_at = None;
 				Some(client)

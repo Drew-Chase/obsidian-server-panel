@@ -18,12 +18,12 @@ use crate::manager::InstanceManager;
 use crate::model::{Instance, InstanceStats, InstanceStatus};
 use crate::monitor;
 use crate::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY};
+use crate::ticks;
 
 const CONNECT_ATTEMPTS: usize = 50;
 const CONNECT_RETRY: Duration = Duration::from_millis(100);
 const WAIT_POLL: Duration = Duration::from_millis(250);
 const RESTART_GRACE: Duration = Duration::from_secs(15);
-const TPS_MARKER: &str = "TPS from last";
 const CRASH_TAIL_LINES: usize = 300;
 
 fn jvm_arguments(instance: &Instance) -> Vec<String> {
@@ -34,12 +34,6 @@ fn jvm_arguments(instance: &Instance) -> Vec<String> {
 
 fn minecraft_arguments(instance: &Instance) -> impl Iterator<Item = String> + '_ {
 	instance.minecraft_args.split_whitespace().map(str::to_owned)
-}
-
-fn parse_tps(line: &str) -> Option<f32> {
-	let (_, rest) = line.split_once(TPS_MARKER)?;
-	let (_, values) = rest.split_once(':')?;
-	values.split(',').next()?.trim().trim_start_matches('*').parse().ok()
 }
 
 fn pid_file_instance(path: &std::path::Path) -> Option<InstanceId> {
@@ -344,8 +338,11 @@ impl InstanceManager {
 		let shown = {
 			let mut live = self.live();
 			let entry = live.entry(id).or_default();
-			if let Some(tps) = parse_tps(&text) {
-				entry.stats.tps = Some(tps);
+			if let Some(tps) = ticks::console_tps(&text) {
+				entry.stats.ticks.console_tps = Some(tps);
+			}
+			if !replayed && ticks::is_lag_warning(&text) {
+				entry.stats.ticks.mark_lag(Utc::now().timestamp_millis());
 			}
 			entry.roster.observe(&text);
 			let hidden = (replayed && self.replay_filter.get().is_some_and(|hides| hides(&text)))
@@ -364,14 +361,21 @@ impl InstanceManager {
 	}
 
 	fn on_status(&self, id: InstanceId, status: InstanceStatus) {
-		{
+		let start_probe = {
 			let mut live = self.live();
 			let entry = live.entry(id).or_default();
 			if !live::is_active(status.state) {
 				entry.stats = InstanceStats::default();
 				entry.roster.clear();
+				if let Some(probe) = entry.probe.take() {
+					probe.abort();
+				}
 			}
 			entry.status = status.clone();
+			status.state == RunState::Running && entry.probe.is_none()
+		};
+		if start_probe {
+			self.start_tick_probe(id);
 		}
 		self.publish_status(id, &status);
 	}
@@ -380,6 +384,9 @@ impl InstanceManager {
 		let lost = {
 			let mut live = self.live();
 			let entry = live.entry(id).or_default();
+			if let Some(probe) = entry.probe.take() {
+				probe.abort();
+			}
 			live::is_active(entry.status.state).then(|| {
 				let since = entry.status.started_at;
 				entry.stats = InstanceStats::default();
@@ -504,17 +511,5 @@ impl InstanceManager {
 		if let Err(error) = self.upnp.unmap(port).await {
 			tracing::warn!(%error, instance = id, "failed to remove UPnP port mapping");
 		}
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::parse_tps;
-
-	#[test]
-	fn parses_tps_lines() {
-		assert_eq!(parse_tps("[Server thread/INFO]: TPS from last 1m, 5m, 15m: *20.0, 19.9, 19.8"), Some(20.0));
-		assert_eq!(parse_tps("TPS from last 1m, 5m, 15m: 18.5, 19.0, 19.5"), Some(18.5));
-		assert_eq!(parse_tps("[Server thread/INFO]: Done (3.2s)!"), None);
 	}
 }

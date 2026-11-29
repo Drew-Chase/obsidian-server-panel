@@ -11,7 +11,7 @@ use thiserror::Error;
 
 pub use client::RconClient;
 pub use link::RconLink;
-pub use properties::{REDACTED, is_properties_file, redact_properties_text};
+pub use properties::{REDACTED, is_properties_file, rcon_address, redact_properties_text};
 
 #[derive(Debug, Error)]
 pub enum RconError {

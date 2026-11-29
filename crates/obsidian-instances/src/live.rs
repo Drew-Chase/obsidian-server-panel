@@ -47,6 +47,7 @@ pub struct Live {
 	pub roster: Roster,
 	pub upnp_port: Option<u16>,
 	pub map_upnp_ports: Vec<u16>,
+	pub probe: Option<tokio::task::AbortHandle>,
 }
 
 impl Live {

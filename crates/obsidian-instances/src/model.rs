@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use strum::EnumString;
 use utoipa::ToSchema;
 
+use crate::ticks::TickStats;
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Instance {
 	pub id: InstanceId,
@@ -123,7 +125,7 @@ pub struct InstanceStats {
 	pub player_names: Option<Vec<String>>,
 	pub max_players: Option<u32>,
 	pub motd: Option<String>,
-	pub tps: Option<f32>,
+	pub ticks: TickStats,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

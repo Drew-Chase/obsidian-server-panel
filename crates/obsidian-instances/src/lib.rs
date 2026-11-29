@@ -18,6 +18,7 @@ mod roster;
 pub mod settings;
 mod software;
 mod store;
+mod ticks;
 
 pub use hooks::PreStartHook;
 pub use live::{ConsoleFilter, ConsoleLine};
@@ -30,3 +31,4 @@ pub use rcon_config::{
 pub use model::{
 	CreateInstance, Instance, InstanceStats, InstanceStatus, Player, PlayerAction, SoftwareState, UpdateInstance,
 };
+pub use ticks::{MsptStat, TickSample, TickSource, TickStats, TickStatus};

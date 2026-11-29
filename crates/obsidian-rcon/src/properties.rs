@@ -1,6 +1,16 @@
 //! The RCON password lives in `server.properties`, so every place that shows or archives that file blanks it.
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
+
+/// Minecraft binds RCON to `server-ip` when one is set, so connect there, and to loopback otherwise.
+pub fn rcon_address(server_ip: Option<&str>, port: u16) -> SocketAddr {
+	let ip = server_ip
+		.and_then(|ip| ip.trim().parse::<IpAddr>().ok())
+		.filter(|ip| !ip.is_unspecified())
+		.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+	SocketAddr::new(ip, port)
+}
 
 pub const REDACTED: &str = "********";
 const FILE: &str = "server.properties";
@@ -47,6 +57,14 @@ mod tests {
 			redact_properties_text(text),
 			"# comment\r\nrcon.password=********\r\nrcon.port=25600\nmotd = rcon.password is here\n"
 		);
+	}
+
+	#[test]
+	fn connects_to_server_ip_unless_it_is_blank_or_unspecified() {
+		assert_eq!(rcon_address(Some("192.168.1.5"), 25600), "192.168.1.5:25600".parse().unwrap());
+		for ip in [None, Some(""), Some("0.0.0.0"), Some("not an ip")] {
+			assert_eq!(rcon_address(ip, 25600), "127.0.0.1:25600".parse().unwrap());
+		}
 	}
 
 	#[test]
