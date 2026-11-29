@@ -269,6 +269,7 @@ Workspace crates in `crates/`:
 | `obsidian-backups`    | Content-addressed incremental backup store (§7)                                                                                    |
 | `obsidian-scheduler`  | User-friendly schedules and event triggers (§8)                                                                                    |
 | `obsidian-net`        | UPnP port forwarding (`igd-next`)                                                                                                  |
+| `obsidian-rcon`       | Minecraft RCON client and reconnecting link, shared by the world map and the tick probe                                            |
 | `obsidian-sftp`       | Embedded SFTP server (`russh` + `russh-sftp`)                                                                                      |
 | `obsidian-migration`  | Server software migration: compatibility scan, guarded upgrade with optional backup, rollback                                      |
 

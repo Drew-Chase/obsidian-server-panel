@@ -12,6 +12,7 @@ obsidian-db = { workspace = true }
 obsidian-instances = { workspace = true }
 obsidian-java = { workspace = true }
 obsidian-loaders = { workspace = true }
+obsidian-rcon = { workspace = true }
 obsidian-runner = { workspace = true }
 obsidian-worldmap = { workspace = true }
 piston-mc = { workspace = true }

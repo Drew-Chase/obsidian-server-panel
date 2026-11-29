@@ -4754,6 +4754,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "obsidian-rcon"
+version = "0.0.0"
+dependencies = [
+ "obsidian-common",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "obsidian-runner"
 version = "0.0.0"
 dependencies = [
@@ -4830,6 +4839,7 @@ dependencies = [
  "obsidian-instances",
  "obsidian-java",
  "obsidian-loaders",
+ "obsidian-rcon",
  "obsidian-runner",
  "obsidian-worldmap",
  "piston-mc",

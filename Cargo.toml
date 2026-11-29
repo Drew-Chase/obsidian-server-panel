@@ -37,6 +37,7 @@ obsidian-instances = { path = "crates/obsidian-instances" }
 obsidian-backups = { path = "crates/obsidian-backups" }
 obsidian-scheduler = { path = "crates/obsidian-scheduler" }
 obsidian-net = { path = "crates/obsidian-net" }
+obsidian-rcon = { path = "crates/obsidian-rcon" }
 obsidian-sftp = { path = "crates/obsidian-sftp" }
 obsidian-migration = { path = "crates/obsidian-migration" }
 obsidian-maps = { path = "crates/obsidian-maps" }

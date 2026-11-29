@@ -5,9 +5,9 @@
 mod console;
 mod hot;
 mod skins;
-mod rcon;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use obsidian_common::{CommonError, EventBus, InstanceId, Paths, Result, TopicDemand};
 use obsidian_db::Db;
 use obsidian_instances::{InstanceManager, read_server_properties};
+use obsidian_rcon::RconClient;
 use obsidian_runner::RunState;
 use obsidian_worldmap::level::discover;
 use obsidian_worldmap::players::{EntityPosition, EntityRotation, PlayerList, parse_list, parse_positions, parse_rotations};
@@ -25,7 +26,6 @@ use utoipa::ToSchema;
 
 use self::console::Console;
 use self::skins::Skins;
-use self::rcon::RconClient;
 use crate::jars;
 use crate::viewers::Viewers;
 use crate::settings;
@@ -344,7 +344,7 @@ impl LiveService {
 		}
 		let port: u16 = properties.get("rcon.port")?.parse().ok()?;
 		let password = properties.get("rcon.password").map_or("", String::as_str);
-		match RconClient::connect(port, password).await {
+		match RconClient::connect(SocketAddr::from(([127, 0, 0, 1], port)), password).await {
 			Ok(client) => {
 				session.rcon_retry_at = None;
 				Some(client)
