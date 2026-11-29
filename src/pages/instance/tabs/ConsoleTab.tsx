@@ -49,6 +49,7 @@ export function ConsoleTab() {
           cpu={history.cpu}
           memory={history.memory}
           memoryMaxMb={instance.data?.memory_max_mb ?? 0}
+          loader={instance.data?.loader ?? "vanilla"}
         />
         {backlog.isError && <p className="text-sm text-rose">{backlog.error.message}</p>}
         <ConsoleView lines={lines} />

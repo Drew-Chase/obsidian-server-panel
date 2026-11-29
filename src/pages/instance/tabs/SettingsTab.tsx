@@ -6,6 +6,7 @@ import { DangerZone } from "../../../components/instance/settings/DangerZone";
 import { GeneralSettings } from "../../../components/instance/settings/GeneralSettings";
 import { IconPanel } from "../../../components/instance/settings/IconPanel";
 import { MapSettingsCard } from "../../../components/instance/settings/MapSettingsCard";
+import { RconPanel } from "../../../components/instance/settings/RconPanel";
 import { SoftwarePanel } from "../../../components/instance/settings/SoftwarePanel";
 import { UpnpPanel } from "../../../components/instance/settings/UpnpPanel";
 import { WorldMapSettingsCard } from "../../../components/instance/settings/WorldMapSettingsCard";
@@ -24,7 +25,8 @@ export function SettingsTab() {
     <div className="space-y-5 px-4 sm:px-8 pb-8">
       <GeneralSettings view={view} />
       <UpnpPanel view={view} />
-      <WorldMapSettingsCard instanceId={id} />
+      <RconPanel view={view} />
+      <WorldMapSettingsCard instanceId={id} rconEnabled={view.rcon_enabled} />
       {(maps.data ?? []).map((map) => (
         <MapSettingsCard
           key={`${map.kind}-${map.settings.enabled}-${map.settings.port}-${map.settings.bind ?? ""}`}

@@ -27,6 +27,8 @@ export interface Instance {
   memory_max_mb: number;
   port: number;
   upnp_enabled: boolean;
+  rcon_enabled: boolean;
+  rcon_port: number | null;
   auto_start: boolean;
   icon_path: string | null;
   banner_path: string | null;
@@ -74,7 +76,29 @@ export interface InstanceStats {
   players_online: number | null;
   max_players: number | null;
   motd: string | null;
+  ticks: TickStats;
+}
+
+export type TickSource = "tick_query" | "paper_mspt" | "bukkit_tps" | "forge_tps" | "neo_forge_tps" | "spark";
+export type TickStatus = "idle" | "waiting" | "live" | "no_response" | "unavailable" | "disabled";
+export type MsptStat = "average" | "median";
+
+export interface TickSample {
+  at: number;
   tps: number | null;
+  mspt: number | null;
+}
+
+export interface TickStats {
+  status: TickStatus;
+  tps: number | null;
+  mspt: number | null;
+  mspt_stat: MsptStat | null;
+  tps_source: TickSource | null;
+  mspt_source: TickSource | null;
+  console_tps: number | null;
+  history: TickSample[];
+  lag_markers: number[];
 }
 
 export interface Player {
@@ -129,6 +153,7 @@ export type UpdateInstanceInput = Partial<
     | "java_runtime_id"
     | "port"
     | "upnp_enabled"
+    | "rcon_enabled"
     | "auto_start"
     | "loader"
     | "mc_version"

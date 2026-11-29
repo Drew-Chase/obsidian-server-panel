@@ -10,7 +10,7 @@ import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { SwitchRow } from "../../ui/SwitchRow";
 
-export function WorldMapSettingsCard({ instanceId }: { instanceId: number }) {
+export function WorldMapSettingsCard({ instanceId, rconEnabled }: { instanceId: number; rconEnabled: boolean }) {
   const settings = useWorldMapSettings(instanceId);
   const status = useWorldMapStatus(instanceId);
   const update = useUpdateWorldMapSettings(instanceId);
@@ -64,9 +64,13 @@ export function WorldMapSettingsCard({ instanceId }: { instanceId: number }) {
         />
         <SwitchRow
           label="Read player positions over RCON"
-          description="Off reads positions through the console. On reads them over RCON, which answers faster but listens on every network interface, so its port is reachable from your network. The panel sets a random password. The change applies the next time the server starts."
-          isSelected={current.rcon}
-          isDisabled={update.isPending}
+          description={
+            rconEnabled
+              ? "Off reads positions through the console. On reads them over RCON, which answers faster and adds nothing to the server log."
+              : "Turn on RCON in this server's RCON settings first. Positions are read through the console until then."
+          }
+          isSelected={current.rcon && rconEnabled}
+          isDisabled={update.isPending || (!rconEnabled && !current.rcon)}
           onChange={(rcon) => change({ rcon })}
         />
       </div>

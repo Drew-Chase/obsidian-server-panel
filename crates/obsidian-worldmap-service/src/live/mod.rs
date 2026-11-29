@@ -41,7 +41,7 @@ const DEFAULT_DIMENSION: &str = "minecraft:overworld";
 const DEFAULT_LEVEL: &str = "world";
 const NOT_RUNNING: &str = "The server is not running.";
 const MAP_OFF: &str = "The world map is turned off for this server.";
-const RCON_PENDING: &str = "RCON is set up and takes effect when the server next starts. The console is read until then.";
+const RCON_PENDING: &str = "RCON is not answering yet. It needs RCON on in the server settings, and it applies from the next start. The console is read until then.";
 
 pub fn players_topic(id: InstanceId) -> String {
 	format!("instance.{id}.players")

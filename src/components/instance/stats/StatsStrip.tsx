@@ -1,8 +1,10 @@
 import { cn } from "@heroui/react";
 import type { ReactNode } from "react";
 import type { InstanceStats } from "../../../api/instances";
+import type { LoaderKind } from "../../../api/loaders";
 import { GlassCard } from "../../ui/GlassCard";
 import { Sparkline } from "./Sparkline";
+import { TickTiles } from "./TickTiles";
 
 const MIB = 1024 * 1024;
 const CPU_BASE_MAX = 100;
@@ -13,9 +15,10 @@ interface StatsStripProps {
   cpu: number[];
   memory: number[];
   memoryMaxMb: number;
+  loader: LoaderKind;
 }
 
-export function StatsStrip({ running, stats, cpu, memory, memoryMaxMb }: StatsStripProps) {
+export function StatsStrip({ running, stats, cpu, memory, memoryMaxMb, loader }: StatsStripProps) {
   if (!running) {
     return (
       <div className="rounded-panel border border-dashed border-line-strong px-5 py-4 font-mono text-[11px] tracking-wider text-ink-3 uppercase">
@@ -27,7 +30,7 @@ export function StatsStrip({ running, stats, cpu, memory, memoryMaxMb }: StatsSt
   const cpuMax = Math.max(CPU_BASE_MAX, ...cpu);
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       <Tile label="CPU">
         <Value>{stats ? `${stats.cpu_percent.toFixed(0)}%` : "—"}</Value>
         <Sparkline values={cpu} max={cpuMax} className="h-8 w-full overflow-visible" />
@@ -39,22 +42,14 @@ export function StatsStrip({ running, stats, cpu, memory, memoryMaxMb }: StatsSt
       <Tile label="Players">
         <Value>{`${stats?.players_online ?? "—"}/${stats?.max_players ?? "—"}`}</Value>
         <p className="truncate font-mono text-[11px] text-ink-3" title={stats?.motd ?? undefined}>
-          {stats?.motd ?? "\u00a0"}
+          {stats?.motd ?? " "}
         </p>
       </Tile>
-      <Tile label="TPS">
-        <Value className={stats?.tps != null ? tpsClass(stats.tps) : "text-ink-3"}>
-          {stats?.tps != null ? stats.tps.toFixed(1) : "—"}
-        </Value>
-      </Tile>
+      {stats && (
+        <TickTiles ticks={stats.ticks} loader={loader} tile={(label, children) => <Tile key={label} label={label}>{children}</Tile>} />
+      )}
     </div>
   );
-}
-
-function tpsClass(tps: number): string {
-  if (tps >= 19) return "text-green";
-  if (tps >= 15) return "text-amber";
-  return "text-rose";
 }
 
 function Tile({ label, children }: { label: string; children: ReactNode }) {
