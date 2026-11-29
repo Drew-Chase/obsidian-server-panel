@@ -19,9 +19,6 @@ static FORGE_OVERALL: LazyLock<Regex> = LazyLock::new(|| {
 });
 static FORGE_ANY: LazyLock<Regex> =
 	LazyLock::new(|| Regex::new(&format!(r"(?i)mean tick time:\s*{NUMBER}\s*ms\.?\s*mean tps:\s*{NUMBER}")).expect("valid regex"));
-static SPARK_DURATIONS: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(&format!(r"(?is)tick durations[^:]*:\s*{NUMBER}/{NUMBER}/{NUMBER}/{NUMBER}")).expect("valid regex")
-});
 static LAG_WARNING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^can'?t keep up!").expect("valid regex"));
 
 /// Removes `§` formatting codes and ANSI escapes, which plugins add to command replies.
@@ -80,16 +77,12 @@ pub fn reading(source: TickSource, reply: &str) -> Option<Reading> {
 			let captures = FORGE_OVERALL.captures(&text).or_else(|| FORGE_ANY.captures(&text))?;
 			Some(Reading { tps: number(&captures, 2), mspt: number(&captures, 1), stat: MsptStat::Average })
 		}
-		TickSource::Spark => {
-			let tps = TPS_FROM_LAST.captures(&text).and_then(|captures| number(&captures, 1));
-			let mspt = SPARK_DURATIONS.captures(&text).and_then(|captures| number(&captures, 2));
-			(tps.is_some() || mspt.is_some()).then_some(Reading { tps, mspt, stat: MsptStat::Median })
-		}
+		TickSource::Spark => None,
 	}
 }
 
 /// The first `]: ` ends the logger prefix, so text after it that a player typed cannot pose as a server line.
-fn message(line: &str) -> String {
+pub(super) fn message(line: &str) -> String {
 	let plain = strip_format(line);
 	plain.split_once("]: ").map_or(plain.as_str(), |(_, message)| message).trim().to_owned()
 }
@@ -140,29 +133,29 @@ mod tests {
 		reading(source, reply).unwrap()
 	}
 
+	/// Captured over RCON from Paper 1.20.4 build 499.
+	const PAPER_1_20_4_MSPT: &str = "§6Server tick times §e(§7avg§e/§7min§e/§7max§e)§6 from last 5s§7,§6 10s§7,§6 1m§e:\n§6◴ §a2.9§7/§a2.1§7/§a4.4§e, §a3.1§7/§a1.8§7/§a7.4§e, §a2.4§7/§a0.4§7/§c127.9\n";
+	const PAPER_1_20_4_TPS: &str = "§6TPS from last 1m, 5m, 15m: §a20.0§r, §a20.0§r, §a20.0\n";
+	const PAPER_1_20_4_UNKNOWN: &str = "Unknown command. Type \"/help\" for help.\n";
+
 	#[test]
 	fn reads_paper_mspt_and_bukkit_tps() {
-		let mspt = reading_for(TickSource::PaperMspt, "§6Server tick times §e(§7avg§e/§7min§e/§7max§e)§6 from last 5s§7,§6 10s§7,§6 1m§e:\n§6◴ §a1.2§7/§a0.8§7/§a3.4");
-		assert_eq!(mspt.mspt, Some(1.2));
-		let tps = reading_for(TickSource::BukkitTps, "§6TPS from last 1m, 5m, 15m: §a*20.0, §a19.9, §a19.8");
-		assert_eq!(tps.tps, Some(20.0));
+		assert_eq!(reading_for(TickSource::PaperMspt, PAPER_1_20_4_MSPT).mspt, Some(2.9));
+		assert_eq!(reading_for(TickSource::BukkitTps, PAPER_1_20_4_TPS).tps, Some(20.0));
+		assert_eq!(reading_for(TickSource::BukkitTps, "§6TPS from last 1m, 5m, 15m: §a*20.0, §a19.9, §a19.8").tps, Some(20.0));
+		assert!(is_unknown_command(PAPER_1_20_4_UNKNOWN));
 	}
 
-	#[test]
-	fn reads_forge_overall_line() {
-		let reply = "Dim minecraft:overworld: Mean tick time: 0.400 ms. Mean TPS: 20.000\nOverall: Mean tick time: 0.510 ms. Mean TPS: 19.500";
-		let reading = reading_for(TickSource::ForgeTps, reply);
-		assert_eq!(reading.mspt, Some(0.51));
-		assert_eq!(reading.tps, Some(19.5));
-	}
+	/// Captured over RCON from NeoForge 20.4.253.
+	const NEOFORGE_20_4_TPS: &str = "Dim minecraft:overworld (minecraft:overworld): Mean tick time: 2.117 ms. Mean TPS: 20.000\nDim minecraft:the_nether (minecraft:the_nether): Mean tick time: 0.026 ms. Mean TPS: 20.000\nDim minecraft:the_end (minecraft:the_end): Mean tick time: 0.021 ms. Mean TPS: 20.000\nOverall: Mean tick time: 2.198 ms. Mean TPS: 20.000\n";
+	const NEOFORGE_20_4_TICK_QUERY: &str = "The game runs normally\nTarget tick rate: 20.0 per second.\nAverage time per tick: 2.2ms (Target: 50.0ms)\nPercentiles: P50: 1.8ms P95: 4.9ms P99: 6.1ms, sample: 100\n";
 
 	#[test]
-	fn reads_spark_tps_and_median_duration() {
-		let reply = "TPS from last 5s, 10s, 1m, 5m, 15m:\n *20.0, 20.0, 19.9, 19.9, 19.8\n\nTick durations (min/med/95%ile/max ms) from last 10s, 1m:\n 0.3/0.5/1.2/3.0;  0.3/0.5/1.1/2.9";
-		let reading = reading_for(TickSource::Spark, reply);
+	fn reads_the_neoforge_overall_line() {
+		let reading = reading_for(TickSource::NeoForgeTps, NEOFORGE_20_4_TPS);
+		assert_eq!(reading.mspt, Some(2.198));
 		assert_eq!(reading.tps, Some(20.0));
-		assert_eq!(reading.mspt, Some(0.5));
-		assert_eq!(reading.stat, MsptStat::Median);
+		assert_eq!(reading_for(TickSource::TickQuery, NEOFORGE_20_4_TICK_QUERY).mspt, Some(2.2));
 	}
 
 	#[test]
