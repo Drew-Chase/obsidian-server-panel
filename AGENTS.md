@@ -197,6 +197,25 @@ Examples of what to record:
 - **Access log:** `src-actix/lib.rs` excludes `/map/<kind>/t/` from
   `middleware::Logger`, because the map proxy's token sits in the path. Exclude
   any new route that carries a secret in its path the same way.
+- **RCON and the tick probe:**
+  - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
+    `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites
+    them before every launch, and the Properties PUT keeps the stored values.
+  - RCON ports come from `obsidian_rcon::RCON_PORTS` (25600–25699).
+    `ports.rs` keeps game and map ports out of that range, and
+    `UpnpManager::map` refuses it.
+  - `rcon.password` is redacted on every read path: Properties, file read,
+    download, zip, and backup download. SFTP refuses to read
+    `server.properties`. Any new path that serves instance files must redact it
+    too, with `obsidian_rcon::redact_properties_text`.
+  - `ticks/` runs one probe task per running instance, stored as
+    `Live::probe`. It is started in `on_status` on Running and aborted on stop
+    or detach. Unknown commands are dropped for the run, so the candidate order
+    in `candidates()` needs no version gate. Parser fixtures in `parse.rs` that
+    are named after a version were captured from a real server. The rest are
+    unverified guesses.
+  - Vanilla RCON command replies are not written to `latest.log`. Only
+    connects and disconnects are, so the probe keeps one connection open.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

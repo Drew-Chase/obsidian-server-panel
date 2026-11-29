@@ -122,12 +122,16 @@ mod tests {
 		assert!(!is_unknown_command("Average time per tick: 3.2ms"));
 	}
 
+	/// Captured over RCON from a vanilla 1.20.4 server. Minecraft joins some lines without a newline.
+	const VANILLA_1_20_4_TICK_QUERY: &str = "The game runs normallyTarget tick rate: 20.0 per second.\nAverage time per tick: 0.5ms (Target: 50.0ms)Percentiles: P50: 0.4ms P95: 1.1ms P99: 2.1ms, sample: 100";
+	const VANILLA_1_20_4_UNKNOWN: &str = "Unknown or incomplete command, see below for errorspark tps<--[HERE]";
+
 	#[test]
 	fn reads_tick_query() {
-		let reply = "The game is running normally\nTarget tick rate: 20.0 per second.\nAverage time per tick: 12.5ms (Target: 50.0ms)";
-		let reading = reading(TickSource::TickQuery, reply).unwrap();
-		assert_eq!(reading.mspt, Some(12.5));
+		let reading = reading(TickSource::TickQuery, VANILLA_1_20_4_TICK_QUERY).unwrap();
+		assert_eq!(reading.mspt, Some(0.5));
 		assert_eq!(reading.tps, Some(20.0));
+		assert!(is_unknown_command(VANILLA_1_20_4_UNKNOWN));
 		let slow = reading_for(TickSource::TickQuery, "Average time per tick: 100.0ms (Target: 50.0ms)");
 		assert_eq!(slow.tps, Some(10.0));
 	}
