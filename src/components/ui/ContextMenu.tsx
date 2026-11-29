@@ -31,6 +31,7 @@ interface Placement {
 
 export function ContextMenu({ x, y, label, actions, onClose }: ContextMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
 
   useEffect(() => {
@@ -56,20 +57,16 @@ export function ContextMenu({ x, y, label, actions, onClose }: ContextMenuProps)
 
   useLayoutEffect(() => {
     const menu = ref.current;
-    if (!menu) return;
-    setPlacement(null);
+    const list = listRef.current;
+    if (!menu || !list) return;
     const place = () => {
-      const height = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+      const height = menu.offsetHeight - list.clientHeight + list.scrollHeight;
       const next = placeMenu({ x, y }, height, { width: window.innerWidth, height: window.innerHeight });
       setPlacement((previous) => (samePlacement(previous, next) ? previous : next));
     };
-    const timer = window.setTimeout(place);
     const observer = new ResizeObserver(place);
-    observer.observe(menu);
-    return () => {
-      window.clearTimeout(timer);
-      observer.disconnect();
-    };
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [x, y]);
 
   const run = (key: Key) => {
@@ -89,25 +86,27 @@ export function ContextMenu({ x, y, label, actions, onClose }: ContextMenuProps)
       }}
       onClick={stopPropagation}
       onContextMenu={stopPropagation}
-      className="fixed z-50 overflow-y-auto rounded-control border border-line-strong bg-raised p-1.5 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.8)]"
+      className="fixed z-50 flex flex-col rounded-control border border-line-strong bg-raised p-1.5 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.8)]"
     >
-      <Menu aria-label={label} autoFocus="first" onAction={run} className="space-y-0.5 outline-none">
-        {actions.map((action, index) => (
-          <Menu.Item
-            key={action.key}
-            id={action.key}
-            textValue={action.label}
-            className={cn(
-              "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none data-[hovered=true]:bg-line-strong data-[focus-visible=true]:bg-line-strong",
-              action.danger ? "text-rose" : "text-ink-1",
-              index > 0 && action.danger && "mt-1 border-t border-line pt-2",
-            )}
-          >
-            <Icon icon={action.icon} width={15} height={15} />
-            {action.label}
-          </Menu.Item>
-        ))}
-      </Menu>
+      <div ref={listRef} className="min-h-0 overflow-y-auto">
+        <Menu aria-label={label} autoFocus="first" onAction={run} className="space-y-0.5 outline-none">
+          {actions.map((action, index) => (
+            <Menu.Item
+              key={action.key}
+              id={action.key}
+              textValue={action.label}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-sm outline-none data-[hovered=true]:bg-line-strong data-[focus-visible=true]:bg-line-strong",
+                action.danger ? "text-rose" : "text-ink-1",
+                index > 0 && action.danger && "mt-1 border-t border-line pt-2",
+              )}
+            >
+              <Icon icon={action.icon} width={15} height={15} />
+              {action.label}
+            </Menu.Item>
+          ))}
+        </Menu>
+      </div>
     </div>,
     document.body,
   );
