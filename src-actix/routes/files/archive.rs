@@ -7,6 +7,7 @@ use actix_web::http::header::ContentDisposition;
 use actix_web::{HttpRequest, HttpResponse, get, post, web};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId, Result};
+use obsidian_instances::{is_server_properties, redact_server_properties_text};
 use obsidian_sftp::jail;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
@@ -170,6 +171,9 @@ pub async fn download(
 	let metadata = fs::metadata(&path).await.map_err(io_err)?;
 	if !metadata.is_dir() {
 		let name = file_name(&path, "download");
+		if is_server_properties(&path) {
+			return redacted_download(&path, name).await;
+		}
 		let file = fs::File::open(&path).await.map_err(io_err)?.into_std().await;
 		let named = NamedFile::from_file(file, &path).map_err(io_err)?;
 		return Ok(named.set_content_disposition(ContentDisposition::attachment(name)).into_response(&req));
@@ -213,6 +217,15 @@ pub async fn zip_selection(
 		sources.push(resolve_inside(&root, relative, &folder).await?);
 	}
 	stream_zip(&selection_name(dir), sources, folder).await
+}
+
+async fn redacted_download(path: &Path, name: String) -> ApiResult<HttpResponse> {
+	let bytes = fs::read(path).await.map_err(io_err)?;
+	let text = redact_server_properties_text(&String::from_utf8_lossy(&bytes));
+	Ok(HttpResponse::Ok()
+		.insert_header(ContentDisposition::attachment(name))
+		.content_type("text/plain; charset=utf-8")
+		.body(text))
 }
 
 fn file_name(path: &Path, fallback: &str) -> String {

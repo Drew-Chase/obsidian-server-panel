@@ -10,6 +10,7 @@ fastcdc = "5"
 ignore = "0.4"
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
+obsidian-rcon = { workspace = true }
 rayon = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }

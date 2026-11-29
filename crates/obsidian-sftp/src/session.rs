@@ -145,6 +145,9 @@ impl Handler for SftpSession {
 		let writes = pflags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE);
 		let perm = if writes { Permission::FILES_WRITE } else { Permission::FILES_READ };
 		let path = self.instance_path(&text(&filename), perm).await?;
+		if (!writes || pflags.contains(OpenFlags::READ)) && obsidian_rcon::is_properties_file(&path) {
+			return Err(StatusCode::PermissionDenied);
+		}
 		let file = fs::OpenOptions::from(std::fs::OpenOptions::from(pflags))
 			.open(&path)
 			.await

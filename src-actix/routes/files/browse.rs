@@ -1,6 +1,7 @@
 use actix_web::{HttpResponse, get, post, put, web};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
+use obsidian_instances::{is_server_properties, redact_server_properties_text};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use utoipa::{IntoParams, ToSchema};
@@ -132,6 +133,7 @@ pub async fn read_text(
 	let bytes = fs::read(&path).await.map_err(io_err)?;
 	let content = String::from_utf8(bytes)
 		.map_err(|_| CommonError::Invalid("file is not valid UTF-8 text".into()))?;
+	let content = if is_server_properties(&path) { redact_server_properties_text(&content) } else { content };
 	Ok(web::Json(TextContent { path: query.path.clone(), content, size: metadata.len() }))
 }
 

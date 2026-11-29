@@ -74,6 +74,14 @@ pub(crate) fn export_zip<W: Write>(manifest: &Manifest, chunks: &ChunkStore, wri
 			continue;
 		}
 		zip.start_file(&entry.path, options).map_err(zip_error)?;
+		if obsidian_rcon::is_properties_file(std::path::Path::new(&entry.path)) {
+			let mut bytes = Vec::new();
+			for hash in &entry.chunks {
+				bytes.extend_from_slice(&chunks.get(hash)?);
+			}
+			zip.write_all(obsidian_rcon::redact_properties_text(&String::from_utf8_lossy(&bytes)).as_bytes())?;
+			continue;
+		}
 		for hash in &entry.chunks {
 			zip.write_all(&chunks.get(hash)?)?;
 		}

@@ -7,6 +7,7 @@ use std::io::{self, BufWriter, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 
 use obsidian_common::{CommonError, Result};
+use obsidian_instances::{is_server_properties, redact_server_properties_text};
 use walkdir::WalkDir;
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
@@ -23,6 +24,8 @@ pub struct ZipEntry {
 	pub name: String,
 	pub is_dir: bool,
 	pub size: u64,
+	/// Replaces the file's bytes when they must differ on disk, as the RCON password does in `server.properties`.
+	pub content: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Default)]
@@ -51,13 +54,16 @@ pub fn collect(sources: &[PathBuf], base: &Path, excluded: &[PathBuf]) -> Result
 			if name.is_empty() || !names.insert(name.clone()) {
 				continue;
 			}
-			let size = if kind.is_dir() {
-				0
-			} else {
-				entry.metadata().map_err(|error| CommonError::Other(error.to_string()))?.len()
+			let content = (!kind.is_dir() && is_server_properties(path))
+				.then(|| std::fs::read(path).map(|bytes| redact_server_properties_text(&String::from_utf8_lossy(&bytes)).into_bytes()))
+				.transpose()?;
+			let size = match (&content, kind.is_dir()) {
+				(Some(content), _) => content.len() as u64,
+				(None, true) => 0,
+				(None, false) => entry.metadata().map_err(|error| CommonError::Other(error.to_string()))?.len(),
 			};
 			plan.bytes += size;
-			plan.entries.push(ZipEntry { path: path.to_path_buf(), name, is_dir: kind.is_dir(), size });
+			plan.entries.push(ZipEntry { path: path.to_path_buf(), name, is_dir: kind.is_dir(), size, content });
 		}
 	}
 	Ok(plan)
@@ -96,7 +102,13 @@ fn write_members<W: Write + Seek>(
 			continue;
 		}
 		zip.start_file(entry.name.as_str(), member_options(entry.size)).map_err(zip_err)?;
-		copy_member(zip, &entry.path, &entry.name, &mut buffer, &mut on_read)?;
+		match &entry.content {
+			Some(content) => {
+				zip.write_all(content)?;
+				on_read(content.len() as u64, &entry.name);
+			}
+			None => copy_member(zip, &entry.path, &entry.name, &mut buffer, &mut on_read)?,
+		}
 	}
 	Ok(())
 }

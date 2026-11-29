@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use actix_web::{HttpResponse, get, put, web};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
+use obsidian_instances::redact_server_properties;
 
 use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::ApiResult;
@@ -22,7 +23,7 @@ pub async fn get_properties(
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::FILES_READ).await?;
-	Ok(HttpResponse::Ok().json(state.instances.properties(id).await?))
+	Ok(HttpResponse::Ok().json(redact_server_properties(state.instances.properties(id).await?)))
 }
 
 #[utoipa::path(
