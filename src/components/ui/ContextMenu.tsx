@@ -60,6 +60,7 @@ export function ContextMenu({ x, y, label, actions, onClose }: ContextMenuProps)
     const list = listRef.current;
     if (!menu || !list) return;
     const place = () => {
+      if (list.scrollHeight === 0) return;
       const height = menu.offsetHeight - list.clientHeight + list.scrollHeight;
       const next = placeMenu({ x, y }, height, { width: window.innerWidth, height: window.innerHeight });
       setPlacement((previous) => (samePlacement(previous, next) ? previous : next));
