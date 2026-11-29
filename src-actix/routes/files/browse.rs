@@ -1,6 +1,7 @@
 use actix_web::{HttpResponse, get, post, put, web};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
+use obsidian_instances::file_search::MAX_TEXT_BYTES;
 use obsidian_instances::{is_server_properties, redact_server_properties_text};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
@@ -10,8 +11,6 @@ use super::util::{authorize, ensure_not_root, child_path, io_err, modified_secs,
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::state::AppState;
-
-const MAX_EDIT_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -127,7 +126,7 @@ pub async fn read_text(
 	if metadata.is_dir() {
 		return Err(CommonError::Invalid("path is a directory".into()).into());
 	}
-	if metadata.len() > MAX_EDIT_BYTES {
+	if metadata.len() > MAX_TEXT_BYTES {
 		return Err(CommonError::Invalid("file is larger than 2 MiB and cannot be opened as text".into()).into());
 	}
 	let bytes = fs::read(&path).await.map_err(io_err)?;

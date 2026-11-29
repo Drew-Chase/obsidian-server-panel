@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod browse;
 mod compress;
+pub mod search;
 mod stored_zip;
 pub mod uploads;
 mod util;
@@ -16,6 +17,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.service(browse::make_dir)
 			.service(browse::rename_entry)
 			.service(browse::delete_entries)
+			.service(search::search_files)
 			.service(archive::archive_entries)
 			.service(archive::extract_archive)
 			.service(archive::download)

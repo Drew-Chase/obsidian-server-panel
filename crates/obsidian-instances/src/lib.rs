@@ -1,5 +1,6 @@
 mod banner;
 mod crash;
+pub mod file_search;
 mod hooks;
 mod icon;
 mod install;

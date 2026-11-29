@@ -4672,9 +4672,11 @@ dependencies = [
  "sqlx",
  "strum",
  "sysinfo",
+ "tempfile",
  "tokio",
  "tracing",
  "utoipa",
+ "walkdir",
 ]
 
 [[package]]
