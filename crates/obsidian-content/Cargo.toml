@@ -17,6 +17,7 @@ murmur2 = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
 obsidian-instances = { workspace = true }
+obsidian-loaders = { workspace = true }
 pulldown-cmark = { workspace = true }
 rand = { workspace = true }
 reqwest = { workspace = true }

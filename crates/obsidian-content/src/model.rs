@@ -268,6 +268,18 @@ pub struct ModpackRequest {
 	pub accept_eula: bool,
 	#[serde(default)]
 	pub source: PackSource,
+	#[serde(default)]
+	pub prepared_id: Option<String>,
+	#[serde(default)]
+	pub script_ack: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct ServerPackRequest {
+	#[schema(value_type = u8)]
+	pub platform: Platform,
+	pub project_id: String,
+	pub version_id: String,
 }
 
 #[derive(Debug, Clone)]

@@ -104,6 +104,24 @@ pub fn extract_server_pack(archive_bytes: &[u8], directory: &Path) -> Result<Vec
 	Ok(written)
 }
 
+pub fn extract_all(archive_bytes: &[u8], directory: &Path) -> Result<()> {
+	let mut archive = open(archive_bytes)?;
+	for index in 0..archive.len() {
+		let mut entry = archive
+			.by_index(index)
+			.map_err(|error| CommonError::Invalid(format!("corrupt archive entry: {error}")))?;
+		let Some(relative) = entry.enclosed_name() else {
+			continue;
+		};
+		if relative.as_os_str().is_empty() {
+			continue;
+		}
+		let is_dir = entry.is_dir();
+		write_entry(&mut entry, is_dir, &directory.join(&relative))?;
+	}
+	Ok(())
+}
+
 pub fn override_folders(archive_bytes: &[u8], prefixes: &[String]) -> Result<BTreeSet<String>> {
 	let mut archive = open(archive_bytes)?;
 	let mut folders = BTreeSet::new();

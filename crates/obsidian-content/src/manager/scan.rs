@@ -74,9 +74,10 @@ impl ContentManager {
 			return Ok(());
 		}
 
-		let fresh = folders
+		let fresh: Vec<_> = folders
 			.iter()
-			.flat_map(|folder| folder.names.iter().map(move |name| (folder.kind, folder.dir.join(name), name.clone())));
+			.flat_map(|folder| folder.names.iter().map(move |name| (folder.kind, folder.dir.join(name), name.clone())))
+			.collect();
 		let found: Vec<Scanned> = stream::iter(fresh)
 			.map(|(kind, path, filename)| async move {
 				let (icon, metadata) = self.extract_metadata(&path).await;

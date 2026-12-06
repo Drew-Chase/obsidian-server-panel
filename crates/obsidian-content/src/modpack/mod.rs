@@ -81,6 +81,9 @@ impl ContentManager {
 		request: ModpackRequest,
 		task: &TaskHandle,
 	) -> Result<Value> {
+		if request.source == PackSource::ServerPack {
+			return self.install_server_pack(instances, owner, request, task).await;
+		}
 		task.progress(0.02, "Resolving modpack");
 		let provider = self.provider(request.platform)?;
 		let version = provider.version(&request.project_id, &request.version_id).await?;
@@ -130,19 +133,6 @@ impl ContentManager {
 		let warnings = self
 			.apply_branding(instances, instance_id, provider.as_ref(), &request.project_id)
 			.await;
-		if request.source == PackSource::ServerPack {
-			let installed = self
-				.install_official_pack(
-					instance_id,
-					&directory,
-					provider.as_ref(),
-					&request.project_id,
-					&request.version_id,
-					task,
-				)
-				.await?;
-			return Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": [], "warnings": warnings }));
-		}
 		let total = files.len().max(1);
 		let mut completed = 0usize;
 		let mut installed = 0usize;
@@ -258,7 +248,7 @@ fn loader_build(loader: Loader, mc_version: &str, version: &str) -> String {
 	}
 }
 
-fn loader_named(name: &str) -> Option<Loader> {
+pub(crate) fn loader_named(name: &str) -> Option<Loader> {
 	match name {
 		"forge" => Some(Loader::Forge),
 		"neoforge" => Some(Loader::NeoForge),

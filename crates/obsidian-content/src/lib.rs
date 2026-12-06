@@ -9,6 +9,7 @@ mod platform;
 mod platforms;
 mod range;
 mod render;
+mod serverimport;
 mod serverpack;
 #[cfg(test)]
 mod tests;
@@ -20,10 +21,11 @@ pub use manager::{
 };
 pub use model::{
 	Category, CategoryGroup, Compatibility, CompatibilityEntry, ContentUpdate, DependencyKind, Facets, GalleryImage, InstallRequest,
-	InstalledContent, ModpackRequest, PackSource, PlannedDependency, Project, ProjectDetail, ProjectLinks, ProjectVersion, SearchPage,
+	InstalledContent, ModpackRequest, PackSource, PlannedDependency, ServerPackRequest, Project, ProjectDetail, ProjectLinks, ProjectVersion, SearchPage,
 	SearchQuery, Side, Upgrade, VersionDependency, VersionFilter,
 };
 pub use platform::{ContentPlatform, Kind, Platform};
+pub use serverimport::{ScriptReport, ScriptView, dir_report};
 pub use serverpack::{
 	AnalysisResult, AnalyzeRequest, AnalyzedMod, DetectedSide, ExportRequest, FolderChoice, FolderDecision, Lean, ModDecision,
 };

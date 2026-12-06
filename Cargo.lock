@@ -4618,6 +4618,7 @@ dependencies = [
  "obsidian-common",
  "obsidian-db",
  "obsidian-instances",
+ "obsidian-loaders",
  "pulldown-cmark",
  "rand 0.10.4",
  "reqwest",
