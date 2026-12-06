@@ -16,6 +16,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(crud::update_instance)
 		.service(crud::delete_instance)
 		.service(crud::reinstall_instance)
+		.service(crud::install_scripts)
 		.service(power::power)
 		.service(power::send_command)
 		.service(power::console)

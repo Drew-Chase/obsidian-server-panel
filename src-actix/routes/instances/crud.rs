@@ -3,6 +3,7 @@ use futures_util::future::try_join_all;
 use obsidian_auth::{AuthUser as User, Permission};
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_instances::{CreateInstance, Instance, UpdateInstance};
+use serde_json::json;
 
 use super::dto::InstanceView;
 use crate::auth::AuthUser;
@@ -142,11 +143,66 @@ pub async fn reinstall_instance(
 	state: web::Data<AppState>,
 	user: AuthUser,
 	path: web::Path<InstanceId>,
+	body: Option<web::Json<ReinstallRequest>>,
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	let permissions = access(&state, &user, id, Permission::SETTINGS_EDIT).await?;
+	let acknowledged = body.and_then(|body| body.into_inner().script_ack);
+	require_script_ack(&state, &user, id, acknowledged.as_deref()).await?;
 	state.instances.reinstall(id).await?;
 	Ok(HttpResponse::Accepted().json(view(&state, state.instances.get(id).await?, permissions).await?))
+}
+
+#[derive(Debug, Default, serde::Deserialize, utoipa::ToSchema)]
+pub struct ReinstallRequest {
+	#[serde(default)]
+	pub script_ack: Option<String>,
+}
+
+#[utoipa::path(
+	get,
+	path = "/api/v1/instances/{id}/install-scripts",
+	tag = "instances",
+	params(("id" = i64, Path, description = "Instance id")),
+	responses(
+		(status = 200, description = "The install script report for an imported server, or null", body = Option<obsidian_content::ScriptReport>),
+		(status = 403, description = "Missing settings.edit permission"),
+	)
+)]
+#[get("/instances/{id}/install-scripts")]
+pub async fn install_scripts(
+	state: web::Data<AppState>,
+	user: AuthUser,
+	path: web::Path<InstanceId>,
+) -> ApiResult<HttpResponse> {
+	let id = path.into_inner();
+	access(&state, &user, id, Permission::SETTINGS_EDIT).await?;
+	let instance = state.instances.get(id).await?;
+	let report = if instance.imported {
+		obsidian_content::dir_report(&instance.directory)?
+	} else {
+		None
+	};
+	Ok(HttpResponse::Ok().json(report))
+}
+
+async fn require_script_ack(state: &AppState, user: &User, id: InstanceId, acknowledged: Option<&str>) -> ApiResult<()> {
+	if !state.instances.get(id).await?.imported {
+		return Ok(());
+	}
+	let Some(digest) = state.instances.current_script_digest(id).await? else {
+		return Ok(());
+	};
+	if acknowledged != Some(digest.as_str()) {
+		return Err(CommonError::Conflict("acknowledge this server's install script before reinstalling it".into()).into());
+	}
+	state.instances.acknowledge_scripts(id, &digest, user.id).await?;
+	let details = json!({ "instance": id, "digest": digest }).to_string();
+	state
+		.auth
+		.record_event(Some(user.id), "server_script_acknowledged", None, Some(&details))
+		.await?;
+	Ok(())
 }
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
