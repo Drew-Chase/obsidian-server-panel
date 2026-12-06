@@ -3,8 +3,8 @@ import { Icon } from "@iconify-icon/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import type { Project, ProjectVersion } from "../../api/content";
-import { useInstallModpack } from "../../api/content";
+import type { PreparedServerResult, Project, ProjectVersion } from "../../api/content";
+import { useInstallModpack, usePrepareServerPack } from "../../api/content";
 import { instancesKey } from "../../api/instances";
 import { useAnalyzeModpack } from "../../api/serverpack";
 import { useTaskById, type TaskView } from "../../api/tasks";
@@ -12,6 +12,7 @@ import { CheckboxRow } from "../ui/CheckboxRow";
 import { ProgressBar } from "../ui/ProgressBar";
 import { GhostButton } from "../ui/GhostButton";
 import { PrimaryButton } from "../ui/PrimaryButton";
+import { ScriptRiskContent } from "../ui/ScriptRiskDialog";
 
 export interface ModpackAction {
   project: Project;
@@ -50,17 +51,23 @@ export function ModpackModal({ action, onClose }: ModpackModalProps) {
 function OfficialPackForm({ action, onClose }: { action: ModpackAction; onClose: () => void }) {
   const [name, setName] = useState(action.project.name);
   const [acceptEula, setAcceptEula] = useState(false);
+  const prepare = usePrepareServerPack();
+  const prepareTaskId = prepare.data?.task_id ?? null;
+  const prepareTask = useTaskById(prepareTaskId);
+  const prepared = prepareTask?.status === "finished" ? (prepareTask.result as PreparedServerResult | null) : null;
   const install = useInstallModpack();
   const taskId = install.data?.task_id ?? null;
   const task = useTaskById(taskId);
   const queryClient = useQueryClient();
   const finished = task?.status === "finished";
+  const launched = useRef(false);
+  const subject = `${action.project.name} · ${action.version.name || action.version.version_number}`;
 
   useEffect(() => {
     if (finished) void queryClient.invalidateQueries({ queryKey: instancesKey, exact: true });
   }, [finished, queryClient]);
 
-  const submit = () =>
+  const start = (preparedId: string, scriptAck: string | null) =>
     install.mutate({
       platform: action.project.platform,
       projectId: action.project.id,
@@ -68,8 +75,36 @@ function OfficialPackForm({ action, onClose }: { action: ModpackAction; onClose:
       name: name.trim() || null,
       acceptEula,
       source: "server_pack",
+      preparedId,
+      scriptAck,
     });
 
+  const preparedId = prepared?.prepared_id ?? null;
+  const preparedBootstrap = prepared?.bootstrap ?? false;
+
+  useEffect(() => {
+    if (preparedId === null || preparedBootstrap || launched.current) return;
+    launched.current = true;
+    start(preparedId, null);
+  }, [preparedId, preparedBootstrap]);
+
+  const review = taskId === null && prepared?.bootstrap ? prepared.report : null;
+  if (review && preparedId !== null) {
+    return (
+      <ScriptRiskContent
+        report={review}
+        title="Create server from server pack"
+        subject={subject}
+        confirmLabel="Run script and create server"
+        isPending={install.isPending}
+        error={install.error?.message ?? null}
+        onConfirm={(digest) => start(preparedId, digest)}
+        onCancel={onClose}
+      />
+    );
+  }
+
+  const choosing = taskId === null && prepareTaskId === null;
   return (
     <>
       <Modal.Header className="flex items-start gap-3">
@@ -78,40 +113,68 @@ function OfficialPackForm({ action, onClose }: { action: ModpackAction; onClose:
         </span>
         <div className="min-w-0 space-y-1">
           <Modal.Heading className="text-lg font-semibold text-ink-0">Create server from server pack</Modal.Heading>
-          <p className="truncate font-mono text-[11px] text-ink-3">
-            {action.project.name} · {action.version.name || action.version.version_number}
-          </p>
+          <p className="truncate font-mono text-[11px] text-ink-3">{subject}</p>
         </div>
       </Modal.Header>
       <Modal.Body className="space-y-5">
-        {taskId === null ? (
+        {choosing && (
           <>
             <p className="flex items-start gap-2 rounded-control border border-line bg-input px-3 py-2.5 text-xs text-ink-2">
               <Icon icon="lucide:info" width={14} height={14} className="mt-px shrink-0 text-secondary" />
               This version lists an official server pack, so its server files are installed instead of the client files.
             </p>
-            <TextField value={name} onChange={setName} isDisabled={install.isPending} className="flex flex-col gap-1.5">
+            <TextField value={name} onChange={setName} isDisabled={prepare.isPending} className="flex flex-col gap-1.5">
               <Label className="text-sm font-medium text-ink-2">Instance name</Label>
               <Input placeholder={action.project.name} />
             </TextField>
-            <CheckboxRow isSelected={acceptEula} onChange={setAcceptEula} isDisabled={install.isPending}>
+            <CheckboxRow isSelected={acceptEula} onChange={setAcceptEula} isDisabled={prepare.isPending}>
               I accept the Minecraft EULA (https://aka.ms/MinecraftEULA).
             </CheckboxRow>
+            {prepare.error && <p className="text-sm text-rose">{prepare.error.message}</p>}
+          </>
+        )}
+        {taskId === null && prepareTaskId !== null && !prepared && <PrepareProgress task={prepareTask} />}
+        {taskId === null && prepared && !prepared.bootstrap && (
+          <>
+            <p className="text-sm text-ink-3">Starting the server install…</p>
             {install.error && <p className="text-sm text-rose">{install.error.message}</p>}
           </>
-        ) : (
-          <InstallProgress task={task} />
         )}
+        {taskId !== null && <InstallProgress task={task} />}
       </Modal.Body>
       <Modal.Footer className="flex justify-end gap-2">
-        <GhostButton onPress={onClose}>{taskId === null ? "Cancel" : "Close"}</GhostButton>
-        {taskId === null && (
-          <PrimaryButton isDisabled={!acceptEula || install.isPending} onPress={submit}>
-            {install.isPending ? "Starting…" : "Create server"}
+        <GhostButton onPress={onClose}>{choosing ? "Cancel" : "Close"}</GhostButton>
+        {choosing && (
+          <PrimaryButton
+            isDisabled={!acceptEula || prepare.isPending}
+            isPending={prepare.isPending}
+            onPress={() =>
+              prepare.mutate({
+                platform: action.project.platform,
+                projectId: action.project.id,
+                versionId: action.version.id,
+              })
+            }
+          >
+            {prepare.isPending ? "Starting…" : "Create server"}
           </PrimaryButton>
         )}
       </Modal.Footer>
     </>
+  );
+}
+
+function PrepareProgress({ task }: { task: TaskView | undefined }) {
+  if (!task) return <p className="text-sm text-ink-3">Queued…</p>;
+  if (task.status === "failed") {
+    return <p className="text-sm text-rose">{task.error ?? "The server pack could not be checked."}</p>;
+  }
+  if (task.status === "finished") return null;
+  return (
+    <div className="space-y-3">
+      <ProgressBar value={task.progress * 100} />
+      <p className="font-mono text-xs text-ink-3">{task.message || "Checking the server pack…"}</p>
+    </div>
   );
 }
 

@@ -266,7 +266,8 @@ export function useDeleteInstance(id: number) {
 export function useReinstallInstance(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<InstanceView>(`/instances/${id}/install`),
+    mutationFn: (scriptAck: string | null) =>
+      api.post<InstanceView>(`/instances/${id}/install`, scriptAck ? { script_ack: scriptAck } : {}),
     onSuccess: (view) => putInstance(queryClient, view),
   });
 }

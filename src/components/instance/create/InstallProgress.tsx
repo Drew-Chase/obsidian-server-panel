@@ -1,11 +1,13 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
-import { useReinstallInstance, type InstanceView } from "../../../api/instances";
+import type { InstanceView } from "../../../api/instances";
 import { useTasks, type TaskView } from "../../../api/tasks";
 import { GhostButton } from "../../ui/GhostButton";
 import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { ProgressBar } from "../../ui/ProgressBar";
+import { ScriptRiskDialog } from "../../ui/ScriptRiskDialog";
+import { useReinstallWithReview } from "../useReinstallWithReview";
 
 const INSTALL_TASK = "instance.install";
 
@@ -18,7 +20,7 @@ function latestInstallTask(tasks: TaskView[] | undefined, name: string): TaskVie
 export function InstallProgress({ view }: { view: InstanceView }) {
   const navigate = useNavigate();
   const tasks = useTasks();
-  const reinstall = useReinstallInstance(view.id);
+  const review = useReinstallWithReview(view.id);
   const task = latestInstallTask(tasks.data, view.name);
 
   useEffect(() => {
@@ -37,10 +39,26 @@ export function InstallProgress({ view }: { view: InstanceView }) {
         </div>
         <ProgressBar value={progress} />
         {failed && <p className="text-sm text-rose">{task?.error ?? "The installation failed."}</p>}
-        {reinstall.error && <p className="text-sm text-rose">{reinstall.error.message}</p>}
+        {(review.reinstall.error || review.checkError) && (
+          <p className="text-sm text-rose">{review.reinstall.error?.message ?? review.checkError}</p>
+        )}
+        {review.report && (
+          <ScriptRiskDialog
+            isOpen
+            report={review.report}
+            title="Retry server install"
+            subject={view.name}
+            confirmLabel="Run script and retry"
+            isPending={review.reinstall.isPending}
+            error={review.reinstall.error?.message ?? null}
+            onConfirm={review.confirm}
+            onCancel={review.cancel}
+            onClose={review.cancel}
+          />
+        )}
         <div className="flex gap-2">
           {failed && (
-            <PrimaryButton isPending={reinstall.isPending} onPress={() => reinstall.mutate()}>
+            <PrimaryButton isPending={review.reinstall.isPending || review.checking} onPress={review.start}>
               Retry install
             </PrimaryButton>
           )}

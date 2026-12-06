@@ -2,6 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { api, upload } from "./client";
 import { REFRESH_MS } from "./polling";
 import type { LoaderKind } from "./loaders";
+import type { ScriptReport } from "./scripts";
 
 import type { ResourcePack } from "./resourcePacks";
 import { resourcePacksKey } from "./resourcePacks";
@@ -214,6 +215,8 @@ export interface ModpackInput {
   name: string | null;
   acceptEula: boolean;
   source: PackSource;
+  preparedId?: string | null;
+  scriptAck?: string | null;
 }
 
 export const SEARCH_PAGE_SIZE = 20;
@@ -455,6 +458,25 @@ export function useInstallModpack() {
         name: input.name,
         accept_eula: input.acceptEula,
         source: input.source,
+        prepared_id: input.preparedId ?? null,
+        script_ack: input.scriptAck ?? null,
+      }),
+  });
+}
+
+export interface PreparedServerResult {
+  prepared_id: string;
+  bootstrap: boolean;
+  report: ScriptReport | null;
+}
+
+export function usePrepareServerPack() {
+  return useMutation({
+    mutationFn: (input: { platform: PlatformId; projectId: string; versionId: string }) =>
+      api.post<{ task_id: number }>("/modpacks/server-pack/prepare", {
+        platform: input.platform,
+        project_id: input.projectId,
+        version_id: input.versionId,
       }),
   });
 }

@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useCurrentUser } from "../../../api/session";
-import { useDeleteInstance, useReinstallInstance, type InstanceView } from "../../../api/instances";
+import { useDeleteInstance, type InstanceView } from "../../../api/instances";
 import { FormField } from "../FormField";
 import { GhostButton } from "../../ui/GhostButton";
 import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
+import { ScriptRiskDialog } from "../../ui/ScriptRiskDialog";
+import { useReinstallWithReview } from "../useReinstallWithReview";
 import { isActive } from "../status";
 
 export function DangerZone({ view }: { view: InstanceView }) {
   const navigate = useNavigate();
   const me = useCurrentUser();
-  const reinstall = useReinstallInstance(view.id);
+  const review = useReinstallWithReview(view.id);
   const remove = useDeleteInstance(view.id);
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
@@ -28,11 +30,27 @@ export function DangerZone({ view }: { view: InstanceView }) {
             <p className="text-sm font-medium text-ink-1">Reinstall server files</p>
             <p className="text-xs text-ink-3">Re-downloads the server jar and runtime. Stop the server first.</p>
           </div>
-          <GhostButton isDisabled={busy || reinstall.isPending} onPress={() => reinstall.mutate()}>
+          <GhostButton isDisabled={busy || review.reinstall.isPending || review.checking} onPress={review.start}>
             Reinstall
           </GhostButton>
         </div>
-        {reinstall.error && <p className="text-sm text-rose">{reinstall.error.message}</p>}
+        {(review.reinstall.error || review.checkError) && (
+          <p className="text-sm text-rose">{review.reinstall.error?.message ?? review.checkError}</p>
+        )}
+        {review.report && (
+          <ScriptRiskDialog
+            isOpen
+            report={review.report}
+            title="Reinstall server"
+            subject={view.name}
+            confirmLabel="Run script and reinstall"
+            isPending={review.reinstall.isPending}
+            error={review.reinstall.error?.message ?? null}
+            onConfirm={review.confirm}
+            onCancel={review.cancel}
+            onClose={review.cancel}
+          />
+        )}
 
         {canDelete && (
           <div className="space-y-3 border-t border-line pt-5">
