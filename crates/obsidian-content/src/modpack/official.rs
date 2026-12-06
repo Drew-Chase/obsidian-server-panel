@@ -39,6 +39,11 @@ impl ContentManager {
 			self.register_pack_mod(instance_id, relative, None, &bytes).await?;
 			installed += 1;
 		}
+		if installed == 0 {
+			return Err(CommonError::Conflict(
+				"this server pack has no mods or plugins, so it may need its own installer".into(),
+			));
+		}
 		Ok(installed)
 	}
 }
