@@ -4,6 +4,7 @@ mod custom;
 mod fabric;
 mod forge;
 mod http;
+pub mod import;
 mod paper;
 mod progress;
 mod purpur;
@@ -100,9 +101,14 @@ pub(crate) fn upstream(error: impl Display) -> CommonError {
 
 pub(crate) async fn finalize(request: &InstallRequest, spec: LaunchSpec) -> Result<LaunchSpec> {
 	if request.accept_eula {
-		tokio::fs::write(request.instance_dir.join(EULA_FILE), EULA_CONTENT).await?;
+		accept_eula(&request.instance_dir).await?;
 	}
 	Ok(spec)
+}
+
+pub async fn accept_eula(dir: &Path) -> Result<()> {
+	tokio::fs::write(dir.join(EULA_FILE), EULA_CONTENT).await?;
+	Ok(())
 }
 
 pub(crate) async fn is_file(path: &Path) -> bool {
