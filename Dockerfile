@@ -33,7 +33,7 @@ FROM debian:bookworm-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel" \
       org.opencontainers.image.description="Obsidian Minecraft server panel"
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates tini \
+    && apt-get install -y --no-install-recommends ca-certificates curl tini \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --user-group --home-dir /data --shell /usr/sbin/nologin obsidian \
     && mkdir /data \
