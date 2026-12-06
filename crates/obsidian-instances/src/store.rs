@@ -11,7 +11,7 @@ macro_rules! instance_select {
 	($tail:literal) => {
 		concat!(
 			"SELECT id, owner_id, name, loader, mc_version, loader_version, java_runtime_id, jvm_args, minecraft_args, ",
-			"memory_min, memory_max, port, upnp_enabled, rcon_enabled, rcon_port, auto_start, icon_path, banner_path, directory, created_at, updated_at ",
+			"memory_min, memory_max, port, upnp_enabled, rcon_enabled, rcon_port, auto_start, imported, script_ack_digest, icon_path, banner_path, directory, created_at, updated_at ",
 			"FROM instances ",
 			$tail
 		)
@@ -37,6 +37,8 @@ minecraft_args: String,
 	rcon_enabled: bool,
 	rcon_port: Option<i64>,
 	auto_start: bool,
+	imported: bool,
+	script_ack_digest: Option<String>,
 	icon_path: Option<String>,
 	banner_path: Option<String>,
 	directory: String,
@@ -67,6 +69,8 @@ minecraft_args: row.minecraft_args,
 			rcon_enabled: row.rcon_enabled,
 			rcon_port: row.rcon_port.map(|port| port as u16),
 			auto_start: row.auto_start,
+			imported: row.imported,
+			script_ack_digest: row.script_ack_digest,
 			icon_path: row.icon_path.map(PathBuf::from),
 			banner_path: row.banner_path.map(PathBuf::from),
 			directory: PathBuf::from(row.directory),

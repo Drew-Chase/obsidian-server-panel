@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
-use obsidian_loaders::InstallRequest;
+use obsidian_loaders::{InstallRequest, LaunchSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -30,6 +30,32 @@ impl InstanceManager {
 			return Err(CommonError::Conflict("the server is already installing".into()));
 		}
 		Ok(())
+	}
+
+	pub async fn install_and_wait(&self, id: InstanceId) -> Result<()> {
+		let instance = self.get(id).await?;
+		let Some(outcome) = self.spawn_install(instance) else {
+			return Err(CommonError::Conflict("the server is already installing".into()));
+		};
+		outcome.await.map_err(|_| CommonError::Other("the install task ended without a result".into()))?
+	}
+
+	async fn install_imported(&self, instance: &Instance, java: &Path, task: &TaskHandle) -> Result<LaunchSpec> {
+		let directory = &instance.directory;
+		if let Some(digest) = obsidian_loaders::import::directory_digest(directory)? {
+			if instance.script_ack_digest.as_deref() != Some(digest.as_str()) {
+				return Err(CommonError::Conflict(
+					"this server's install script was not acknowledged, or it changed since it was".into(),
+				));
+			}
+			task.progress(0.05, "Running install script");
+			obsidian_loaders::import::run_script(directory, java, task).await?;
+		}
+		obsidian_loaders::import::run_installers(directory, java, task).await?;
+		obsidian_loaders::accept_eula(directory).await?;
+		obsidian_loaders::import::detect_launch(directory)
+			.await?
+			.ok_or_else(|| CommonError::Conflict("the install finished, but no server launch file was found".into()))
 	}
 
 	pub(crate) fn spawn_install(&self, instance: Instance) -> Option<InstallOutcome> {
@@ -75,16 +101,20 @@ impl InstanceManager {
 				.execute(self.db.pool())
 				.await?;
 		}
-		task.progress(0.05, "Installing server files");
-		let request = InstallRequest {
-			mc_version: instance.mc_version.clone(),
-			loader_version: instance.loader_version.clone(),
-			instance_dir: instance.directory.clone(),
-			java: runtime.path,
-			cache_dir: self.paths.cache_dir.clone(),
-			accept_eula: true,
+		let launch = if instance.imported {
+			self.install_imported(instance, &runtime.path, task).await?
+		} else {
+			task.progress(0.05, "Installing server files");
+			let request = InstallRequest {
+				mc_version: instance.mc_version.clone(),
+				loader_version: instance.loader_version.clone(),
+				instance_dir: instance.directory.clone(),
+				java: runtime.path,
+				cache_dir: self.paths.cache_dir.clone(),
+				accept_eula: true,
+			};
+			obsidian_loaders::loader(instance.loader).install(&request, task).await?
 		};
-		let launch = obsidian_loaders::loader(instance.loader).install(&request, task).await?;
 		properties::sync_port(&instance.directory, instance.port).await?;
 		let file = LaunchFile { args: launch.args };
 		tokio::fs::write(instance.directory.join(LAUNCH_FILE), serde_json::to_vec_pretty(&file)?).await?;

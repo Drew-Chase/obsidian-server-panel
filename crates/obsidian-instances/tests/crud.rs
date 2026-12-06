@@ -18,6 +18,8 @@ fn request(name: &str, port: Option<u16>) -> CreateInstance {
 		port,
 		upnp_enabled: None,
 		accept_eula: true,
+		imported: false,
+		defer_install: false,
 	}
 }
 

@@ -25,6 +25,9 @@ pub(crate) fn software_change(current: &Instance, patch: &UpdateInstance) -> Res
 	if loader == current.loader && mc_version == current.mc_version && loader_version == current.loader_version {
 		return Ok(None);
 	}
+	if current.imported {
+		return Err(CommonError::Invalid("an imported server's software is set by its own installer".into()));
+	}
 	if loader == Loader::Custom {
 		return Err(CommonError::Invalid("a custom server jar is uploaded, not installed".into()));
 	}
@@ -70,6 +73,8 @@ mod tests {
 			rcon_enabled: true,
 			rcon_port: Some(25600),
 			auto_start: false,
+			imported: false,
+			script_ack_digest: None,
 			icon_path: None,
 			banner_path: None,
 			directory: PathBuf::from("/tmp/instance"),
@@ -85,6 +90,17 @@ mod tests {
 			..Default::default()
 		};
 		assert!(software_change(&instance(), &patch).unwrap().is_none());
+	}
+
+	#[test]
+	fn imported_servers_refuse_software_changes() {
+		let mut imported = instance();
+		imported.imported = true;
+		let patch = UpdateInstance {
+			mc_version: Some("1.21.5".into()),
+			..Default::default()
+		};
+		assert!(software_change(&imported, &patch).is_err());
 	}
 
 	#[test]

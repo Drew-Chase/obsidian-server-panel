@@ -69,6 +69,8 @@ impl ContentManager {
 					java_component: None,
 					port: None,
 					upnp_enabled: None,
+					imported: false,
+					defer_install: false,
 				},
 				owner,
 			)

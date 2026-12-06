@@ -127,6 +127,9 @@ impl MigrationManager {
 }
 
 fn target_for(instance: &Instance, mc_version: &str, loader_version: Option<&str>) -> Result<MigrationTarget> {
+	if instance.imported {
+		return Err(CommonError::Invalid("an imported server cannot be migrated automatically".into()));
+	}
 	if instance.loader == Loader::Custom {
 		return Err(CommonError::Invalid("a custom server jar cannot be migrated automatically".into()));
 	}

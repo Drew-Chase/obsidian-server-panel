@@ -28,6 +28,8 @@ pub struct Instance {
 	pub rcon_enabled: bool,
 	pub rcon_port: Option<u16>,
 	pub auto_start: bool,
+	pub imported: bool,
+	pub script_ack_digest: Option<String>,
 	#[schema(value_type = Option<String>)]
 	pub icon_path: Option<PathBuf>,
 	#[schema(value_type = Option<String>)]
@@ -72,6 +74,10 @@ pub struct CreateInstance {
 	#[serde(default)]
 	pub upnp_enabled: Option<bool>,
 	pub accept_eula: bool,
+	#[serde(skip)]
+	pub imported: bool,
+	#[serde(skip)]
+	pub defer_install: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]

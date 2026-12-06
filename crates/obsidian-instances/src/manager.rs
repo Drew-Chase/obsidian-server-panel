@@ -118,7 +118,7 @@ impl InstanceManager {
 		let mut tx = self.db.pool().begin().await?;
 		let id: i64 = sqlx::query_scalar(
 			"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
-			 memory_min, memory_max, port, upnp_enabled, rcon_port, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '') RETURNING id",
+			 memory_min, memory_max, port, upnp_enabled, rcon_port, imported, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '') RETURNING id",
 		)
 		.bind(owner)
 		.bind(&name)
@@ -133,6 +133,7 @@ impl InstanceManager {
 		.bind(i64::from(port))
 		.bind(upnp_enabled)
 		.bind(i64::from(rcon_port))
+		.bind(request.imported)
 		.fetch_one(&mut *tx)
 		.await?;
 		let directory = self.paths.instance_dir(id);
@@ -145,7 +146,7 @@ impl InstanceManager {
 
 		tokio::fs::create_dir_all(&directory).await?;
 		let instance = self.get(id).await?;
-		if request.loader != Loader::Custom {
+		if request.loader != Loader::Custom && !request.imported && !request.defer_install {
 			self.spawn_install(instance.clone());
 		}
 		Ok(instance)
@@ -153,6 +154,21 @@ impl InstanceManager {
 
 	pub async fn get(&self, id: InstanceId) -> Result<Instance> {
 		store::fetch(self.db.pool(), id).await
+	}
+
+	pub async fn current_script_digest(&self, id: InstanceId) -> Result<Option<String>> {
+		let instance = self.get(id).await?;
+		Ok(obsidian_loaders::import::directory_digest(&instance.directory)?)
+	}
+
+	pub async fn acknowledge_scripts(&self, id: InstanceId, digest: &str, user: UserId) -> Result<()> {
+		sqlx::query("UPDATE instances SET script_ack_digest = ?, script_ack_by = ?, script_ack_at = unixepoch() WHERE id = ?")
+			.bind(digest)
+			.bind(user)
+			.bind(id)
+			.execute(self.db.pool())
+			.await?;
+		Ok(())
 	}
 
 	pub async fn list_for(&self, user: UserId) -> Result<Vec<Instance>> {
