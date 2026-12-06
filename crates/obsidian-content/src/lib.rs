@@ -25,7 +25,7 @@ pub use model::{
 	SearchQuery, Side, Upgrade, VersionDependency, VersionFilter,
 };
 pub use platform::{ContentPlatform, Kind, Platform};
-pub use serverimport::{ScriptReport, ScriptView, dir_report};
+pub use serverimport::{ImportAnalysis, ImportRequest, LaunchCandidate, ScriptReport, ScriptView, dir_report};
 pub use serverpack::{
 	AnalysisResult, AnalyzeRequest, AnalyzedMod, DetectedSide, ExportRequest, FolderChoice, FolderDecision, Lean, ModDecision,
 };

@@ -45,11 +45,14 @@ impl Drop for UploadLock {
 	}
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct UploadMeta {
-	instance: InstanceId,
-	path: String,
-	size: u64,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UploadMeta {
+	#[serde(default)]
+	pub instance: Option<InstanceId>,
+	#[serde(default)]
+	pub draft: Option<String>,
+	pub path: String,
+	pub size: u64,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -91,12 +94,13 @@ pub async fn create_upload(
 	let root = authorize(&state, &user, *id, Permission::FILES_WRITE).await?;
 	let target = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &target)?;
-	tokio::spawn(sweep_stale(state.paths.uploads_dir.clone()));
-	let upload_id = generate_token();
-	let meta = UploadMeta { instance: *id, path: body.path.clone(), size: body.size };
-	fs::write(part_path(&state, &upload_id), b"").await.map_err(io_err)?;
-	fs::write(meta_path(&state, &upload_id), serde_json::to_vec(&meta).map_err(CommonError::from)?).await.map_err(io_err)?;
-	Ok(HttpResponse::Created().json(status(upload_id, meta, 0)))
+	let meta = UploadMeta {
+		instance: Some(*id),
+		draft: None,
+		path: body.path.clone(),
+		size: body.size,
+	};
+	Ok(HttpResponse::Created().json(begin_upload(&state, meta).await?))
 }
 
 #[utoipa::path(
@@ -114,7 +118,7 @@ pub async fn upload_status(
 ) -> ApiResult<web::Json<UploadStatus>> {
 	let (id, upload_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::FILES_WRITE).await?;
-	let meta = load_meta(&state, id, &upload_id).await?;
+	let meta = load_instance_meta(&state, id, &upload_id).await?;
 	let offset = part_len(&state, &upload_id).await?;
 	Ok(web::Json(status(upload_id, meta, offset)))
 }
@@ -137,28 +141,12 @@ pub async fn upload_chunk(
 	user: AuthUser,
 	path: web::Path<(InstanceId, String)>,
 	query: web::Query<OffsetQuery>,
-	mut payload: web::Payload,
+	payload: web::Payload,
 ) -> ApiResult<web::Json<UploadStatus>> {
 	let (id, upload_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::FILES_WRITE).await?;
-	let meta = load_meta(&state, id, &upload_id).await?;
-	let _lock = UploadLock::acquire(&upload_id)?;
-	let received = part_len(&state, &upload_id).await?;
-	if query.offset != received {
-		return Err(CommonError::Conflict(format!("upload offset mismatch, expected {received}")).into());
-	}
-	let mut file = OpenOptions::new().append(true).open(part_path(&state, &upload_id)).await.map_err(io_err)?;
-	let mut offset = received;
-	while let Some(chunk) = payload.next().await {
-		let chunk = chunk.map_err(|e| CommonError::Invalid(e.to_string()))?;
-		offset += chunk.len() as u64;
-		if offset > meta.size {
-			return Err(CommonError::Invalid("chunk exceeds the declared upload size".into()).into());
-		}
-		file.write_all(&chunk).await.map_err(io_err)?;
-	}
-	file.flush().await.map_err(io_err)?;
-	Ok(web::Json(status(upload_id, meta, offset)))
+	let meta = load_instance_meta(&state, id, &upload_id).await?;
+	Ok(web::Json(append_chunk(&state, &upload_id, &meta, query.offset, payload).await?))
 }
 
 #[utoipa::path(
@@ -176,24 +164,10 @@ pub async fn finalize_upload(
 ) -> ApiResult<web::Json<UploadStatus>> {
 	let (id, upload_id) = path.into_inner();
 	let root = authorize(&state, &user, id, Permission::FILES_WRITE).await?;
-	let meta = load_meta(&state, id, &upload_id).await?;
-	let _lock = UploadLock::acquire(&upload_id)?;
-	let received = part_len(&state, &upload_id).await?;
-	if received != meta.size {
-		return Err(CommonError::Conflict(format!("upload incomplete: {received} of {} bytes", meta.size)).into());
-	}
+	let meta = load_instance_meta(&state, id, &upload_id).await?;
 	let target = resolve(&root, &meta.path).await?;
 	ensure_not_root(&root, &target)?;
-	if let Some(parent) = target.parent() {
-		fs::create_dir_all(parent).await.map_err(io_err)?;
-	}
-	let part = part_path(&state, &upload_id);
-	if fs::rename(&part, &target).await.is_err() {
-		fs::copy(&part, &target).await.map_err(io_err)?;
-		let _ = fs::remove_file(&part).await;
-	}
-	let _ = fs::remove_file(meta_path(&state, &upload_id)).await;
-	Ok(web::Json(status(upload_id, meta, received)))
+	Ok(web::Json(place_upload(&state, upload_id, meta, &target).await?))
 }
 
 #[utoipa::path(
@@ -211,15 +185,103 @@ pub async fn cancel_upload(
 ) -> ApiResult<HttpResponse> {
 	let (id, upload_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::FILES_WRITE).await?;
-	load_meta(&state, id, &upload_id).await?;
-	let _lock = UploadLock::acquire(&upload_id)?;
-	let _ = fs::remove_file(part_path(&state, &upload_id)).await;
-	let _ = fs::remove_file(meta_path(&state, &upload_id)).await;
+	load_instance_meta(&state, id, &upload_id).await?;
+	discard_upload(&state, &upload_id).await?;
 	Ok(HttpResponse::NoContent().finish())
 }
 
+pub(crate) async fn begin_upload(state: &AppState, meta: UploadMeta) -> ApiResult<UploadStatus> {
+	tokio::spawn(sweep_stale(state.paths.uploads_dir.clone()));
+	let upload_id = generate_token();
+	fs::write(part_path(state, &upload_id), b"").await.map_err(io_err)?;
+	fs::write(meta_path(state, &upload_id), serde_json::to_vec(&meta).map_err(CommonError::from)?)
+		.await
+		.map_err(io_err)?;
+	Ok(status(upload_id, meta, 0))
+}
+
+pub(crate) async fn append_chunk(
+	state: &AppState,
+	upload_id: &str,
+	meta: &UploadMeta,
+	offset: u64,
+	mut payload: web::Payload,
+) -> ApiResult<UploadStatus> {
+	let _lock = UploadLock::acquire(upload_id)?;
+	let received = part_len(state, upload_id).await?;
+	if offset != received {
+		return Err(CommonError::Conflict(format!("upload offset mismatch, expected {received}")).into());
+	}
+	let mut file = OpenOptions::new()
+		.append(true)
+		.open(part_path(state, upload_id))
+		.await
+		.map_err(io_err)?;
+	let mut written = received;
+	while let Some(chunk) = payload.next().await {
+		let chunk = chunk.map_err(|e| CommonError::Invalid(e.to_string()))?;
+		written += chunk.len() as u64;
+		if written > meta.size {
+			return Err(CommonError::Invalid("chunk exceeds the declared upload size".into()).into());
+		}
+		file.write_all(&chunk).await.map_err(io_err)?;
+	}
+	file.flush().await.map_err(io_err)?;
+	Ok(status(upload_id.to_owned(), meta.clone(), written))
+}
+
+pub(crate) async fn place_upload(
+	state: &AppState,
+	upload_id: String,
+	meta: UploadMeta,
+	target: &Path,
+) -> ApiResult<UploadStatus> {
+	let _lock = UploadLock::acquire(&upload_id)?;
+	let received = part_len(state, &upload_id).await?;
+	if received != meta.size {
+		return Err(CommonError::Conflict(format!("upload incomplete: {received} of {} bytes", meta.size)).into());
+	}
+	if let Some(parent) = target.parent() {
+		fs::create_dir_all(parent).await.map_err(io_err)?;
+	}
+	let part = part_path(state, &upload_id);
+	if fs::rename(&part, target).await.is_err() {
+		fs::copy(&part, target).await.map_err(io_err)?;
+		let _ = fs::remove_file(&part).await;
+	}
+	let _ = fs::remove_file(meta_path(state, &upload_id)).await;
+	Ok(status(upload_id, meta, received))
+}
+
+pub(crate) async fn discard_upload(state: &AppState, upload_id: &str) -> ApiResult<()> {
+	let _lock = UploadLock::acquire(upload_id)?;
+	let _ = fs::remove_file(part_path(state, upload_id)).await;
+	let _ = fs::remove_file(meta_path(state, upload_id)).await;
+	Ok(())
+}
+
+pub(crate) async fn upload_progress(state: &AppState, upload_id: String, meta: UploadMeta) -> ApiResult<UploadStatus> {
+	let offset = part_len(state, &upload_id).await?;
+	Ok(status(upload_id, meta, offset))
+}
+
+pub(crate) async fn read_upload_meta(state: &AppState, upload_id: &str) -> ApiResult<UploadMeta> {
+	if !valid_upload_id(upload_id) {
+		return Err(CommonError::NotFound("upload does not exist".into()).into());
+	}
+	let bytes = fs::read(meta_path(state, upload_id))
+		.await
+		.map_err(|_| CommonError::NotFound("upload does not exist".into()))?;
+	Ok(serde_json::from_slice(&bytes).map_err(CommonError::from)?)
+}
+
 fn status(upload_id: String, meta: UploadMeta, offset: u64) -> UploadStatus {
-	UploadStatus { upload_id, path: meta.path, size: meta.size, offset }
+	UploadStatus {
+		upload_id,
+		path: meta.path,
+		size: meta.size,
+		offset,
+	}
 }
 
 fn valid_upload_id(upload_id: &str) -> bool {
@@ -238,15 +300,10 @@ async fn part_len(state: &AppState, upload_id: &str) -> ApiResult<u64> {
 	Ok(fs::metadata(part_path(state, upload_id)).await.map_err(io_err)?.len())
 }
 
-async fn load_meta(state: &AppState, id: InstanceId, upload_id: &str) -> ApiResult<UploadMeta> {
-	let missing = || CommonError::NotFound("upload does not exist".into());
-	if !valid_upload_id(upload_id) {
-		return Err(missing().into());
-	}
-	let bytes = fs::read(meta_path(state, upload_id)).await.map_err(|_| missing())?;
-	let meta: UploadMeta = serde_json::from_slice(&bytes).map_err(CommonError::from)?;
-	if meta.instance != id {
-		return Err(missing().into());
+async fn load_instance_meta(state: &AppState, id: InstanceId, upload_id: &str) -> ApiResult<UploadMeta> {
+	let meta = read_upload_meta(state, upload_id).await?;
+	if meta.instance != Some(id) {
+		return Err(CommonError::NotFound("upload does not exist".into()).into());
 	}
 	Ok(meta)
 }
