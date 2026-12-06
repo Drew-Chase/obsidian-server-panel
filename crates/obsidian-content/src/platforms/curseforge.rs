@@ -1,9 +1,13 @@
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use obsidian_common::{CommonError, Loader, Result};
 use reqwest::RequestBuilder;
 use serde::Deserialize;
 
+use super::is_server_pack_name;
 use crate::http::{self, segment};
 use crate::model::{
 	Category, CategoryGroup, DependencyKind, Facets, FingerprintMatch, GalleryImage, Project, ProjectDetail, ProjectLinks, ProjectVersion, SearchPage,
@@ -43,6 +47,12 @@ impl CurseForge {
 		self.http
 			.post(format!("{BASE_URL}/{path}"))
 			.header("x-api-key", self.api_key.as_str())
+	}
+
+	async fn file(&self, project_id: &str, version_id: &str) -> Result<File> {
+		let file: Single<File> =
+			http::json(self.get(&format!("mods/{}/files/{}", numeric(project_id)?, numeric(version_id)?))).await?;
+		Ok(file.data)
 	}
 }
 
@@ -124,13 +134,8 @@ impl ContentPlatform for CurseForge {
 		}
 		let page: Page<File> = http::json(self.get(&format!("mods/{}/files", numeric(id)?)).query(&params)).await?;
 		let modpack = filter.kind == Some(Kind::Modpack);
-		let mut versions: Vec<ProjectVersion> = page
-			.data
-			.into_iter()
-			.filter(|file| !(modpack && file.is_server_pack == Some(true)))
-			.map(to_version)
-			.collect();
-		versions.sort_by_key(|version| std::cmp::Reverse(version.published_at));
+		let mut versions = listing_versions(page.data, modpack);
+		versions.sort_by_key(|version| Reverse(version.published_at));
 		Ok(versions)
 	}
 
@@ -183,18 +188,23 @@ impl ContentPlatform for CurseForge {
 	}
 
 	async fn server_pack(&self, project_id: &str, version_id: &str) -> Result<Option<ProjectVersion>> {
-		let file: Single<File> =
-			http::json(self.get(&format!("mods/{}/files/{}", numeric(project_id)?, numeric(version_id)?))).await?;
-		match file.data.server_pack_file_id {
-			Some(server_pack) => Ok(Some(self.version(project_id, &server_pack.to_string()).await?)),
-			None => Ok(None),
+		let main = self.file(project_id, version_id).await?;
+		if let Some(server_pack) = main.server_pack_file_id {
+			return Ok(Some(self.version(project_id, &server_pack.to_string()).await?));
 		}
+		let Some(mc_version) = mc_versions_of(&main.game_versions).into_iter().next() else {
+			return Ok(None);
+		};
+		let params = vec![("gameVersion", mc_version), ("pageSize", PAGE_SIZE.to_string())];
+		let page: Page<File> = http::json(self.get(&format!("mods/{}/files", numeric(project_id)?)).query(&params)).await?;
+		let mut files = page.data;
+		Ok(server_file_index(&main, &files).map(|index| to_version(files.swap_remove(index), false)))
 	}
 
 	async fn version(&self, project_id: &str, version_id: &str) -> Result<ProjectVersion> {
-		let file: Single<File> =
-			http::json(self.get(&format!("mods/{}/files/{}", numeric(project_id)?, numeric(version_id)?))).await?;
-		Ok(to_version(file.data))
+		let file = self.file(project_id, version_id).await?;
+		let has_server_pack = file.server_pack_file_id.is_some();
+		Ok(to_version(file, has_server_pack))
 	}
 
 	async fn lookup_fingerprints(&self, fingerprints: &[u32]) -> Result<Vec<FingerprintMatch>> {
@@ -321,6 +331,8 @@ struct File {
 	hashes: Vec<Hash>,
 	is_server_pack: Option<bool>,
 	server_pack_file_id: Option<u64>,
+	parent_project_file_id: Option<u64>,
+	alternate_file_id: Option<u64>,
 	#[serde(default)]
 	release_type: u8,
 	#[serde(default)]
@@ -401,21 +413,14 @@ fn to_project(item: Mod) -> Project {
 	}
 }
 
-fn to_version(file: File) -> ProjectVersion {
+fn to_version(file: File, has_server_pack: bool) -> ProjectVersion {
 	let sha1 = file
 		.hashes
 		.iter()
 		.find(|hash| hash.algo == SHA1_ALGORITHM)
 		.map(|hash| hash.value.clone());
-	let (mc_versions, loaders): (Vec<String>, Vec<String>) = file
-		.game_versions
-		.into_iter()
-		.partition(|value| value.starts_with(|c: char| c.is_ascii_digit()));
-	let loaders = loaders
-		.into_iter()
-		.map(|name| name.to_ascii_lowercase())
-		.filter(|name| LOADER_NAMES.contains(&name.as_str()))
-		.collect();
+	let mc_versions = mc_versions_of(&file.game_versions);
+	let loaders = loaders_of(&file.game_versions);
 	let dependencies = file
 		.dependencies
 		.iter()
@@ -437,7 +442,7 @@ fn to_version(file: File) -> ProjectVersion {
 		sha1,
 		sha256: None,
 		published_at: file.file_date,
-		has_server_pack: file.server_pack_file_id.is_some(),
+		has_server_pack,
 		channel: channel_of(file.release_type).to_owned(),
 		downloads: file.download_count as u64,
 		dependencies,
@@ -460,3 +465,92 @@ fn relation_kind(relation_type: u8) -> DependencyKind {
 		_ => DependencyKind::Optional,
 	}
 }
+
+fn listing_versions(files: Vec<File>, modpack: bool) -> Vec<ProjectVersion> {
+	let mut servers = HashMap::new();
+	let mut server_ids = HashSet::new();
+	for main in files.iter().filter(|file| file.parent_project_file_id.is_none() && !is_server_file(file)) {
+		if let Some(index) = server_file_index(main, &files) {
+			servers.insert(main.id, files[index].id);
+		}
+		server_ids.extend(
+			files
+				.iter()
+				.filter(|file| file.id != main.id && same_build(main, file) && server_rank(main, file).is_some())
+				.map(|file| file.id),
+		);
+	}
+	files
+		.into_iter()
+		.filter(|file| !(modpack && (file.is_server_pack == Some(true) || server_ids.contains(&file.id))))
+		.map(|file| {
+			let has_server_pack = file.server_pack_file_id.is_some() || servers.contains_key(&file.id);
+			to_version(file, has_server_pack)
+		})
+		.collect()
+}
+
+fn server_file_index(main: &File, files: &[File]) -> Option<usize> {
+	files
+		.iter()
+		.enumerate()
+		.filter(|(_, file)| file.id != main.id && same_build(main, file))
+		.filter_map(|(index, file)| Some((server_rank(main, file)?, Reverse(file.file_date), index)))
+		.min()
+		.map(|(_, _, index)| index)
+}
+
+fn server_rank(main: &File, file: &File) -> Option<u8> {
+	if file.is_server_pack == Some(true) {
+		return Some(0);
+	}
+	if !is_server_pack_name(&file.file_name) {
+		return None;
+	}
+	if file.parent_project_file_id == Some(main.id) || main.alternate_file_id == Some(file.id) {
+		return Some(1);
+	}
+	version_token(&main.display_name)
+		.filter(|token| file.file_name.contains(*token))
+		.map(|_| 2)
+}
+
+fn is_server_file(file: &File) -> bool {
+	file.is_server_pack == Some(true) || is_server_pack_name(&file.file_name)
+}
+
+fn same_build(main: &File, file: &File) -> bool {
+	let main_loaders = loaders_of(&main.game_versions);
+	shares(&mc_versions_of(&main.game_versions), &mc_versions_of(&file.game_versions))
+		&& (main_loaders.is_empty() || shares(&main_loaders, &loaders_of(&file.game_versions)))
+}
+
+fn version_token(display_name: &str) -> Option<&str> {
+	display_name
+		.split_whitespace()
+		.rev()
+		.find(|token| token.contains('.') && token.bytes().any(|byte| byte.is_ascii_digit()))
+}
+
+fn mc_versions_of(game_versions: &[String]) -> Vec<String> {
+	game_versions
+		.iter()
+		.filter(|value| value.starts_with(|c: char| c.is_ascii_digit()))
+		.cloned()
+		.collect()
+}
+
+fn loaders_of(game_versions: &[String]) -> Vec<String> {
+	game_versions
+		.iter()
+		.map(|name| name.to_ascii_lowercase())
+		.filter(|name| LOADER_NAMES.contains(&name.as_str()))
+		.collect()
+}
+
+fn shares(left: &[String], right: &[String]) -> bool {
+	left.iter().any(|value| right.contains(value))
+}
+
+#[cfg(test)]
+mod tests;

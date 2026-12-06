@@ -8,6 +8,7 @@ use ferinth::structures::version::{DependencyType, Version, VersionFile, Version
 use obsidian_common::{CommonError, Loader, Result};
 use reqwest::StatusCode;
 
+use super::is_server_pack_name;
 use crate::http::{segment, upstream};
 use crate::model::{
 	Category, CategoryGroup, DependencyKind, Facets, GalleryImage, HashMatch, Project, ProjectDetail, ProjectLinks, ProjectVersion, SearchPage,
@@ -351,11 +352,6 @@ fn side_support(side: SideType) -> SideSupport {
 		SideType::Unsupported => SideSupport::Unsupported,
 		SideType::Unknown => SideSupport::Unknown,
 	}
-}
-
-fn is_server_pack_name(name: &str) -> bool {
-	let lower = name.to_ascii_lowercase();
-	lower.contains("server") && (lower.ends_with(".zip") || lower.ends_with(".mrpack"))
 }
 
 fn to_version(version: Version) -> Option<ProjectVersion> {
