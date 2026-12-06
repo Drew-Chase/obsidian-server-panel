@@ -55,7 +55,7 @@ function start({ item, instanceId, file }: Job): void {
   update(item.key, { state: "uploading" });
 
   uploadFile({
-    instanceId,
+    scope: { instanceId },
     path: item.path,
     file,
     signal: controller.signal,

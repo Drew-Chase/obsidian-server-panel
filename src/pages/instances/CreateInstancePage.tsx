@@ -12,12 +12,14 @@ import {
 import { CreateSummary } from "../../components/instance/create/CreateSummary";
 import { INITIAL_DRAFT, withDependentResets, type CreateDraft } from "../../components/instance/create/draft";
 import { useCreateInstance } from "../../components/instance/create/useCreateInstance";
+import { ImportServerModal } from "../../components/instance/create/ImportServerModal";
 
 export function CreateInstancePage() {
   const navigate = useNavigate();
   const [draft, setDraft] = useState(INITIAL_DRAFT);
   const create = useCreateInstance();
   const created = create.data;
+  const [importing, setImporting] = useState(false);
 
   const patch = (next: Partial<CreateDraft>) => setDraft((current) => withDependentResets(current, next));
 
@@ -26,8 +28,14 @@ export function CreateInstancePage() {
       <PageHeader
         title="New server"
         subtitle="Pick the software, version and resources. Everything can be changed later."
-        actions={<GhostButton onPress={() => navigate("/")}>Cancel</GhostButton>}
+        actions={
+          <>
+            <GhostButton onPress={() => setImporting(true)}>Import server zip</GhostButton>
+            <GhostButton onPress={() => navigate("/")}>Cancel</GhostButton>
+          </>
+        }
       />
+      <ImportServerModal isOpen={importing} onClose={() => setImporting(false)} />
       <div className="px-4 sm:px-8 pb-10">
         {created ? (
           <div className="mx-auto max-w-2xl space-y-4">

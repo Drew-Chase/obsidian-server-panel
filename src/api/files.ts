@@ -71,19 +71,27 @@ export const downloadUrl = (id: number, path: string) => `${BASE}${filesPath(id)
 export const selectionUrl = (id: number, dir: string, paths: string[]) =>
   `${BASE}${filesPath(id)}/zip?${query({ dir, paths: JSON.stringify(paths) })}`;
 
-export const createUpload = (id: number, path: string, size: number) =>
-  api.post<UploadStatus>(`${filesPath(id)}/uploads`, { path, size });
+export type UploadScope = { instanceId: number } | { draftId: string };
 
-export const getUpload = (id: number, uploadId: string) =>
-  api.get<UploadStatus>(`${filesPath(id)}/uploads/${uploadId}`);
+const uploadsBase = (scope: UploadScope) =>
+  "instanceId" in scope
+    ? `${filesPath(scope.instanceId)}/uploads`
+    : `/imports/${encodeURIComponent(scope.draftId)}/uploads`;
 
-export const finalizeUpload = (id: number, uploadId: string) =>
-  api.post<UploadStatus>(`${filesPath(id)}/uploads/${uploadId}/finalize`);
+export const createUpload = (scope: UploadScope, path: string, size: number) =>
+  api.post<UploadStatus>(uploadsBase(scope), { path, size });
 
-export const cancelUpload = (id: number, uploadId: string) => api.delete(`${filesPath(id)}/uploads/${uploadId}`);
+export const getUpload = (scope: UploadScope, uploadId: string) =>
+  api.get<UploadStatus>(`${uploadsBase(scope)}/${uploadId}`);
+
+export const finalizeUpload = (scope: UploadScope, uploadId: string) =>
+  api.post<UploadStatus>(`${uploadsBase(scope)}/${uploadId}/finalize`);
+
+export const cancelUpload = (scope: UploadScope, uploadId: string) =>
+  api.delete(`${uploadsBase(scope)}/${uploadId}`);
 
 export function sendChunk(
-  id: number,
+  scope: UploadScope,
   uploadId: string,
   offset: number,
   chunk: Blob,
@@ -98,7 +106,7 @@ export function sendChunk(
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
     const settle = () => signal.removeEventListener("abort", abort);
-    xhr.open("PUT", `${BASE}${filesPath(id)}/uploads/${uploadId}?${query({ offset: String(offset) })}`);
+    xhr.open("PUT", `${BASE}${uploadsBase(scope)}/${uploadId}?${query({ offset: String(offset) })}`);
     xhr.withCredentials = true;
     const token = csrfToken();
     if (token) xhr.setRequestHeader(CSRF_HEADER, token);

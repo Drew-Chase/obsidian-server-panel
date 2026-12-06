@@ -19,7 +19,7 @@ function messageOf(error: unknown): string {
 async function installCustomJar(instanceId: number, jar: File | null): Promise<InstanceView> {
   if (!jar) throw new Error("No server jar was selected.");
   await uploadFile({
-    instanceId,
+    scope: { instanceId },
     path: CUSTOM_JAR_PATH,
     file: jar,
     onProgress: () => undefined,
