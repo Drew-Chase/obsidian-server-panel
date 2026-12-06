@@ -53,9 +53,21 @@ impl InstanceManager {
 		}
 		obsidian_loaders::import::run_installers(directory, java, task).await?;
 		obsidian_loaders::accept_eula(directory).await?;
-		obsidian_loaders::import::detect_launch(directory)
-			.await?
-			.ok_or_else(|| CommonError::Conflict("the install finished, but no server launch file was found".into()))
+		if let Some(launch) = obsidian_loaders::import::read_launch_override(directory).await? {
+			return Ok(launch);
+		}
+		if let Some(launch) = obsidian_loaders::import::detect_launch(directory).await? {
+			return Ok(launch);
+		}
+		let request = InstallRequest {
+			mc_version: instance.mc_version.clone(),
+			loader_version: instance.loader_version.clone(),
+			instance_dir: directory.clone(),
+			java: java.to_path_buf(),
+			cache_dir: self.paths.cache_dir.clone(),
+			accept_eula: true,
+		};
+		obsidian_loaders::loader(instance.loader).install(&request, task).await
 	}
 
 	pub(crate) fn spawn_install(&self, instance: Instance) -> Option<InstallOutcome> {
