@@ -1,0 +1,15 @@
+<RCC>
+  <qresource prefix="styles">
+    <file>base.qss</file>
+  </qresource>
+  <qresource prefix="images">
+    <file>icon.png</file>
+    <file>icon.ico</file>
+    <file>checkbox-checked.svg</file>
+    <file>checkbox-checked-hover.svg</file>
+  </qresource>
+  <qresource prefix="fonts">
+    <file>Minecraft-Tenv2.ttf</file>
+    <file>Minecraft-Seven_v2.ttf</file>
+  </qresource>
+</RCC>
