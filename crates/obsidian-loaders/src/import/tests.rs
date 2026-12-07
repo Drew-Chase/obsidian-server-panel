@@ -110,3 +110,15 @@ fn launch_falls_back_to_a_server_jar() {
 	let spec = runtime().block_on(detect_launch(dir.path())).unwrap().unwrap();
 	assert_eq!(spec.args, ["-jar", "server.jar"]);
 }
+
+#[test]
+fn ftb_installer_forces_install_over_the_bootstrap_files() {
+	let installer = super::ftb::FtbInstaller {
+		file: "ftb-server-installer_135_100663".to_owned(),
+		pack: "135".to_owned(),
+		version: "100663".to_owned(),
+	};
+	let args = super::ftb::args(&installer, std::path::Path::new("/srv/instance"));
+	assert!(args.iter().any(|arg| arg == "-force"));
+	assert!(args.windows(2).any(|pair| pair == ["-dir", "/srv/instance"]));
+}

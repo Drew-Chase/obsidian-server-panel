@@ -36,7 +36,7 @@ pub fn args(installer: &FtbInstaller, dir: &Path) -> Vec<String> {
 		"-dir".to_owned(),
 		dir.to_string_lossy().into_owned(),
 	];
-	args.extend(["-auto", "-no-java", "-no-colours"].map(str::to_owned));
+	args.extend(["-auto", "-force", "-no-java", "-no-colours"].map(str::to_owned));
 	args
 }
 
