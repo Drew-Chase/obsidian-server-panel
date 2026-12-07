@@ -14,7 +14,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 	info(
 		title = "Obsidian",
 		description = "Minecraft server panel API",
-		contact(name = "Obsidian", url = "https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel")
+		contact(name = "Obsidian", url = "https://github.com/Drew-Chase/obsidian-server-panel")
 	),
 	paths(
 		crate::routes::health::health,

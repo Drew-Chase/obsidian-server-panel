@@ -1,6 +1,6 @@
 [Unit]
 Description=Obsidian Minecraft server panel
-Documentation=https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel
+Documentation=https://github.com/Drew-Chase/obsidian-server-panel
 After=network-online.target
 Wants=network-online.target
 

@@ -53,7 +53,7 @@ There is no open signup.
 The image is published for `linux/amd64` and `linux/arm64`:
 
 ```
-ghcr.io/obsidian-minecraft-server-portal/obsidian-server-panel
+ghcr.io/drew-chase/obsidian-server-panel
 ```
 
 Tags are `latest`, the full version (for example `0.1.1`) and the minor
@@ -76,7 +76,7 @@ There are two ways to set up networking:
 ```yaml
 services:
   obsidian:
-    image: ghcr.io/obsidian-minecraft-server-portal/obsidian-server-panel:latest
+    image: ghcr.io/drew-chase/obsidian-server-panel:latest
     container_name: obsidian
     restart: unless-stopped
     ports:
@@ -116,7 +116,7 @@ is reachable on whatever port it's given, and UPnP port forwarding works.
 ```yaml
 services:
   obsidian:
-    image: ghcr.io/obsidian-minecraft-server-portal/obsidian-server-panel:latest
+    image: ghcr.io/drew-chase/obsidian-server-panel:latest
     container_name: obsidian
     restart: unless-stopped
     network_mode: host
@@ -177,7 +177,7 @@ docker run -d \
   -p 25565-25575:25565-25575 \
   -v obsidian-data:/data \
   -e OBSIDIAN_TIMEZONE=America/New_York \
-  ghcr.io/obsidian-minecraft-server-portal/obsidian-server-panel:latest
+  ghcr.io/drew-chase/obsidian-server-panel:latest
 ```
 
 The host-network equivalent:
@@ -190,7 +190,7 @@ docker run -d \
   --network host \
   -v obsidian-data:/data \
   -e OBSIDIAN_TIMEZONE=America/New_York \
-  ghcr.io/obsidian-minecraft-server-portal/obsidian-server-panel:latest
+  ghcr.io/drew-chase/obsidian-server-panel:latest
 ```
 
 ### Using a host folder instead of a named volume
@@ -229,7 +229,7 @@ Then mount it with `-v ./obsidian-data:/data`, or in Compose with
 ## Windows
 
 Download from the
-[latest release](https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest):
+[latest release](https://github.com/Drew-Chase/obsidian-server-panel/releases/latest):
 
 | File                                         | What it is                     |
 |----------------------------------------------|--------------------------------|
@@ -270,7 +270,7 @@ other machines need to reach them.
 ## macOS
 
 Download from the
-[latest release](https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest).
+[latest release](https://github.com/Drew-Chase/obsidian-server-panel/releases/latest).
 Pick `aarch64` for Apple silicon or `x86_64` for Intel Macs.
 
 | File                                     | What it is                       |
@@ -296,7 +296,7 @@ xattr -dr com.apple.quarantine /Applications/Obsidian.app
 The script installs the binary to `/usr/local/bin`:
 
 ```bash
-curl -fsSL https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/Drew-Chase/obsidian-server-panel/releases/latest/download/install.sh | sh
 ```
 
 To run the panel as a launchd service that starts on boot:
@@ -318,7 +318,7 @@ Release binaries are built for `x86_64` and `aarch64` (glibc).
 ### Install script
 
 ```bash
-curl -fsSL https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/Drew-Chase/obsidian-server-panel/releases/latest/download/install.sh | sh
 ```
 
 The script detects your architecture, verifies the download against the
@@ -338,7 +338,7 @@ Pass variables to `sh`, not to `curl`.
 ### Recommended: systemd service
 
 ```bash
-curl -fsSL https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest/download/install.sh | OBSIDIAN_SERVICE=1 sh
+curl -fsSL https://github.com/Drew-Chase/obsidian-server-panel/releases/latest/download/install.sh | OBSIDIAN_SERVICE=1 sh
 ```
 
 This creates the `obsidian` system user, installs the binary to
@@ -372,7 +372,7 @@ running Minecraft servers alone.
 
 Download `obsidian-<arch>-unknown-linux-gnu.tar.gz` (headless) or
 `obsidian-desktop-<arch>-unknown-linux-gnu.tar.gz` (tray icon) from the
-[latest release](https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest),
+[latest release](https://github.com/Drew-Chase/obsidian-server-panel/releases/latest),
 then:
 
 ```bash

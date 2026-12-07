@@ -15,7 +15,7 @@ use crate::auth::AdminUser;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
-const OWNER: &str = "Obsidian-Minecraft-Server-Portal";
+const OWNER: &str = "Drew-Chase";
 const REPO: &str = "obsidian-server-panel";
 const BIN_NAME: &str = "obsidian";
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");

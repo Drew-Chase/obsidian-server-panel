@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 const USER_AGENT: &str = concat!(
 	"Obsidian/",
 	env!("CARGO_PKG_VERSION"),
-	" (+https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel)"
+	" (+https://github.com/Drew-Chase/obsidian-server-panel)"
 );
 
 pub fn client() -> reqwest::Client {

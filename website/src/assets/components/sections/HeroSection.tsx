@@ -52,7 +52,7 @@ export default function HeroSection()
                         radius="none"
                         className="font-minecraft-body px-8 py-6 text-lg"
                         startContent={<Icon icon="pixelarticons:github" width={20}/>}
-                        onPress={() => window.open("https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel", "_blank")}
+                        onPress={() => window.open("https://github.com/Drew-Chase/obsidian-server-panel", "_blank")}
                     >
                         View on GitHub
                     </Button>

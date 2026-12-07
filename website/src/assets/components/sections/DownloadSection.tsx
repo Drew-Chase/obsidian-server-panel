@@ -17,14 +17,14 @@ export default function DownloadSection()
             platform: "Windows",
             icon: "mage:microsoft-windows",
             description: "Easy installer for Windows 10/11",
-            downloadUrl: "https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest/download/obsidian-server-panel-windows.exe",
+            downloadUrl: "https://github.com/Drew-Chase/obsidian-server-panel/releases/latest/download/obsidian-server-panel-windows.exe",
             command: "Download and run the installer"
         },
         {
             platform: "Mac-OS",
             icon: "ic:sharp-apple",
             description: "Universal binary for Intel and Apple Silicon",
-            downloadUrl: "https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest/download/obsidian-server-panel-macos.dmg",
+            downloadUrl: "https://github.com/Drew-Chase/obsidian-server-panel/releases/latest/download/obsidian-server-panel-macos.dmg",
             command: "Download and install from DMG"
         },
         {
@@ -32,7 +32,7 @@ export default function DownloadSection()
             icon: "fluent-mdl2:linux-logo-32",
             description: "Automated installation script",
             downloadUrl: "#",
-            command: "curl -sSL https://raw.githubusercontent.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/main/install-obsidian.sh | sudo bash"
+            command: "curl -sSL https://raw.githubusercontent.com/Drew-Chase/obsidian-server-panel/main/install-obsidian.sh | sudo bash"
         }
     ];
 
@@ -116,7 +116,7 @@ export default function DownloadSection()
                         <div className="flex items-center gap-2">
                             <Icon icon="pixelarticons:github" width={16}/>
                             <Link
-                                href="https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases"
+                                href="https://github.com/Drew-Chase/obsidian-server-panel/releases"
                                 className="font-minecraft-body hover:text-primary"
                                 isExternal
                             >
@@ -126,7 +126,7 @@ export default function DownloadSection()
                         <div className="flex items-center gap-2">
                             <Icon icon="pixelarticons:book" width={16}/>
                             <Link
-                                href="https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel#installation"
+                                href="https://github.com/Drew-Chase/obsidian-server-panel#installation"
                                 className="font-minecraft-body hover:text-primary"
                                 isExternal
                             >

@@ -57,7 +57,7 @@ export default function Navigation()
 
             <NavbarContent justify="end">
                 <Link
-                    href="https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel"
+                    href="https://github.com/Drew-Chase/obsidian-server-panel"
                     className="font-minecraft-body hover:bg-default/40 py-2 px-4 transition-background duration-200"
                     isExternal
                 >

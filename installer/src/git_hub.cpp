@@ -18,7 +18,7 @@ namespace ObsidianInstaller {
         auto *manager = new QNetworkAccessManager();
         LOG_TRACE("QNetworkAccessManager created");
 
-        QNetworkRequest request(QUrl(R"(https://api.github.com/repos/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases)"));
+        QNetworkRequest request(QUrl(R"(https://api.github.com/repos/Drew-Chase/obsidian-server-panel/releases)"));
         request.setHeader(QNetworkRequest::UserAgentHeader, "Obsidian-Installer");
         request.setRawHeader("Accept", "application/vnd.github+json");
         LOG_DEBUG("Network request configured for GitHub API");

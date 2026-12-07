@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && cp /cargo-target/release/obsidian /usr/local/bin/obsidian
 
 FROM debian:bookworm-slim AS runtime
-LABEL org.opencontainers.image.source="https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel" \
+LABEL org.opencontainers.image.source="https://github.com/Drew-Chase/obsidian-server-panel" \
       org.opencontainers.image.description="Obsidian Minecraft server panel"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl tini \

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the latest Obsidian release binary on Linux or macOS.
-#   curl -fsSL https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/Drew-Chase/obsidian-server-panel/releases/latest/download/install.sh | sh
 # Environment overrides:
 #   OBSIDIAN_VERSION   release tag to install (default: latest)
 #   OBSIDIAN_PREFIX    directory for the obsidian command (default: /usr/local/bin)
@@ -9,7 +9,7 @@
 #   OBSIDIAN_DATA_DIR  service data directory (default: /var/lib/obsidian)
 set -eu
 
-REPO="Obsidian-Minecraft-Server-Portal/obsidian-server-panel"
+REPO="Drew-Chase/obsidian-server-panel"
 VERSION="${OBSIDIAN_VERSION:-latest}"
 PREFIX="${OBSIDIAN_PREFIX:-/usr/local/bin}"
 DATA_DIR="${OBSIDIAN_DATA_DIR:-/var/lib/obsidian}"

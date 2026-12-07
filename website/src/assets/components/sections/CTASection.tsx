@@ -28,7 +28,7 @@ export default function CTASection()
                             radius="none"
                             className="font-minecraft-body px-8"
                             startContent={<Icon icon="pixelarticons:message" width={20}/>}
-                            onPress={() => window.open("https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel/discussions", "_blank")}
+                            onPress={() => window.open("https://github.com/Drew-Chase/obsidian-server-panel/discussions", "_blank")}
                         >
                             Join Community
                         </Button>
