@@ -1,6 +1,6 @@
 [package]
 name = "obsidian"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 authors = ["Drew Chase"]
 default-run = "obsidian"
