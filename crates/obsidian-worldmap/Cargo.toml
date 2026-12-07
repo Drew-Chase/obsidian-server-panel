@@ -1,0 +1,19 @@
+[package]
+name = "obsidian-worldmap"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+fastnbt = { workspace = true }
+flate2 = { workspace = true }
+image = { workspace = true }
+lz4_flex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+walkdir = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

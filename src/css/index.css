@@ -1,0 +1,373 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Space+Grotesk:wght@500..700&display=swap");
+
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@theme inline {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: var(--bg-0);
+  --color-rail: var(--bg-1);
+  --color-panel: var(--bg-2);
+  --color-input: var(--bg-3);
+  --color-raised: var(--bg-4);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink-0: var(--ink-0);
+  --color-ink-1: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-accent-dim: var(--accent-dim);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-tint: var(--accent-tint);
+  --color-accent-glow: var(--accent-glow);
+  --color-accent-ink: var(--accent-ink);
+  --color-secondary: var(--secondary);
+  --color-secondary-tint: var(--secondary-tint);
+  --color-secondary-soft: var(--secondary-soft);
+  --color-ember: var(--ember);
+  --color-green: var(--green);
+  --color-amber: var(--amber);
+  --color-rose: var(--rose);
+
+  --radius-control: 12px;
+  --radius-panel: 18px;
+  --radius-card: 20px;
+  --radius-hero: 24px;
+
+  --shadow-lift: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+
+  --animate-aurora-float: aurora-float 18s ease-in-out infinite;
+  --animate-pulse-ring: pulse-ring 2s ease-out infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-tick-in: tick-in 0.4s ease-out both;
+  --animate-blink-cursor: blink-cursor 1s steps(1) infinite;
+  --animate-ember-rise: ember-rise 10s linear infinite;
+}
+
+:root {
+  --mobile-nav-h: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  --bg-0: #111113;
+  --bg-1: #151517;
+  --bg-2: #1b1b1e;
+  --bg-3: #232327;
+  --bg-4: #2c2c31;
+
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.12);
+
+  --ink-0: #ffffff;
+  --ink-1: rgba(255, 255, 255, 0.92);
+  --ink-2: rgba(255, 255, 255, 0.68);
+  --ink-3: rgba(255, 255, 255, 0.45);
+  --ink-4: rgba(255, 255, 255, 0.28);
+
+  --accent: #b24bff;
+  --accent-dim: #8a2be2;
+  --accent-deep: #3b0a66;
+  --accent-glow: rgba(178, 75, 255, 0.35);
+  --accent-tint: rgba(178, 75, 255, 0.12);
+  --accent-ink: #1a0629;
+
+  --secondary: #8b9dd6;
+  --secondary-tint: rgba(139, 157, 214, 0.12);
+  --secondary-soft: #b8c4ea;
+
+  --ember: #ff6b3a;
+  --green: #4ade80;
+  --amber: #ffb545;
+  --rose: #ff5a7a;
+
+  color-scheme: dark;
+  --radius: 8px;
+  --field-radius: 12px;
+  --background: var(--bg-0);
+  --foreground: var(--ink-1);
+  --surface: var(--bg-2);
+  --surface-foreground: var(--ink-1);
+  --surface-secondary: var(--bg-3);
+  --surface-secondary-foreground: var(--ink-1);
+  --surface-tertiary: var(--bg-4);
+  --surface-tertiary-foreground: var(--ink-1);
+  --surface-hover: var(--bg-4);
+  --overlay: var(--bg-2);
+  --overlay-foreground: var(--ink-1);
+  --default: var(--bg-3);
+  --default-foreground: var(--ink-1);
+  --default-hover: var(--bg-4);
+  --field-background: var(--bg-3);
+  --field-foreground: var(--ink-1);
+  --field-placeholder: var(--ink-4);
+  --field-border: var(--line-strong);
+  --field-border-hover: rgba(255, 255, 255, 0.2);
+  --field-border-focus: var(--accent);
+  --field-hover: var(--bg-4);
+  --field-focus: var(--bg-3);
+  --muted: var(--ink-3);
+  --border: var(--line-strong);
+  --separator: var(--line);
+  --focus: var(--accent);
+  --accent-foreground: var(--accent-ink);
+  --accent-hover: #c27aff;
+  --accent-soft: var(--accent-tint);
+  --accent-soft-foreground: #d9a8ff;
+  --danger: var(--rose);
+  --danger-foreground: #ffffff;
+  --danger-soft: rgba(255, 90, 122, 0.12);
+  --danger-soft-foreground: var(--rose);
+  --success: var(--green);
+  --success-foreground: #04131a;
+  --warning: var(--amber);
+  --warning-foreground: #1a1204;
+
+  --scrollbar-thumb: var(--line-strong);
+  --scrollbar-track: transparent;
+}
+
+.rendered-html {
+  @apply space-y-3 break-words text-sm leading-relaxed text-ink-2;
+}
+
+.rendered-html h1,
+.rendered-html h2,
+.rendered-html h3 {
+  @apply mt-6 font-semibold text-ink-0;
+}
+
+.rendered-html h1 {
+  @apply text-2xl;
+}
+
+.rendered-html h2 {
+  @apply text-xl;
+}
+
+.rendered-html h3 {
+  @apply text-base;
+}
+
+.rendered-html a {
+  @apply text-accent underline-offset-2 hover:underline;
+}
+
+.rendered-html img {
+  @apply my-2 h-auto max-w-full rounded-control;
+}
+
+.rendered-html ul {
+  @apply list-disc space-y-1 pl-5;
+}
+
+.rendered-html ol {
+  @apply list-decimal space-y-1 pl-5;
+}
+
+.rendered-html code {
+  @apply rounded bg-raised px-1 font-mono text-[0.85em] text-ink-1;
+}
+
+.rendered-html pre {
+  @apply overflow-x-auto rounded-control bg-input p-3 font-mono text-xs;
+}
+
+.rendered-html table {
+  @apply w-full border-collapse text-left text-xs;
+}
+
+.rendered-html th,
+.rendered-html td {
+  @apply border border-line px-2 py-1;
+}
+
+@utility grid-faint {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+
+@utility glass-hairline {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--bg-0);
+    color: var(--ink-1);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+  }
+
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes aurora-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(60px, -40px, 0) scale(1.1);
+  }
+  66% {
+    transform: translate3d(-40px, 50px, 0) scale(0.95);
+  }
+}
+
+@keyframes ember-rise {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  10%,
+  85% {
+    opacity: var(--ember-opacity, 0.75);
+  }
+  100% {
+    transform: translate3d(var(--ember-sway, 30px), -110vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes ember-flicker {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.6);
+  }
+}
+
+@keyframes portal-flow {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(12px, 0, 0);
+  }
+}
+
+@keyframes portal-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.portal-logo__swirl {
+  animation: portal-flow 3.2s linear infinite;
+}
+
+.portal-logo__speck {
+  animation: portal-twinkle 2.6s ease-in-out infinite;
+}
+
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes blink-cursor {
+  50% {
+    opacity: 0;
+  }
+}
+
+.os-scrollbar.os-theme-obsidian {
+  --os-size: 14px;
+  --os-padding-perpendicular: 3px;
+  --os-padding-axis: 4px;
+  --os-track-bg: transparent;
+  --os-track-bg-hover: transparent;
+  --os-track-bg-active: transparent;
+  --os-track-border-radius: 999px;
+  --os-handle-border-radius: 999px;
+  --os-handle-bg: rgba(255, 255, 255, 0.16);
+  --os-handle-bg-hover: rgba(255, 255, 255, 0.28);
+  --os-handle-bg-active: rgba(255, 255, 255, 0.34);
+  --os-handle-perpendicular-size: 50%;
+  --os-handle-perpendicular-size-hover: 75%;
+  --os-handle-perpendicular-size-active: 75%;
+  --os-handle-min-size: 32px;
+  --os-handle-interactive-area-offset: 0px;
+}
+
+.os-scrollbar.os-theme-obsidian:hover {
+  --os-handle-perpendicular-size: 75%;
+  --os-handle-bg: rgba(255, 255, 255, 0.24);
+}
+
+.os-theme-obsidian.os-scrollbar-vertical .os-scrollbar-handle {
+  right: 0;
+  left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-entering="true"] {
+  animation: none !important;
+}

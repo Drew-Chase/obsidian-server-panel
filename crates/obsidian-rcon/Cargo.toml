@@ -1,0 +1,9 @@
+[package]
+name = "obsidian-rcon"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+obsidian-common = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,15 @@
+[package]
+name = "obsidian-sftp"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+async-trait = { workspace = true }
+obsidian-auth = { workspace = true }
+obsidian-common = { workspace = true }
+obsidian-rcon = { workspace = true }
+russh = { workspace = true }
+russh-sftp = { workspace = true }
+rand = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

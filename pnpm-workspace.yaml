@@ -1,0 +1,4 @@
+allowBuilds:
+  "@parcel/watcher": true
+overrides:
+  dompurify: 3.4.17
