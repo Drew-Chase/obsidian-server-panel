@@ -23,6 +23,7 @@ docker = []
 
 [workspace]
 members = ["crates/*"]
+exclude = ["legacy"]
 resolver = "3"
 
 [workspace.dependencies]

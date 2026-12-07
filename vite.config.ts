@@ -57,6 +57,9 @@ function meshVersion(): Plugin {
 export default defineConfig({
     plugins: [react(), tailwindcss(), meshVersion()],
     clearScreen: false,
+    optimizeDeps: {
+        entries: ["index.html"]
+    },
     server: {
         host: true,
         allowedHosts: process.env.OBSIDIAN_DEV_ALLOWED_HOST ? [process.env.OBSIDIAN_DEV_ALLOWED_HOST] : [],
@@ -70,7 +73,7 @@ export default defineConfig({
             overlay: true
         },
         watch: {
-            ignored: ["**/src-*/**"]
+            ignored: ["**/src-*/**", "**/installer/**", "**/website/**", "**/legacy/**"]
         }
     },
     build: {

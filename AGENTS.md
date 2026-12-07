@@ -242,9 +242,9 @@ It is free to distribute. Drew also runs a small hosting company that sells VPSs
 running Obsidian, so headless, env-var-driven provisioning matters as much as
 the desktop experience.
 
-This is a **rewrite**. The previous attempt lives at the git remote
-(`Obsidian-Minecraft-Server-Portal/obsidian-server-panel`). Study it for domain
-knowledge, but do **not** copy its structure. It was abandoned because of:
+This is a **rewrite**. The original panel's history is in this repo at the
+`v1-final` tag. Study it for domain knowledge, but do **not** copy its
+structure. The previous attempts were abandoned because of:
 
 - 1–2k-line files (`backup_manager.rs`, `ServerFiles.tsx`, `filesystem_endpoint.rs`).
 - A ~2.5k-line HeroUI v2-compat shim layered over HeroUI v3.
@@ -300,6 +300,15 @@ Workspace crates in `crates/`:
 | `obsidian-rcon`       | Minecraft RCON client and reconnecting link, shared by the world map and the tick probe                                            |
 | `obsidian-sftp`       | Embedded SFTP server (`russh` + `russh-sftp`)                                                                                      |
 | `obsidian-migration`  | Server software migration: compatibility scan, guarded upgrade with optional backup, rollback                                      |
+
+Other folders in the monorepo are not part of the panel build:
+
+- `installer/`: the Qt online installer (C++, CMake).
+- `website/`: the product website (its own Vite app and `package.json`).
+- `legacy/backups/`, `legacy/scheduler/`: the first `obsidian-backups` and
+  `obsidian-scheduler` crates, as published on crates.io. The workspace crates
+  of the same names replace them. Cargo, Docker, Vite, Tailwind and the
+  line-count check all exclude `legacy/`, which is kept read-only.
 
 The frontend lives in `src/` (Vite root at the repo root) and builds into
 `target/wwwroot`. Actix embeds it with `include_dir`. In debug builds,

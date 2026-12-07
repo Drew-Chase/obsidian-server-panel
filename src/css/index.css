@@ -1,6 +1,9 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..600&family=Space+Grotesk:wght@500..700&display=swap");
 
 @import "tailwindcss";
+@source not "../../installer";
+@source not "../../website";
+@source not "../../legacy";
 @import "@heroui/styles";
 
 @theme inline {

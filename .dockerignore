@@ -9,3 +9,6 @@ packaging
 !packaging/stamp-version.sh
 wix
 **/*.log
+installer
+website
+legacy
