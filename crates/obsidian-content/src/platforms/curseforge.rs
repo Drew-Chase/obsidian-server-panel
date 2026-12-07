@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use futures_util::{StreamExt, stream};
 use obsidian_common::{CommonError, Loader, Result};
 use reqwest::RequestBuilder;
 use serde::Deserialize;
@@ -22,6 +23,7 @@ const SORT_BY_POPULARITY: u8 = 2;
 const SHA1_ALGORITHM: u8 = 1;
 const PAGE_SIZE: u32 = 50;
 const FINGERPRINT_BATCH: usize = 100;
+const ALTERNATE_FETCHES: usize = 8;
 const LOADER_NAMES: [&str; 6] = ["forge", "fabric", "quilt", "neoforge", "paper", "purpur"];
 
 pub struct CurseForge {
@@ -53,6 +55,28 @@ impl CurseForge {
 		let file: Single<File> =
 			http::json(self.get(&format!("mods/{}/files/{}", numeric(project_id)?, numeric(version_id)?))).await?;
 		Ok(file.data)
+	}
+
+	async fn alternates(&self, project_id: &str, files: &[File]) -> Vec<File> {
+		let listed: HashSet<u64> = files.iter().map(|file| file.id).collect();
+		let wanted: HashSet<u64> = files
+			.iter()
+			.filter(|file| file.parent_project_file_id.is_none() && !is_server_file(file))
+			.filter_map(alternate_id)
+			.filter(|id| !listed.contains(id))
+			.collect();
+		let fetched: Vec<File> = stream::iter(wanted)
+			.map(|id| async move {
+				self.file(project_id, &id.to_string())
+					.await
+					.inspect_err(|error| tracing::warn!(%error, id, "could not fetch a CurseForge alternate file"))
+					.ok()
+			})
+			.buffer_unordered(ALTERNATE_FETCHES)
+			.filter_map(|file| async move { file })
+			.collect()
+			.await;
+		usable_alternates(files, fetched)
 	}
 }
 
@@ -134,7 +158,12 @@ impl ContentPlatform for CurseForge {
 		}
 		let page: Page<File> = http::json(self.get(&format!("mods/{}/files", numeric(id)?)).query(&params)).await?;
 		let modpack = filter.kind == Some(Kind::Modpack);
-		let mut versions = listing_versions(page.data, modpack);
+		let mut files = page.data;
+		if modpack {
+			let alternates = self.alternates(id, &files).await;
+			files.extend(alternates);
+		}
+		let mut versions = listing_versions(files, modpack);
 		versions.sort_by_key(|version| Reverse(version.published_at));
 		Ok(versions)
 	}
@@ -191,6 +220,12 @@ impl ContentPlatform for CurseForge {
 		let main = self.file(project_id, version_id).await?;
 		if let Some(server_pack) = main.server_pack_file_id {
 			return Ok(Some(self.version(project_id, &server_pack.to_string()).await?));
+		}
+		if let Some(alternate) = alternate_id(&main) {
+			let file = self.file(project_id, &alternate.to_string()).await?;
+			if let Some(file) = usable_alternates(std::slice::from_ref(&main), vec![file]).pop() {
+				return Ok(Some(to_version(file, false)));
+			}
 		}
 		let Some(mc_version) = mc_versions_of(&main.game_versions).into_iter().next() else {
 			return Ok(None);
@@ -486,6 +521,24 @@ fn listing_versions(files: Vec<File>, modpack: bool) -> Vec<ProjectVersion> {
 		.map(|file| {
 			let has_server_pack = file.server_pack_file_id.is_some() || servers.contains_key(&file.id);
 			to_version(file, has_server_pack)
+		})
+		.collect()
+}
+
+fn alternate_id(file: &File) -> Option<u64> {
+	file.alternate_file_id.filter(|id| *id != 0)
+}
+
+fn usable_alternates(files: &[File], fetched: Vec<File>) -> Vec<File> {
+	fetched
+		.into_iter()
+		.filter(|alternate| {
+			files.iter().any(|main| {
+				main.parent_project_file_id.is_none()
+					&& alternate_id(main) == Some(alternate.id)
+					&& server_rank(main, alternate).is_some()
+					&& same_build(main, alternate)
+			})
 		})
 		.collect()
 }
