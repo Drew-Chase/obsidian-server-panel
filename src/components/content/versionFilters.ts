@@ -14,6 +14,7 @@ export const CHANNEL_TABS: SectionTab<VersionChannel>[] = [
 
 export function versionFilter(kind: ContentKind, target: InstanceView | null, gameVersion: string | null): VersionFilter {
   return {
+    kind,
     loader: target !== null && LOADER_BOUND_KINDS.has(kind) ? target.loader : null,
     mcVersion: gameVersion ?? target?.mc_version ?? null,
   };
