@@ -100,7 +100,7 @@ impl ContentManager {
 		let loader: Loader = loader_name
 			.parse()
 			.map_err(|_| CommonError::Invalid(format!("unknown mod loader {loader_name}")))?;
-		let digest = match analysis.report.as_ref().filter(|_| analysis.bootstrap) {
+		let digest = match analysis.report.as_ref() {
 			Some(report) => {
 				if request.script_ack.as_deref() != Some(report.digest.as_str()) {
 					return Err(CommonError::Conflict(

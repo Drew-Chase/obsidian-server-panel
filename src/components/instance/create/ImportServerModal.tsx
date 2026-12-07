@@ -35,7 +35,7 @@ const SUBTITLES: Record<Phase, string> = {
   pick: "Choose the server zip to import.",
   uploading: "Uploading the zip…",
   analyzing: "Reading what is inside…",
-  review: "This zip runs a script before the server can start.",
+  review: "This zip runs a script while the server is installed.",
   form: "Check what was found, fill in anything missing, then create the server.",
   starting: "Starting…",
   running: "Installing the server…",
@@ -122,7 +122,7 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
       setLoader(found.loader ?? "");
       setLoaderVersion(found.loader_version ?? "");
       setLaunchIndex(found.launch_candidates.length === 1 ? 0 : null);
-      setPhase(found.bootstrap ? "review" : "form");
+      setPhase("form");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The server zip could not be read.");
       setPhase("failed");
@@ -147,7 +147,7 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
       setPhase("running");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The server could not be created.");
-      setPhase(analysis?.bootstrap ? "review" : "form");
+      setPhase("form");
     }
   };
 
@@ -165,7 +165,7 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
               confirmLabel="Run script and create server"
               error={error}
               onConfirm={(digest) => void create(digest)}
-              onCancel={close}
+              onCancel={() => setPhase("form")}
             />
           ) : (
             <>
@@ -278,8 +278,11 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
               <Modal.Footer className="flex justify-end gap-2">
                 <GhostButton onPress={close}>{phase === "running" ? "Close" : "Cancel"}</GhostButton>
                 {phase === "form" && (
-                  <PrimaryButton isDisabled={!formValid} onPress={() => void create(null)}>
-                    Create server
+                  <PrimaryButton
+                    isDisabled={!formValid}
+                    onPress={() => (analysis?.report ? setPhase("review") : void create(null))}
+                  >
+                    {analysis?.report ? "Continue" : "Create server"}
                   </PrimaryButton>
                 )}
                 {busy && <PrimaryButton isPending>Working…</PrimaryButton>}
