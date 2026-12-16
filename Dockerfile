@@ -31,7 +31,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM debian:bookworm-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/Drew-Chase/obsidian-server-panel" \
-      org.opencontainers.image.description="Obsidian Minecraft server panel"
+      org.opencontainers.image.description="Obsidian Minecraft server panel" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git tini \
     && rm -rf /var/lib/apt/lists/* \
@@ -39,6 +40,7 @@ RUN apt-get update \
     && mkdir /data \
     && chown obsidian:obsidian /data
 COPY --from=build /usr/local/bin/obsidian /usr/local/bin/obsidian
+COPY LICENSE /usr/share/doc/obsidian/LICENSE
 ENV OBSIDIAN_DATA_DIR=/data
 USER obsidian
 WORKDIR /data

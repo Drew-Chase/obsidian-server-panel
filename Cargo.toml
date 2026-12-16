@@ -3,6 +3,9 @@ name = "obsidian"
 version = "0.3.4"
 edition = "2024"
 authors = ["Drew Chase"]
+license.workspace = true
+repository.workspace = true
+publish = false
 default-run = "obsidian"
 
 [[bin]]
@@ -25,6 +28,10 @@ docker = []
 members = ["crates/*"]
 exclude = ["legacy"]
 resolver = "3"
+
+[workspace.package]
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Drew-Chase/obsidian-server-panel"
 
 [workspace.dependencies]
 obsidian-common = { path = "crates/obsidian-common" }
@@ -260,6 +267,7 @@ eula = false
 name = "Obsidian"
 identifier = "com.obsidian.server-panel"
 icon = ["packaging/icons/obsidian.png"]
+resources = ["LICENSE"]
 category = "Developer Tool"
 short_description = "Minecraft server panel"
 long_description = "Self-hostable Minecraft server panel with a web UI, backups, schedules and an open API."

@@ -92,7 +92,7 @@ jobs:
           cargo wix --no-build --nocapture --package obsidian --target "$TARGET" \
             --install-version "${VERSION%%-*}" \
             --output "dist/obsidian-${VERSION}-${TARGET}.msi"
-          powershell -NoProfile -Command "Compress-Archive -Path 'target/$TARGET/release/obsidian.exe' -DestinationPath 'dist/obsidian-$TARGET.zip' -Force"
+          powershell -NoProfile -Command "Compress-Archive -Path 'target/$TARGET/release/obsidian.exe', 'LICENSE' -DestinationPath 'dist/obsidian-$TARGET.zip' -Force"
 
       - name: macOS app bundle and DMG
         if: runner.os == 'macOS'
@@ -105,7 +105,8 @@ jobs:
           cp -R "target/$TARGET/release/bundle/osx/Obsidian.app" dmg-src/
           ln -s /Applications dmg-src/Applications
           hdiutil create -volname "Obsidian $VERSION" -srcfolder dmg-src -ov -format UDZO "dist/obsidian-${VERSION}-${TARGET}.dmg"
-          tar -C "target/$TARGET/release" -czf "dist/obsidian-$TARGET.tar.gz" obsidian
+          cp LICENSE "target/$TARGET/release/"
+          tar -C "target/$TARGET/release" -czf "dist/obsidian-$TARGET.tar.gz" obsidian LICENSE
 
       - name: Linux headless and desktop binaries
         if: runner.os == 'Linux'
@@ -113,9 +114,10 @@ jobs:
         run: |
           mkdir -p dist
           cargo build --release --locked --bin obsidian --target "$TARGET" --no-default-features --features updater,service
-          tar -C "target/$TARGET/release" -czf "dist/obsidian-$TARGET.tar.gz" obsidian
+          cp LICENSE "target/$TARGET/release/"
+          tar -C "target/$TARGET/release" -czf "dist/obsidian-$TARGET.tar.gz" obsidian LICENSE
           cargo build --release --locked --bin obsidian --target "$TARGET"
-          tar -C "target/$TARGET/release" -czf "dist/obsidian-desktop-$TARGET.tar.gz" obsidian
+          tar -C "target/$TARGET/release" -czf "dist/obsidian-desktop-$TARGET.tar.gz" obsidian LICENSE
 
       - uses: actions/upload-artifact@v4
         with:

@@ -8,6 +8,7 @@
 
 		<Feature Id="ProductFeature" Title="Obsidian" Level="1">
 			<ComponentRef Id="ObsidianComponent" />
+			<ComponentRef Id="LicenseComponent" />
 			<ComponentRef Id="StartMenuComponent" />
 			<Feature Id="ServiceFeature" Title="Run as a system service" Description="Registers the panel as a Windows service that starts on boot. Do not also run the tray app from the Start Menu." Level="2">
 				<ComponentRef Id="ServiceComponent" />
@@ -60,6 +61,9 @@
 
 	<Fragment>
 		<DirectoryRef Id="INSTALLFOLDER">
+			<Component Id="LicenseComponent" Guid="*">
+				<File Id="LicenseFile" Name="LICENSE.txt" Source="LICENSE" KeyPath="yes" />
+			</Component>
 			<Component Id="ServiceComponent" Guid="*">
 				<RegistryValue Root="HKLM" Key="Software\Obsidian\Panel" Name="ServiceFeature" Type="integer" Value="1" KeyPath="yes" />
 			</Component>

@@ -37,6 +37,7 @@ does not stop them.
 - [Updates](#updates)
 - [API](#api)
 - [Building from source](#building-from-source)
+- [License](#license)
 
 ## Quick start
 
@@ -698,6 +699,13 @@ Cargo features:
 | `service` | `obsidian service …` commands.                      |
 | `updater` | In-place updates from GitHub Releases.              |
 | `docker`  | Used by the Docker image. Build with `--no-default-features --features docker`. |
+
+## License
+
+Obsidian is free software under the [GNU General Public License](LICENSE),
+version 3 or any later version (`GPL-3.0-or-later`). You may use it for any
+purpose, including commercially. If you distribute it, changed or not, you must
+pass on the source code and the same rights.
 
 ---
 
