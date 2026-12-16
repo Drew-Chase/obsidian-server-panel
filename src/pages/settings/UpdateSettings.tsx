@@ -5,7 +5,7 @@ import { Chip } from "../../components/ui/Chip";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { Panel } from "../../components/ui/Panel";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
-import { useApplyUpdate, useCheckUpdates, useUpdateStatus, waitForPanel } from "../../api/updates";
+import { useApplyUpdate, useCheckUpdates, useUpdateStatus, panelStart, waitForPanel } from "../../api/updates";
 import { Feedback } from "../account/Feedback";
 import { errorMessage } from "../account/errorMessage";
 
@@ -38,8 +38,9 @@ export function UpdateSettings() {
 
   const install = async () => {
     if (!info) return;
+    const start = await panelStart();
     const result = await apply.mutateAsync();
-    if (result.restarting) setRestartFrom(info.current_version);
+    if (result.restarting) setRestartFrom(start);
     else check.mutate();
   };
 

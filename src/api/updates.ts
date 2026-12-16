@@ -41,16 +41,16 @@ export function useApplyUpdate() {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function waitForPanel(previousVersion: string, timeoutMs = 60_000, intervalMs = 2_000): Promise<boolean> {
+export const panelStart = () => api.get<Health>("/health").then((health) => health.started_at);
+
+export async function waitForPanel(previousStart: string, timeoutMs = 60_000, intervalMs = 2_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
-  let unreachable = false;
   while (Date.now() < deadline) {
     await sleep(intervalMs);
     try {
-      const health = await api.get<Health>("/health");
-      if (health.version !== previousVersion || unreachable) return true;
+      if ((await panelStart()) !== previousStart) return true;
     } catch {
-      unreachable = true;
+      continue;
     }
   }
   return false;

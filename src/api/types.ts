@@ -7,6 +7,7 @@ export interface Health {
   running_instances: number;
   sftp_port: number | null;
   updater_enabled: boolean;
+  started_at: string;
 }
 
 export interface CurrentUser {

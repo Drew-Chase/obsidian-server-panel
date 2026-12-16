@@ -1,9 +1,14 @@
+use std::sync::LazyLock;
+
 use actix_web::{HttpResponse, get, web};
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::error::ApiResult;
 use crate::state::AppState;
+
+static STARTED_AT: LazyLock<DateTime<Utc>> = LazyLock::new(Utc::now);
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct HealthResponse {
@@ -15,6 +20,8 @@ pub struct HealthResponse {
 	pub running_instances: usize,
 	pub sftp_port: Option<u16>,
 	pub updater_enabled: bool,
+	/// Changes whenever the panel restarts.
+	pub started_at: DateTime<Utc>,
 }
 
 #[utoipa::path(
@@ -34,9 +41,11 @@ pub async fn health(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
 		running_instances: state.instances.running_count(),
 		sftp_port: (state.config.sftp_port != 0).then_some(state.config.sftp_port),
 		updater_enabled: cfg!(feature = "updater"),
+		started_at: *STARTED_AT,
 	}))
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
+	LazyLock::force(&STARTED_AT);
 	cfg.service(health);
 }

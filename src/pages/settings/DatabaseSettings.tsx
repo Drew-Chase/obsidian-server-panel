@@ -9,8 +9,7 @@ import {
   type DatabaseCopy,
   type DatabaseCopyKind,
 } from "../../api/database";
-import { useHealth } from "../../api/session";
-import { waitForPanel } from "../../api/updates";
+import { panelStart, waitForPanel } from "../../api/updates";
 import { formatBytes } from "../../components/backups/format";
 import { ConfirmDialog } from "../../components/files/ConfirmDialog";
 import { Chip } from "../../components/ui/Chip";
@@ -31,7 +30,6 @@ const RESTART_TIMEOUT_MESSAGE = "The panel did not come back within 60 seconds. 
 
 export function DatabaseSettings() {
   const database = useDatabase();
-  const health = useHealth();
   const create = useCreateDatabaseCopy();
   const restore = useRestoreDatabaseCopy();
   const cancel = useCancelDatabaseRestore();
@@ -42,11 +40,12 @@ export function DatabaseSettings() {
   const copies = database.data?.copies ?? [];
 
   const confirmRestore = async (copy: DatabaseCopy) => {
+    const start = await panelStart();
     const result = await restore.mutateAsync(copy.name);
     if (!result.restarting) return;
     setTimedOut(false);
     setRestarting(true);
-    void waitForPanel(health.data?.version ?? "").then((back) => {
+    void waitForPanel(start).then((back) => {
       if (back) window.location.reload();
       setRestarting(false);
       setTimedOut(!back);
