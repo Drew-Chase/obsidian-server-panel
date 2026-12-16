@@ -10,6 +10,7 @@ chrono = { workspace = true }
 craftping = { workspace = true }
 futures-util = { workspace = true }
 image = { workspace = true }
+encoding_rs = { workspace = true }
 java-properties = { workspace = true }
 obsidian-auth = { workspace = true }
 obsidian-common = { workspace = true }

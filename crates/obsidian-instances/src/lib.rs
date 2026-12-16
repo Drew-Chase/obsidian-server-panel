@@ -14,6 +14,7 @@ mod monitor;
 mod players;
 mod ports;
 mod properties;
+mod properties_text;
 mod rcon_config;
 mod roster;
 mod saves;

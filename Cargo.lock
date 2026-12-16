@@ -4655,6 +4655,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "craftping",
+ "encoding_rs",
  "futures-util",
  "image",
  "java-properties 2.0.0",
