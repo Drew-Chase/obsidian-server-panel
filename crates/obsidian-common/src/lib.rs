@@ -1,3 +1,4 @@
+mod child_env;
 mod demand;
 mod error;
 mod events;
@@ -6,6 +7,7 @@ mod loader;
 mod paths;
 mod tasks;
 
+pub use child_env::{installer_env, server_env};
 pub use demand::{DemandLease, TopicDemand};
 pub use error::{CommonError, Result};
 pub use events::{Event, EventBus};

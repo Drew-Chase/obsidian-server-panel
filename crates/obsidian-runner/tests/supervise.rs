@@ -7,6 +7,7 @@ use obsidian_runner::{ClientMsg, DATA_DIR_ENV, RunState, RunnerClient, RunnerCon
 use tokio::sync::mpsc::Receiver;
 
 const CHILD_FLAG: &str = "OBSIDIAN_RUNNER_TEST_CHILD";
+const SECRET: &str = "OBSIDIAN_ADMIN_PASSWORD";
 const INSTANCE: i64 = 4242;
 
 #[test]
@@ -15,6 +16,7 @@ fn echo_child() {
 		return;
 	}
 	use std::io::{BufRead, Write};
+	println!("secret:{}", std::env::var_os(SECRET).is_some());
 	println!("Done (0.1s)");
 	std::io::stdout().flush().unwrap();
 	for line in std::io::stdin().lock().lines() {
@@ -55,8 +57,11 @@ async fn runner_round_trip() {
 	config.save(&paths, INSTANCE).await.expect("save config");
 	std::fs::write(paths.runners_dir.join(format!("{INSTANCE}.sock")), b"").expect("stale socket");
 
-	// SAFETY: this is the only test in the binary and it is set before any other thread reads the variable.
-	unsafe { std::env::set_var(DATA_DIR_ENV, &dir) };
+	// SAFETY: this is the only test in the binary and both are set before any other thread reads them.
+	unsafe {
+		std::env::set_var(DATA_DIR_ENV, &dir);
+		std::env::set_var(SECRET, "hunter2");
+	}
 	let runner = tokio::spawn(obsidian_runner::run(INSTANCE));
 
 	let mut events = loop {
@@ -71,6 +76,13 @@ async fn runner_round_trip() {
 		_ => false,
 	})
 	.await;
+
+	let mut console = RunnerClient::connect(&paths, INSTANCE).await.expect("connect").subscribe(true).await.expect("subscribe");
+	let backlog = next_until(&mut console, |m| matches!(m, RunnerMsg::Backlog { .. })).await;
+	assert!(
+		matches!(&backlog, RunnerMsg::Backlog { lines } if lines.iter().any(|line| line.ends_with("secret:false"))),
+		"panel secrets must not reach the server: {backlog:?}"
+	);
 
 	let mut command = RunnerClient::connect(&paths, INSTANCE).await.expect("connect");
 	command.send(&ClientMsg::Command { line: "hello".into() }).await.expect("send command");

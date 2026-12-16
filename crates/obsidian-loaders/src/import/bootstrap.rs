@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{CommonError, Result, TaskHandle, installer_env};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
@@ -119,6 +119,8 @@ async fn run_child(
 	task: &TaskHandle,
 ) -> Result<()> {
 	command
+		.env_clear()
+		.envs(installer_env())
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::piped())

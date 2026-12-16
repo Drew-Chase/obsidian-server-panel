@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{CommonError, Result, TaskHandle, installer_env};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -37,7 +37,13 @@ impl<'a> Stage<'a> {
 }
 
 pub async fn run_observed(mut command: Command, stage: Stage<'_>) -> Result<()> {
-	let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn()?;
+	let mut child = command
+		.env_clear()
+		.envs(installer_env())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.kill_on_drop(true)
+		.spawn()?;
 	let (tx, mut lines) = mpsc::unbounded_channel::<String>();
 	if let Some(stdout) = child.stdout.take() {
 		tokio::spawn(forward(BufReader::new(stdout), tx.clone()));

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use obsidian_common::{CommonError, Paths, Result, TaskHandle};
+use obsidian_common::{CommonError, Paths, Result, TaskHandle, server_env};
 use obsidian_java::JavaRuntime;
 use piston_mc::version_manifest::VersionManifest;
 use tokio::sync::mpsc;
@@ -67,6 +67,8 @@ pub async fn generate_blocks_report(
 	tokio::fs::create_dir_all(&output).await?;
 	task.progress(0.0, "Running the Minecraft data generator");
 	let run = tokio::process::Command::new(&java.path)
+		.env_clear()
+		.envs(server_env())
 		.arg("-DbundlerMainClass=net.minecraft.data.Main")
 		.arg("-jar")
 		.arg(server_jar)

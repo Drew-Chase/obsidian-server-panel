@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::Utc;
 use interprocess::local_socket::ListenerOptions;
-use obsidian_common::{CommonError, InstanceId, Paths, Result};
+use obsidian_common::{CommonError, InstanceId, Paths, Result, server_env};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
@@ -58,6 +58,8 @@ async fn run_server(
 		.args(&config.jvm_args)
 		.args(&config.args)
 		.current_dir(&config.cwd)
+		.env_clear()
+		.envs(server_env())
 		.envs(&config.env)
 		.stdin(Stdio::piped())
 		.stdout(Stdio::piped())

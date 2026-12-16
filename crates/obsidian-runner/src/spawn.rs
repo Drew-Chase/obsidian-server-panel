@@ -1,6 +1,6 @@
 use std::process::Stdio;
 
-use obsidian_common::{InstanceId, Paths, Result};
+use obsidian_common::{InstanceId, Paths, Result, server_env};
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
 pub const DATA_DIR_ENV: &str = "OBSIDIAN_DATA_DIR";
@@ -16,6 +16,8 @@ pub fn spawn_detached(paths: &Paths, id: InstanceId) -> Result<Box<dyn ChildWrap
 		command
 			.args(["runner", "--instance"])
 			.arg(id.to_string())
+			.env_clear()
+			.envs(server_env())
 			.env(DATA_DIR_ENV, &paths.data_dir)
 			.stdin(Stdio::null())
 			.stdout(Stdio::null())
