@@ -60,7 +60,7 @@ function launch() {
     const args = ["run", "--rm", "--name", CONTAINER, "-p", `127.0.0.1:${options.port}:1421`];
     for (const [name, value] of Object.entries(settings)) args.push("-e", `${name}=${value}`);
     const child = spawn("docker", [...args, options.image], { stdio: "inherit" });
-    return { child, stop: () => spawnSync("docker", ["stop", "--time", "60", CONTAINER], { stdio: "inherit" }) };
+    return { child, stop: () => spawnSync("docker", ["stop", "-t", "60", CONTAINER], { stdio: "inherit" }) };
   }
   const dataDir = mkdtempSync(join(tmpdir(), "obsidian-smoke-"));
   const child = spawn(resolve(options.binary), ["serve", "--headless"], {
