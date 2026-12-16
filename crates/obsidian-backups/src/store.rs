@@ -13,10 +13,12 @@ use tokio::task::spawn_blocking;
 use crate::chunks::{ChunkStore, dir_size};
 use crate::manifest;
 use crate::model::{BackupPolicy, PruneReport, RetentionPolicy, SnapshotInfo, StoreStats, TreeEntry};
+use crate::safe_restore::{self, Files, SAFETY_LABEL};
 use crate::{index, restore, retention, snapshot};
 
 const CHUNKS_DIR: &str = "chunks";
 const SNAPSHOTS_DIR: &str = "snapshots";
+const SAFETY_SNAPSHOTS_KEPT: usize = 3;
 const SNAPSHOT_STAMP: &str = "%Y%m%d%H%M%S";
 
 #[derive(Clone)]
@@ -37,9 +39,16 @@ struct Locks {
 // deletes a chunk that an in-flight snapshot is about to reference.
 #[derive(Clone)]
 struct Repo {
+	dir: PathBuf,
 	chunks: ChunkStore,
 	snapshots: PathBuf,
 	lock: Arc<RwLock<()>>,
+}
+
+impl Repo {
+	fn files<'a>(&'a self, target: &'a Path) -> Files<'a> {
+		Files { dir: &self.dir, snapshots: &self.snapshots, chunks: &self.chunks, target }
+	}
 }
 
 impl BackupStore {
@@ -114,12 +123,49 @@ impl BackupStore {
 		let repo = self.repo(instance);
 		let id = id.to_owned();
 		let task = task.clone();
-		blocking(move || {
+		let (safety, outcome) = blocking(move || {
 			let _guard = read_guard(&repo.lock);
-			let built = manifest::read(&repo.snapshots, &id)?;
-			restore::restore(&built, &repo.chunks, &target, subpath.as_deref(), &task)
+			repo.files(&target).restore(&id, subpath, new_snapshot_id(), &task)
+		})
+		.await?;
+		index::insert(self.db.pool(), instance, &safety, None).await?;
+		if let Err(error) = self.prune_safety_snapshots(instance).await {
+			tracing::warn!(%error, instance, "could not remove old snapshots taken before restores");
+		}
+		outcome
+	}
+
+	/// Instances whose last restore was cut off, which leaves them with a mix of old and new files.
+	pub async fn interrupted_restores(&self) -> Result<Vec<InstanceId>> {
+		let root = self.root.to_path_buf();
+		blocking(move || {
+			let dirs = fs::read_dir(root)?.filter_map(|dir| dir.ok());
+			Ok(dirs
+				.filter(|dir| safe_restore::is_interrupted(&dir.path()))
+				.filter_map(|dir| dir.file_name().to_str()?.parse().ok())
+				.collect())
 		})
 		.await
+	}
+
+	/// Finishes the restore that was cut off, or puts the previous files back if that fails.
+	pub async fn resume_restore(&self, instance: InstanceId, target: PathBuf, task: &TaskHandle) -> Result<()> {
+		let repo = self.repo(instance);
+		let task = task.clone();
+		blocking(move || {
+			let _guard = read_guard(&repo.lock);
+			repo.files(&target).resume(&task)
+		})
+		.await
+	}
+
+	async fn prune_safety_snapshots(&self, instance: InstanceId) -> Result<()> {
+		let snapshots = index::list(self.db.pool(), instance).await?;
+		let old = snapshots.iter().filter(|snapshot| snapshot.label == SAFETY_LABEL).skip(SAFETY_SNAPSHOTS_KEPT);
+		for snapshot in old {
+			self.delete(instance, &snapshot.id).await?;
+		}
+		Ok(())
 	}
 
 	pub async fn export_zip<W>(&self, instance: InstanceId, id: &str, writer: W) -> Result<()>
@@ -201,7 +247,7 @@ impl BackupStore {
 	fn repo(&self, instance: InstanceId) -> Repo {
 		let dir = self.root.join(instance.to_string());
 		let lock = self.locks(instance).files;
-		Repo { chunks: ChunkStore::new(dir.join(CHUNKS_DIR)), snapshots: dir.join(SNAPSHOTS_DIR), lock }
+		Repo { chunks: ChunkStore::new(dir.join(CHUNKS_DIR)), snapshots: dir.join(SNAPSHOTS_DIR), dir, lock }
 	}
 
 	fn locks(&self, instance: InstanceId) -> Locks {

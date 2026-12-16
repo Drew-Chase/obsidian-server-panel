@@ -5,6 +5,7 @@ mod manifest;
 mod model;
 mod restore;
 mod retention;
+mod safe_restore;
 mod snapshot;
 mod store;
 

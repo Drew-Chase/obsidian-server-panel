@@ -9,6 +9,7 @@ mod routes;
 mod schedule_executor;
 mod service;
 mod resource_pack_start;
+mod restore_recovery;
 mod sftp_auth;
 mod state;
 mod util;
@@ -123,6 +124,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	if let Err(error) = state.instances.reattach_all().await {
 		tracing::error!(%error, "failed to reattach running servers");
 	}
+	restore_recovery::resume_interrupted(&state).await;
 	state.scheduler.spawn();
 	let instances = Arc::clone(&state.instances);
 	actix_web::rt::spawn(async move {

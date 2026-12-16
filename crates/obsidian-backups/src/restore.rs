@@ -32,6 +32,14 @@ pub(crate) fn children(manifest: &Manifest, dir: &str) -> Vec<TreeEntry> {
 		.collect()
 }
 
+pub(crate) fn ensure_contains(manifest: &Manifest, subpath: Option<&str>) -> Result<()> {
+	let subpath = subpath.map(|path| path.trim_matches('/')).filter(|path| !path.is_empty());
+	if subpath.is_none() || manifest.entries.iter().any(|entry| within(&entry.path, subpath)) {
+		return Ok(());
+	}
+	Err(CommonError::NotFound(format!("`{}` is not in this snapshot", subpath.unwrap_or_default())))
+}
+
 pub(crate) fn restore(
 	manifest: &Manifest,
 	chunks: &ChunkStore,
@@ -41,9 +49,6 @@ pub(crate) fn restore(
 ) -> Result<()> {
 	let subpath = subpath.map(|path| path.trim_matches('/')).filter(|path| !path.is_empty());
 	let selected: Vec<&Entry> = manifest.entries.iter().filter(|entry| within(&entry.path, subpath)).collect();
-	if subpath.is_some() && selected.is_empty() {
-		return Err(CommonError::NotFound(format!("`{}` is not in this snapshot", subpath.unwrap_or_default())));
-	}
 	fs::create_dir_all(target)?;
 	if let Some(sub) = subpath {
 		real_ancestors(target, sub)?;

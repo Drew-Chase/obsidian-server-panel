@@ -124,7 +124,7 @@ async fn store_round_trips_through_database() -> Result<()> {
 	assert!(!target.join("debug.log").exists());
 
 	let stats = store.stats(1).await?;
-	assert_eq!(stats.snapshots, 1);
+	assert_eq!(stats.snapshots, 2, "the restored snapshot and the one taken before restoring");
 	assert!(stats.stored_bytes > 0);
 
 	sqlx::query("DELETE FROM backup_snapshots WHERE id = ?")
@@ -132,15 +132,15 @@ async fn store_round_trips_through_database() -> Result<()> {
 		.execute(db.pool())
 		.await?;
 	BackupStore::open(&paths.backups_dir, db.clone()).await?;
-	assert_eq!(store.list(1).await?.len(), 1, "reconcile re-indexes manifests that are on disk");
+	assert_eq!(store.list(1).await?.len(), 2, "reconcile re-indexes manifests that are on disk");
 
 	let snapshots = paths.backups_dir.join("1").join("snapshots");
 	fs::write(snapshots.join("20260102030405-00000001.json"), b"{ truncated")?;
 	let store = BackupStore::open(&paths.backups_dir, db.clone()).await?;
 	let listed = store.list(1).await?;
-	assert_eq!(listed.iter().map(|snapshot| snapshot.damaged).collect::<Vec<_>>(), [false, true]);
-	assert_eq!(listed[1].created_at, "2026-01-02T03:04:05Z".parse::<DateTime<Utc>>().expect("timestamp"));
-	store.delete(1, &listed[1].id).await?;
-	assert_eq!(store.list(1).await?.len(), 1, "a damaged snapshot can be deleted");
+	assert_eq!(listed.iter().map(|snapshot| snapshot.damaged).collect::<Vec<_>>(), [false, false, true]);
+	assert_eq!(listed[2].created_at, "2026-01-02T03:04:05Z".parse::<DateTime<Utc>>().expect("timestamp"));
+	store.delete(1, &listed[2].id).await?;
+	assert_eq!(store.list(1).await?.len(), 2, "a damaged snapshot can be deleted");
 	Ok(())
 }
