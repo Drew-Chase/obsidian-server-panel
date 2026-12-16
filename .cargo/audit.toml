@@ -1,0 +1,18 @@
+# Every entry needs a reason that still holds. Remove it once a fixed release can be used.
+[advisories]
+ignore = [
+	# cookie 0.16 comes with actix-web 4. Only private (encrypted) cookies are affected, and the panel sets plain ones.
+	"RUSTSEC-2026-0594",
+	# h2 0.3 comes with actix-web 4. The panel listens with HTTP/1.1 only, so its HTTP/2 code never runs.
+	"RUSTSEC-2026-0258",
+	# curve25519-dalek 4 is only an optional entry in the lockfile. The version that is compiled is fixed.
+	"RUSTSEC-2026-0620",
+	# chrono and chrono-tz are unmaintained, with no known vulnerability. Moving to another time crate is separate work.
+	"RUSTSEC-2026-0543",
+	"RUSTSEC-2026-0555",
+	# encoding is unmaintained. hocon uses it to read map plugin settings.
+	"RUSTSEC-2021-0153",
+	# The GTK 3 bindings of the Linux tray icon are no longer updated. The unsound iterator in glib is never used.
+	"RUSTSEC-2024-0370",
+	"RUSTSEC-2024-0429",
+]

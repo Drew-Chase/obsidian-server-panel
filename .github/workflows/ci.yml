@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+  # New advisories appear without a change here.
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
@@ -71,6 +74,29 @@ jobs:
         run: cargo clippy -p obsidian --all-targets --locked --no-default-features --features updater,service -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
+
+  audit:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Rust (exceptions are in .cargo/audit.toml)
+        if: always()
+        run: cargo audit --deny warnings
+      - uses: pnpm/action-setup@v4
+        if: always()
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - name: Panel frontend
+        if: always()
+        run: pnpm audit
+      - name: Website
+        if: always()
+        working-directory: website
+        run: pnpm audit
 
   docker:
     name: Docker build
