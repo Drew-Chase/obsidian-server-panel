@@ -6,6 +6,7 @@ import { useSmoothScroll } from "../../components/layout/SmoothScroll";
 import { KEEP_SCROLL } from "../../components/layout/useScrollReset";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { AccountSettings } from "./AccountSettings";
+import { DatabaseSettings } from "./DatabaseSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { JavaSettings } from "./JavaSettings";
 import { SmtpSettings } from "./SmtpSettings";
@@ -25,10 +26,11 @@ const SECTIONS: Record<string, Section> = {
 };
 
 const UPDATES_SECTION: Section = { label: "Updates", component: UpdateSettings };
+const DATABASE_SECTION: Section = { label: "Database", component: DatabaseSettings };
 const USERS_SECTION: Section = { label: "Users", component: UsersSettings };
 const ACCOUNT_SECTION: Section = { label: "Account", component: AccountSettings };
 
-const ADMIN_ONLY_KEYS = ["updates", "users"];
+const ADMIN_ONLY_KEYS = ["updates", "users", "database"];
 const DEFAULT_SECTION = "general";
 
 export function SettingsPage() {
@@ -44,7 +46,7 @@ export function SettingsPage() {
     () => ({
       ...SECTIONS,
       ...(showUpdates ? { updates: UPDATES_SECTION } : {}),
-      ...(isAdmin ? { users: USERS_SECTION } : {}),
+      ...(isAdmin ? { users: USERS_SECTION, database: DATABASE_SECTION } : {}),
       account: ACCOUNT_SECTION,
     }),
     [showUpdates, isAdmin],

@@ -6,6 +6,7 @@ use actix_web::{HttpResponse, get, post, web};
 use chrono::{DateTime, Utc};
 use color_eyre::Result;
 use obsidian_common::CommonError;
+use obsidian_db::Db;
 use self_update::ReleaseStatus;
 use self_update::backends::github::Update;
 use serde::{Deserialize, Serialize};
@@ -114,13 +115,27 @@ pub fn spawn_background_checks() {
 	});
 }
 
+/// Restarts in place once the current response had time to leave.
+pub fn restart_soon(db: Db) {
+	tokio::spawn(async move {
+		tokio::time::sleep(RESTART_DELAY).await;
+		match db.flush().await {
+			Ok(()) => restart(),
+			Err(error) => {
+				APPLYING.store(false, Ordering::Release);
+				tracing::error!(%error, "database flush failed, skipping the restart");
+			}
+		}
+	});
+}
+
 fn restart() {
 	if crate::service::is_windows_service() {
 		std::process::exit(1);
 	}
 	let Err(error) = self_update::restart::restart();
 	APPLYING.store(false, Ordering::Release);
-	tracing::error!(%error, "failed to restart after update");
+	tracing::error!(%error, "failed to restart");
 }
 
 #[utoipa::path(
@@ -165,17 +180,7 @@ pub async fn apply_update(
 			return Ok(HttpResponse::Ok().json(ApplyResponse::default()));
 		}
 	};
-	let state = state.into_inner();
-	tokio::spawn(async move {
-		tokio::time::sleep(RESTART_DELAY).await;
-		match state.db.flush().await {
-			Ok(()) => restart(),
-			Err(error) => {
-				APPLYING.store(false, Ordering::Release);
-				tracing::error!(%error, "database flush failed, skipping restart after update");
-			}
-		}
-	});
+	restart_soon(state.db.clone());
 	Ok(HttpResponse::Ok().json(ApplyResponse {
 		updated: true,
 		version: Some(version),

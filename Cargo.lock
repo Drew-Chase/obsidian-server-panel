@@ -4654,8 +4654,12 @@ dependencies = [
 name = "obsidian-db"
 version = "0.0.0"
 dependencies = [
+ "chrono",
  "obsidian-common",
+ "serde",
  "sqlx",
+ "strum",
+ "tempfile",
  "tokio",
  "tracing",
 ]

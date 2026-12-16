@@ -143,7 +143,7 @@ impl AuthService {
 				client.ip
 			);
 			self.notify(row.id, "security", "New sign-in location", &body).await?;
-			self.notify_admins_except(row.id, "security", "New sign-in location", &body)
+			self.notify_admins_except(Some(row.id), "security", "New sign-in location", &body)
 				.await?;
 		}
 		Ok(())
@@ -221,8 +221,12 @@ impl AuthService {
 		Ok(result.rows_affected() > 0)
 	}
 
-	async fn notify_admins_except(&self, except: UserId, kind: &str, title: &str, body: &str) -> Result<()> {
-		let admins: Vec<UserId> = sqlx::query_scalar("SELECT id FROM users WHERE is_admin = 1 AND id <> ?")
+	pub async fn notify_admins(&self, kind: &str, title: &str, body: &str) -> Result<()> {
+		self.notify_admins_except(None, kind, title, body).await
+	}
+
+	async fn notify_admins_except(&self, except: Option<UserId>, kind: &str, title: &str, body: &str) -> Result<()> {
+		let admins: Vec<UserId> = sqlx::query_scalar("SELECT id FROM users WHERE is_admin = 1 AND id IS NOT ?")
 			.bind(except)
 			.fetch_all(self.pool())
 			.await?;

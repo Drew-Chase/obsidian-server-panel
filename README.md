@@ -502,6 +502,7 @@ port needs forwarding only if players should open it directly.
 | Path            | Contents                                                       |
 |-----------------|----------------------------------------------------------------|
 | `obsidian.db`   | The database                                                   |
+| `database-copies/` | Older versions of the database, see [Panel database](#panel-database) |
 | `secret.key`    | Key that encrypts TOTP secrets. Back it up with the database.  |
 | `sftp_host_key` | SFTP host key                                                  |
 | `config.toml`   | Optional configuration                                         |
@@ -516,6 +517,26 @@ The database lives in memory and is written to `obsidian.db` every 30 seconds
 when something changed, and on a clean shutdown. A hard crash or power loss
 can lose up to 30 seconds of panel changes. Minecraft worlds and backups are
 written straight to disk and are not affected.
+
+### Panel database
+
+The panel copies its database every day and before each update, and keeps the
+last seven daily copies. If `obsidian.db` is damaged when the panel starts, the
+newest usable copy takes its place, the damaged file is kept beside it, and
+administrators get a notification.
+
+Administrators can create, download and restore copies in **Settings →
+Database**. The same works from the command line, also while the panel runs:
+
+```bash
+obsidian database list
+obsidian database backup ./obsidian-backup.db
+obsidian database restore daily-20261216-040000.db
+```
+
+`restore` takes the name of a copy or the path of a file. It replaces the
+database the next time the panel starts, and everyone has to sign in again.
+To move a panel to another machine, bring `secret.key` along with the database.
 
 ## Running behind a reverse proxy
 
@@ -572,6 +593,7 @@ obsidian [COMMAND]
 | `service start` / `service stop` | Start or stop the installed service.                                     |
 | `service uninstall`              | Remove the service.                                                      |
 | `setup-code`                     | Print the code the setup wizard asks for.                                |
+| `database list\|backup\|restore`  | List, save or restore copies of the panel database.                      |
 | `reset-password <username>`      | Replace a user's password with a printed temporary one.                  |
 | `--version`                      | Print the version.                                                       |
 

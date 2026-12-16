@@ -73,6 +73,10 @@ pub fn main() -> Result<()> {
 			setup_logging(None)?;
 			service::run(action)
 		}
+		Command::Database { action } => {
+			setup_logging(None)?;
+			runtime()?.block_on(cli::database::run(action))
+		}
 		Command::SetupCode => cli::setup_code::run(),
 		Command::ResetPassword { username } => {
 			setup_logging(None)?;
@@ -128,6 +132,8 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let state = AppState::new(config).await?;
 	routes::settings::seed_from_config(&state).await?;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
+	state.db.spawn_daily_copies();
+	announce_recovery(&state).await;
 	if let Err(error) = state.instances.reattach_all().await {
 		tracing::error!(%error, "failed to reattach running servers");
 	}
@@ -192,6 +198,19 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	flushed?;
 	debug!("Server stopped");
 	Ok(result?)
+}
+
+async fn announce_recovery(state: &AppState) {
+	let Some(recovery) = state.db.recovery() else { return };
+	let body = format!(
+		"The database file was unreadable when the panel started, so the copy {} was used instead. Changes made after it are missing. \
+		 The damaged file was kept as {}.",
+		recovery.copy,
+		recovery.damaged.display()
+	);
+	if let Err(error) = state.auth.notify_admins("database", "The panel database was recovered", &body).await {
+		tracing::warn!(%error, "could not notify the administrators about the recovered database");
+	}
 }
 
 async fn announce_setup(state: &AppState) -> Result<()> {

@@ -1,3 +1,4 @@
+pub mod database;
 pub mod reset_password;
 pub mod setup_code;
 
@@ -30,6 +31,11 @@ pub enum Command {
 	Service {
 		#[command(subcommand)]
 		action: ServiceAction,
+	},
+	/// List, save or restore copies of the panel database
+	Database {
+		#[command(subcommand)]
+		action: database::DatabaseAction,
 	},
 	/// Print the code the setup wizard asks for
 	SetupCode,

@@ -5,6 +5,7 @@ pub mod content;
 pub mod content_matching;
 pub mod content_targets;
 pub mod resource_packs;
+pub mod database;
 pub mod files;
 pub mod health;
 pub mod imports;
@@ -44,6 +45,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(notifications::configure)
 			.configure(java::configure)
 			.configure(system::configure)
+			.configure(database::configure)
 			.configure(loaders::configure)
 			.configure(instances::configure)
 			.configure(files::configure)
