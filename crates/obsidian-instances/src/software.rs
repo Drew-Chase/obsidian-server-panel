@@ -75,6 +75,7 @@ mod tests {
 			rcon_enabled: true,
 			rcon_port: Some(25600),
 			auto_start: false,
+			crash_restart: false,
 			imported: false,
 			script_ack_digest: None,
 			icon_path: None,

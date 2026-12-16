@@ -9,10 +9,11 @@ use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
 use tokio::sync::broadcast;
 
-use crate::hooks::PreStartHook;
+use crate::hooks::{CrashHook, PreStartHook};
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
 use crate::operation::{Operation, OperationLock, Operations};
+use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::software::software_change;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
@@ -37,7 +38,9 @@ pub struct InstanceManager {
 	pub(crate) installing: Arc<Mutex<HashSet<InstanceId>>>,
 	pub(crate) operations: Operations,
 	pub(crate) monitor: Arc<AtomicBool>,
-	pub(crate) pre_start: OnceLock<Arc<dyn PreStartHook>>,
+	pub(crate) restarts: Restarts,
+	pub(crate) pre_start: Arc<OnceLock<Arc<dyn PreStartHook>>>,
+	pub(crate) on_crash: Arc<OnceLock<Arc<dyn CrashHook>>>,
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
 	pub(crate) replay_filter: Arc<OnceLock<ReplayFilter>>,
 }
@@ -62,7 +65,9 @@ impl InstanceManager {
 			installing: Arc::default(),
 			operations: Arc::default(),
 			monitor: Arc::new(AtomicBool::new(false)),
-			pre_start: OnceLock::new(),
+			restarts: Restarts::default(),
+			pre_start: Arc::default(),
+			on_crash: Arc::default(),
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
 			replay_filter: Arc::new(OnceLock::new()),
 		}
@@ -70,6 +75,10 @@ impl InstanceManager {
 
 	pub fn set_pre_start_hook(&self, hook: Arc<dyn PreStartHook>) {
 		let _ = self.pre_start.set(hook);
+	}
+
+	pub fn set_crash_hook(&self, hook: Arc<dyn CrashHook>) {
+		let _ = self.on_crash.set(hook);
 	}
 
 	/// Every console line of every instance, before filtering. Lines arrive in the order the server printed them.
@@ -118,7 +127,7 @@ impl InstanceManager {
 		let mut tx = self.db.pool().begin().await?;
 		let id: i64 = sqlx::query_scalar(
 			"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
-			 memory_min, memory_max, port, upnp_enabled, rcon_port, imported, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '') RETURNING id",
+			 memory_min, memory_max, port, upnp_enabled, rcon_port, imported, crash_restart, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '') RETURNING id",
 		)
 		.bind(owner)
 		.bind(&name)
@@ -241,7 +250,7 @@ impl InstanceManager {
 		};
 		sqlx::query(
 			"UPDATE instances SET name = ?, jvm_args = ?, minecraft_args = ?, memory_min = ?, memory_max = ?, java_runtime_id = ?, \
-			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, loader = ?, mc_version = ?, loader_version = ?, \
+			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, crash_restart = ?, loader = ?, mc_version = ?, loader_version = ?, \
 			 imported = ?, java_component = CASE WHEN ? THEN NULL ELSE java_component END, updated_at = unixepoch() WHERE id = ?",
 		)
 		.bind(name)
@@ -254,6 +263,7 @@ impl InstanceManager {
 		.bind(patch.upnp_enabled.unwrap_or(current.upnp_enabled))
 		.bind(patch.rcon_enabled.unwrap_or(current.rcon_enabled))
 		.bind(patch.auto_start.unwrap_or(current.auto_start))
+		.bind(patch.crash_restart.unwrap_or(current.crash_restart))
 		.bind(software.as_ref().map_or(current.loader, |change| change.loader).to_string())
 		.bind(software.as_ref().map_or_else(|| current.mc_version.clone(), |change| change.mc_version.clone()))
 		.bind(software.as_ref().map_or_else(|| current.loader_version.clone(), |change| change.loader_version.clone()))

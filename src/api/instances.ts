@@ -30,6 +30,7 @@ export interface Instance {
   rcon_enabled: boolean;
   rcon_port: number | null;
   auto_start: boolean;
+  crash_restart: boolean;
   imported: boolean;
   icon_path: string | null;
   banner_path: string | null;
@@ -156,6 +157,7 @@ export type UpdateInstanceInput = Partial<
     | "upnp_enabled"
     | "rcon_enabled"
     | "auto_start"
+    | "crash_restart"
     | "loader"
     | "mc_version"
     | "loader_version"

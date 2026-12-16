@@ -281,7 +281,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			crate::routes::files::browse::RenameRequest,
 			crate::routes::instances::dto::InstanceView,
 			crate::routes::instances::dto::PowerRequest,
-			crate::routes::instances::dto::PowerAction,
+			obsidian_instances::PowerAction,
 			crate::routes::instances::dto::CommandRequest,
 			crate::routes::instances::dto::PlayerNameRequest,
 			crate::routes::instances::dto::UpnpInfo,

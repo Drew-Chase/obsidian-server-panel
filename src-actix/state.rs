@@ -16,6 +16,7 @@ use obsidian_scheduler::Scheduler;
 use obsidian_worldmap_service::WorldMapService;
 
 use crate::config::Config;
+use crate::crash_notice::CrashNotice;
 use crate::resource_pack_start::ResourcePackStart;
 use crate::schedule_executor::ScheduleExecutor;
 
@@ -105,6 +106,7 @@ impl AppState {
 			demand,
 		};
 		state.instances.set_pre_start_hook(Arc::new(ResourcePackStart::new(state.clone())));
+		state.instances.set_crash_hook(Arc::new(CrashNotice::new(Arc::clone(&state.auth))));
 		state.worldmap.start();
 		Ok(state)
 	}

@@ -98,6 +98,11 @@ impl InstanceManager {
 	}
 
 	pub async fn stop(&self, id: InstanceId) -> Result<()> {
+		self.restarts.cancel(id);
+		self.request_stop(id).await
+	}
+
+	async fn request_stop(&self, id: InstanceId) -> Result<()> {
 		if !self.is_active_instance(id) {
 			return Err(CommonError::Conflict("the server is not running".into()));
 		}
@@ -111,11 +116,15 @@ impl InstanceManager {
 	}
 
 	pub async fn restart(&self, id: InstanceId) -> Result<()> {
+		let restart = self.restarts.begin(id)?;
 		if self.is_active_instance(id) {
-			self.stop(id).await?;
+			self.request_stop(id).await?;
 			let timeout = Duration::from_secs(self.stop_timeout().await?) + RESTART_GRACE;
 			self.wait_inactive(id, timeout).await?;
 			self.wait_runner_exit(id, timeout).await?;
+		}
+		if restart.is_cancelled() {
+			return Ok(());
 		}
 		self.start(id).await
 	}
@@ -136,6 +145,7 @@ impl InstanceManager {
 	}
 
 	pub async fn kill(&self, id: InstanceId) -> Result<()> {
+		self.restarts.cancel(id);
 		if !self.is_active_instance(id) {
 			return Err(CommonError::Conflict("the server is not running".into()));
 		}
@@ -322,6 +332,7 @@ impl InstanceManager {
 				}
 			}
 			manager.on_detached(id).await;
+			manager.recover_from_crash(id).await;
 		});
 	}
 
@@ -430,8 +441,12 @@ impl InstanceManager {
 		};
 		self.publish_status(id, &status);
 		for hint in hints {
-			self.on_line(id, format!("[Obsidian] Hint: {hint}"));
+			self.panel_line(id, &format!("Hint: {hint}"));
 		}
+	}
+
+	pub(crate) fn panel_line(&self, id: InstanceId, text: &str) {
+		self.on_line(id, format!("[Obsidian] {text}"));
 	}
 
 	fn set_status(&self, id: InstanceId, status: InstanceStatus) {
@@ -472,7 +487,7 @@ impl InstanceManager {
 		Ok(value.and_then(|value| value.trim().parse().ok()).unwrap_or(DEFAULT_STOP_TIMEOUT_SECS))
 	}
 
-	async fn wait_runner_exit(&self, id: InstanceId, limit: Duration) -> Result<()> {
+	pub(crate) async fn wait_runner_exit(&self, id: InstanceId, limit: Duration) -> Result<()> {
 		let pid_file = self.paths.runners_dir.join(format!("{id}.pid"));
 		let deadline = Instant::now() + limit;
 		while tokio::fs::try_exists(&pid_file).await.unwrap_or(false) {

@@ -1,6 +1,7 @@
 mod auth;
 mod cli;
 mod config;
+mod crash_notice;
 mod csrf;
 mod email;
 mod error;

@@ -6,6 +6,7 @@ use obsidian_common::InstanceId;
 use obsidian_runner::RunState;
 
 use crate::model::{InstanceStats, InstanceStatus};
+use crate::power::CrashHistory;
 use crate::roster::Roster;
 use crate::ticks::SparkConsole;
 
@@ -50,6 +51,7 @@ pub struct Live {
 	pub map_upnp_ports: Vec<u16>,
 	pub probe: Option<tokio::task::AbortHandle>,
 	pub spark: SparkConsole,
+	pub crashes: CrashHistory,
 }
 
 impl Live {

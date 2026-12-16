@@ -1,4 +1,4 @@
-use obsidian_instances::{Instance, InstanceStatus};
+use obsidian_instances::{Instance, InstanceStatus, PowerAction};
 use obsidian_net::UpnpStatus;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -9,15 +9,6 @@ pub struct InstanceView {
 	pub instance: Instance,
 	pub status: InstanceStatus,
 	pub permissions: Vec<&'static str>,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PowerAction {
-	Start,
-	Stop,
-	Restart,
-	Kill,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

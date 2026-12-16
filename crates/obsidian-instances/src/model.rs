@@ -28,6 +28,7 @@ pub struct Instance {
 	pub rcon_enabled: bool,
 	pub rcon_port: Option<u16>,
 	pub auto_start: bool,
+	pub crash_restart: bool,
 	pub imported: bool,
 	pub script_ack_digest: Option<String>,
 	#[schema(value_type = Option<String>)]
@@ -94,6 +95,7 @@ pub struct UpdateInstance {
 	pub upnp_enabled: Option<bool>,
 	pub rcon_enabled: Option<bool>,
 	pub auto_start: Option<bool>,
+	pub crash_restart: Option<bool>,
 	#[schema(value_type = Option<String>)]
 	pub loader: Option<Loader>,
 	pub mc_version: Option<String>,

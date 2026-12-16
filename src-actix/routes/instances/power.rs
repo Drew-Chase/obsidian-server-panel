@@ -1,8 +1,9 @@
 use actix_web::{HttpResponse, get, post, web};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
+use obsidian_instances::PowerAction;
 
-use super::dto::{CommandRequest, ConsoleQuery, PowerAction, PowerRequest};
+use super::dto::{CommandRequest, ConsoleQuery, PowerRequest};
 use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::ApiResult;
 use crate::state::AppState;
@@ -15,7 +16,7 @@ const MAX_CONSOLE_LINES: usize = 2000;
 	path = "/api/v1/instances/{id}/power",
 	tag = "instances",
 	request_body = PowerRequest,
-	responses((status = 202, description = "Power action accepted; returns the new status"))
+	responses((status = 202, description = "Power action accepted; returns the current status while the action finishes in the background"))
 )]
 #[post("/instances/{id}/power")]
 pub async fn power(
@@ -33,12 +34,7 @@ pub async fn power(
 		PowerAction::Kill => Permission::POWER_KILL,
 	};
 	require_instance_perm(&state, &user, id, permission).await?;
-	match action {
-		PowerAction::Start => state.instances.start(id).await?,
-		PowerAction::Stop => state.instances.stop(id).await?,
-		PowerAction::Restart => state.instances.restart(id).await?,
-		PowerAction::Kill => state.instances.kill(id).await?,
-	}
+	state.instances.power(id, action).await?;
 	Ok(HttpResponse::Accepted().json(state.instances.status(id).await?))
 }
 

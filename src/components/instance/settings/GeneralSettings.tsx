@@ -19,6 +19,7 @@ interface Form {
   memoryMaxMb: string;
   javaRuntimeId: number | null;
   autoStart: boolean;
+  crashRestart: boolean;
 }
 
 function initialForm(view: InstanceView): Form {
@@ -31,6 +32,7 @@ function initialForm(view: InstanceView): Form {
     memoryMaxMb: String(view.memory_max_mb),
     javaRuntimeId: view.java_runtime_id,
     autoStart: view.auto_start,
+    crashRestart: view.crash_restart,
   };
 }
 
@@ -48,6 +50,7 @@ function changes(view: InstanceView, form: Form): UpdateInstanceInput {
   if (memoryMax !== view.memory_max_mb) patch.memory_max_mb = memoryMax;
   if (form.javaRuntimeId !== view.java_runtime_id) patch.java_runtime_id = form.javaRuntimeId;
   if (form.autoStart !== view.auto_start) patch.auto_start = form.autoStart;
+  if (form.crashRestart !== view.crash_restart) patch.crash_restart = form.crashRestart;
   return patch;
 }
 
@@ -139,6 +142,12 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           description="Start this server when the panel boots."
           isSelected={form.autoStart}
           onChange={(value) => set("autoStart", value)}
+        />
+        <SwitchRow
+          label="Restart after a crash"
+          description="Start the server again if it crashes. It stays stopped after 3 restarts within 10 minutes, and you get a notification."
+          isSelected={form.crashRestart}
+          onChange={(value) => set("crashRestart", value)}
         />
         <div className="flex items-center justify-between gap-3">
           {update.error ? <p className="text-sm text-rose">{update.error.message}</p> : <span />}
