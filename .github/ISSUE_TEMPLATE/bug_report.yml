@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in Obsidian is broken or does not work as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Issues are public, so remove passwords, API tokens, IP addresses and email addresses from logs and screenshots.
+
+        Found a security problem? [Report it privately](https://github.com/Drew-Chase/obsidian-server-panel/security/advisories/new) instead.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the [existing issues](https://github.com/Drew-Chase/obsidian-server-panel/issues?q=is%3Aissue) and did not find this bug.
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead. Include the exact error message if there is one.
+      placeholder: |
+        I clicked … and got the error "…".
+        I expected …
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. See the error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Obsidian version
+      description: Shown at the bottom of the login page and the left sidebar.
+      placeholder: "0.3.4"
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How do you run Obsidian?
+      options:
+        - Docker
+        - Standalone binary or tray app
+        - System service
+        - Built from source
+        - Hosted for me / not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Host operating system
+      options:
+        - Linux
+        - Windows
+        - macOS
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: os-details
+    attributes:
+      label: OS version and architecture
+      placeholder: Debian 13, x86_64
+  - type: input
+    id: server
+    attributes:
+      label: Minecraft server
+      description: If the bug involves a server, give its type, Minecraft version and loader version, plus the modpack if it uses one.
+      placeholder: Fabric 0.16.9, Minecraft 1.21.4
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: For problems with the web interface.
+      placeholder: Firefox 145
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Paste the lines from around the time of the problem. The panel log is `logs/latest.log` in the [data directory](https://github.com/Drew-Chase/obsidian-server-panel#data-directory). If a Minecraft server failed, include its console output or crash report too.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots and anything else
+      description: Drag images or files here. Mention anything unusual about your setup, such as a reverse proxy.
