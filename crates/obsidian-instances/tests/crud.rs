@@ -130,3 +130,28 @@ async fn rcon_ports_are_unique_and_kept_apart_from_game_ports() {
 		.expect("turn rcon off");
 	assert!(!off.rcon_enabled);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn overriding_an_import_hands_its_software_to_the_panel() {
+	let (manager, _paths, db) = open("instances-import-override").await;
+	let owner = add_user(&db, "dave", 1).await;
+	let created = manager
+		.create(CreateInstance { imported: true, ..request("Imported", None) }, owner)
+		.await
+		.expect("create imported");
+
+	let renamed = manager
+		.update(created.id, UpdateInstance { name: Some("Renamed".into()), override_import: true, ..Default::default() })
+		.await
+		.expect("rename");
+	assert!(renamed.imported);
+
+	let change = UpdateInstance { mc_version: Some("1.21.5".into()), ..Default::default() };
+	assert!(matches!(manager.update(created.id, change.clone()).await, Err(CommonError::Invalid(_))));
+	let forced = manager
+		.update(created.id, UpdateInstance { override_import: true, ..change })
+		.await
+		.expect("force the change");
+	assert!(!forced.imported);
+	assert_eq!(forced.mc_version, "1.21.5");
+}

@@ -8,6 +8,7 @@ import { LoaderPicker } from "../../runtime/LoaderPicker";
 import { LoaderVersionSelect } from "../../runtime/LoaderVersionSelect";
 import { VersionSelect } from "../../runtime/VersionSelect";
 import { mergeEdits } from "../../ui/mergeEdits";
+import { CheckboxRow } from "../../ui/CheckboxRow";
 import { GhostButton } from "../../ui/GhostButton";
 import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
@@ -38,11 +39,15 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
     setDraft((current) => mergeEdits(base, current, server));
   }
   const [confirming, setConfirming] = useState(false);
+  const [overrideImport, setOverrideImport] = useState(false);
   const busy = isActive(view.status) || view.status.installing || update.isPending;
   const changed = draft.loader !== view.loader || draft.mcVersion !== view.mc_version || draft.loaderVersion !== view.loader_version;
   const ready = draft.mcVersion !== null && draft.mcVersion.trim() !== "";
-  const migrate = ready && draft.loader === view.loader && draft.mcVersion !== view.mc_version;
+  const migrate = !view.imported && ready && draft.loader === view.loader && draft.mcVersion !== view.mc_version;
   const risks = [
+    view.imported
+      ? "This server was imported, and its own installer set up its software. Obsidian will replace that setup and stop using the imported installer and launch settings, also for later reinstalls."
+      : null,
     draft.mcVersion !== view.mc_version
       ? "Worlds saved by a newer Minecraft version cannot be opened by an older one. Back up first."
       : null,
@@ -50,6 +55,10 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
     "The server jar and launch settings are replaced when the install finishes.",
   ].filter((risk): risk is string => risk !== null);
 
+  const review = () => {
+    setOverrideImport(false);
+    setConfirming(true);
+  };
   const chooseLoader = (loader: LoaderKind) => {
     setDraft({ loader, mcVersion: null, loaderVersion: null });
     setConfirming(false);
@@ -60,7 +69,7 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
   const apply = () => {
     if (!ready || draft.mcVersion === null) return;
     update.mutate(
-      { loader: draft.loader, mc_version: draft.mcVersion.trim(), loader_version: draft.loaderVersion },
+      { loader: draft.loader, mc_version: draft.mcVersion.trim(), loader_version: draft.loaderVersion, override_import: overrideImport },
       { onSuccess: () => setConfirming(false) },
     );
   };
@@ -93,10 +102,15 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
                 <li key={risk}>{risk}</li>
               ))}
             </ul>
+            {view.imported && (
+              <CheckboxRow isSelected={overrideImport} onChange={setOverrideImport} isDisabled={busy}>
+                Override the imported setup and install this software anyway. I accept that the server may stop working.
+              </CheckboxRow>
+            )}
             <div className="flex justify-end gap-2">
               <GhostButton onPress={() => setConfirming(false)}>Cancel</GhostButton>
-              <PrimaryButton isPending={update.isPending} isDisabled={busy} onPress={apply}>
-                Reinstall
+              <PrimaryButton isPending={update.isPending} isDisabled={busy || (view.imported && !overrideImport)} onPress={apply}>
+                {view.imported ? "Override and reinstall" : "Reinstall"}
               </PrimaryButton>
             </div>
           </div>
@@ -108,7 +122,7 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
               onPress={() =>
                 migrate
                   ? navigate(`/instances/${view.id}/migrate?mc_version=${encodeURIComponent(draft.mcVersion ?? "")}`)
-                  : setConfirming(true)
+                  : review()
               }
             >
               {migrate ? "Continue to migration" : "Review changes"}

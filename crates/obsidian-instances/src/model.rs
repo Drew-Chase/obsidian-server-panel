@@ -100,6 +100,8 @@ pub struct UpdateInstance {
 	#[serde(default, deserialize_with = "present")]
 	#[schema(value_type = Option<String>)]
 	pub loader_version: Option<Option<String>>,
+	#[serde(default)]
+	pub override_import: bool,
 }
 
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {

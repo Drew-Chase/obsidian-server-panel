@@ -25,8 +25,10 @@ pub(crate) fn software_change(current: &Instance, patch: &UpdateInstance) -> Res
 	if loader == current.loader && mc_version == current.mc_version && loader_version == current.loader_version {
 		return Ok(None);
 	}
-	if current.imported {
-		return Err(CommonError::Invalid("an imported server's software is set by its own installer".into()));
+	if current.imported && !patch.override_import {
+		return Err(CommonError::Invalid(
+			"an imported server's software is set by its own installer; set override_import to replace it".into(),
+		));
 	}
 	if loader == Loader::Custom {
 		return Err(CommonError::Invalid("a custom server jar is uploaded, not installed".into()));
@@ -93,7 +95,7 @@ mod tests {
 	}
 
 	#[test]
-	fn imported_servers_refuse_software_changes() {
+	fn imported_servers_need_an_override_to_change_software() {
 		let mut imported = instance();
 		imported.imported = true;
 		let patch = UpdateInstance {
@@ -101,6 +103,13 @@ mod tests {
 			..Default::default()
 		};
 		assert!(software_change(&imported, &patch).is_err());
+
+		let forced = UpdateInstance {
+			override_import: true,
+			..patch
+		};
+		let change = software_change(&imported, &forced).unwrap().unwrap();
+		assert_eq!(change.mc_version, "1.21.5");
 	}
 
 	#[test]

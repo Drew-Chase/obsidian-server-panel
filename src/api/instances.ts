@@ -30,6 +30,7 @@ export interface Instance {
   rcon_enabled: boolean;
   rcon_port: number | null;
   auto_start: boolean;
+  imported: boolean;
   icon_path: string | null;
   banner_path: string | null;
   directory: string;
@@ -159,7 +160,7 @@ export type UpdateInstanceInput = Partial<
     | "mc_version"
     | "loader_version"
   >
->;
+> & { override_import?: boolean };
 
 export type Properties = Record<string, string>;
 

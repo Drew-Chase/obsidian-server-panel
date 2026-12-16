@@ -239,7 +239,7 @@ impl InstanceManager {
 		sqlx::query(
 			"UPDATE instances SET name = ?, jvm_args = ?, minecraft_args = ?, memory_min = ?, memory_max = ?, java_runtime_id = ?, \
 			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, loader = ?, mc_version = ?, loader_version = ?, \
-			 java_component = CASE WHEN ? THEN NULL ELSE java_component END, updated_at = unixepoch() WHERE id = ?",
+			 imported = ?, java_component = CASE WHEN ? THEN NULL ELSE java_component END, updated_at = unixepoch() WHERE id = ?",
 		)
 		.bind(name)
 		.bind(patch.jvm_args.unwrap_or_else(|| current.jvm_args.clone()))
@@ -254,6 +254,7 @@ impl InstanceManager {
 		.bind(software.as_ref().map_or(current.loader, |change| change.loader).to_string())
 		.bind(software.as_ref().map_or_else(|| current.mc_version.clone(), |change| change.mc_version.clone()))
 		.bind(software.as_ref().map_or_else(|| current.loader_version.clone(), |change| change.loader_version.clone()))
+		.bind(current.imported && software.is_none())
 		.bind(reset_java)
 		.bind(id)
 		.execute(self.db.pool())
