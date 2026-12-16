@@ -8,14 +8,12 @@ use actix_governor::governor::middleware::NoOpMiddleware;
 use actix_governor::{Governor, GovernorConfigBuilder, KeyExtractor, SimpleKeyExtractionError};
 use actix_web::dev::ServiceRequest;
 use actix_web::web;
-use ipnet::Ipv6Net;
 use support::client_ip;
 
-const LOGIN_SECS_PER_REQUEST: u64 = 6;
-const LOGIN_BURST: u32 = 10;
+use crate::auth::bucket;
+
 const RECOVERY_SECS_PER_REQUEST: u64 = 60;
 const RECOVERY_BURST: u32 = 5;
-const IPV6_BUCKET_PREFIX: u8 = 64;
 
 /// Per-client-IP limiter for endpoints that accept unauthenticated guesses. Honours trusted reverse proxies.
 pub fn rate_limit(seconds_per_request: u64, burst: u32) -> Governor<ClientIpKeyExtractor, NoOpMiddleware> {
@@ -42,20 +40,8 @@ impl KeyExtractor for ClientIpKeyExtractor {
 	}
 }
 
-/// IPv6 clients usually own a whole /64, so per-address buckets would be trivial to rotate around.
-fn bucket(ip: IpAddr) -> IpAddr {
-	match ip {
-		IpAddr::V6(v6) => Ipv6Net::new(v6, IPV6_BUCKET_PREFIX).map_or(ip, |net| net.network().into()),
-		IpAddr::V4(_) => ip,
-	}
-}
-
 pub fn configure(cfg: &mut web::ServiceConfig) {
-	cfg.service(
-		web::resource("/auth/login")
-			.wrap(rate_limit(LOGIN_SECS_PER_REQUEST, LOGIN_BURST))
-			.route(web::post().to(login::login)),
-	)
+	cfg.service(web::resource("/auth/login").route(web::post().to(login::login)))
 	.service(web::resource("/auth/logout").route(web::post().to(login::logout)))
 	.service(web::resource("/auth/me").route(web::get().to(login::me)))
 	.service(

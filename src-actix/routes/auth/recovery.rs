@@ -3,7 +3,7 @@ use obsidian_common::CommonError;
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use super::support::{client, public_url};
+use super::support::client;
 use crate::email;
 use crate::error::ApiResult;
 use crate::state::AppState;
@@ -37,7 +37,7 @@ pub async fn forgot_password(
 	if email::effective_smtp(&state).await?.is_none() {
 		return Err(CommonError::Invalid("password reset requires SMTP to be configured".into()).into());
 	}
-	let Some(base) = public_url(&state).await? else {
+	let Some(base) = state.public_url.get() else {
 		return Err(CommonError::Invalid("password reset requires the panel's public URL to be configured".into()).into());
 	};
 	if let Some(request) = state.auth.request_password_reset(&body.email).await? {
@@ -58,7 +58,7 @@ pub async fn forgot_password(
 	tag = "auth",
 	request_body = ResetPasswordRequest,
 	responses(
-		(status = 204, description = "Password changed; every session was signed out"),
+		(status = 204, description = "Password changed; every session was signed out and the API tokens and trusted addresses were revoked"),
 		(status = 400, description = "Link is invalid, expired or already used")
 	)
 )]
@@ -67,9 +67,10 @@ pub async fn reset_password(
 	req: HttpRequest,
 	body: web::Json<ResetPasswordRequest>,
 ) -> ApiResult<HttpResponse> {
-	state
+	let user = state
 		.auth
 		.complete_password_reset(&body.token, &body.password, &client(&req))
 		.await?;
+	crate::ws::access_changed(&state.bus, user);
 	Ok(HttpResponse::NoContent().finish())
 }

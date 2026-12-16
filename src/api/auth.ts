@@ -22,6 +22,7 @@ export interface LoginResponse {
 }
 
 export interface SetupBody {
+  setup_code: string;
   username: string;
   email?: string;
   password: string;
@@ -83,6 +84,12 @@ export function useLogout() {
   });
 }
 
+export function useCheckSetupCode() {
+  return useMutation({
+    mutationFn: (code: string) => api.post<void>("/setup/code", { setup_code: code }),
+  });
+}
+
 export function useCompleteSetup() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -116,7 +123,7 @@ export function useUpdateAccount() {
 
 export function useChangePassword() {
   return useMutation({
-    mutationFn: (body: { current_password: string; new_password: string }) =>
+    mutationFn: (body: { current_password: string; new_password: string; keep_api_tokens: boolean }) =>
       api.post<void>("/account/password", body),
   });
 }

@@ -11,7 +11,7 @@ use crate::auth::AdminUser;
 use crate::config::{SmtpConfig, SmtpTls};
 use crate::email::{self, SMTP_SETTING};
 use crate::error::ApiResult;
-use crate::routes::auth::support::{PUBLIC_URL_KEY, normalize_public_url};
+use crate::routes::auth::support::normalize_public_url;
 use crate::state::AppState;
 
 pub const TIMEZONE_KEY: &str = "timezone";
@@ -149,13 +149,11 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 			.and_then(|value| value.trim().parse().ok())
 			.unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)
 	});
-	let (public_url, public_url_source) = match &state.config.public_url {
-		Some(url) => (Some(url.trim_end_matches('/').to_owned()), Some("config")),
-		None => {
-			let stored = state.auth.setting(PUBLIC_URL_KEY).await?;
-			let source = stored.as_ref().map(|_| "panel");
-			(stored, source)
-		}
+	let public_url = state.public_url.get();
+	let public_url_source = match (&state.config.public_url, &public_url) {
+		(Some(_), _) => Some("config".to_owned()),
+		(None, Some(_)) => Some(PANEL_SOURCE.to_owned()),
+		(None, None) => None,
 	};
 	Ok(SettingsView {
 		timezone,
@@ -164,7 +162,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		stop_timeout_secs,
 		stop_timeout_source,
 		public_url,
-		public_url_source: public_url_source.map(str::to_owned),
+		public_url_source,
 		smtp: smtp.map(smtp_view),
 		smtp_source: smtp_source.map(str::to_owned),
 	})
@@ -217,12 +215,9 @@ pub async fn update_settings(
 	let stop_timeout_secs = body.stop_timeout_secs.map(validate_stop_timeout).transpose()?;
 	store_runtime_defaults(&state, body.upnp_default, stop_timeout_secs).await?;
 	match body.public_url.as_deref().map(str::trim) {
-		Some("") => state.auth.delete_setting(PUBLIC_URL_KEY).await?,
+		Some("") => state.public_url.save(&state.auth, None).await?,
 		Some(url) => {
-			state
-				.auth
-				.set_setting(PUBLIC_URL_KEY, &normalize_public_url(url)?)
-				.await?
+			state.public_url.save(&state.auth, Some(normalize_public_url(url)?)).await?
 		}
 		None => {}
 	}

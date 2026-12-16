@@ -28,6 +28,8 @@ pub struct Config {
 	pub timezone: String,
 	pub smtp: Option<SmtpConfig>,
 	pub admin: AdminBootstrap,
+	/// Setup code chosen in advance, for images that can't show the log. A random one is created when unset.
+	pub setup_code: Option<String>,
 	/// Reverse proxies whose forwarding headers are trusted when they are the TCP peer.
 	#[serde(deserialize_with = "deserialize_proxies")]
 	pub trusted_proxies: Vec<IpNet>,
@@ -48,6 +50,7 @@ impl Default for Config {
 			timezone: "UTC".into(),
 			smtp: None,
 			admin: AdminBootstrap::default(),
+			setup_code: None,
 			trusted_proxies: Vec::new(),
 			upnp_default: None,
 			stop_timeout_secs: None,

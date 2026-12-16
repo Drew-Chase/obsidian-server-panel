@@ -1,4 +1,5 @@
 pub mod reset_password;
+pub mod setup_code;
 
 use clap::{Parser, Subcommand};
 use obsidian_common::InstanceId;
@@ -30,6 +31,8 @@ pub enum Command {
 		#[command(subcommand)]
 		action: ServiceAction,
 	},
+	/// Print the code the setup wizard asks for
+	SetupCode,
 	/// Replace a user's password with a generated temporary one
 	ResetPassword { username: String },
 }

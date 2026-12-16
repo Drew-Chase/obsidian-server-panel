@@ -1,8 +1,9 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use obsidian_common::{InstanceId, UserId};
+use obsidian_common::InstanceId;
 
 #[derive(Debug, Clone)]
 pub struct SftpInstance {
@@ -14,7 +15,21 @@ pub struct SftpInstance {
 
 #[async_trait]
 pub trait SftpAuth: Send + Sync {
-	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<UserId>;
-	/// Re-read on every call so instances created or re-permissioned after login apply without reconnecting.
-	async fn instances(&self, user_id: UserId) -> Option<Vec<SftpInstance>>;
+	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>>;
+}
+
+#[derive(Debug, Clone)]
+pub enum SftpAccess {
+	Granted(Vec<SftpInstance>),
+	/// The credentials the connection signed in with no longer work.
+	Revoked,
+	/// The lookup failed for a moment, so the last known answer still holds.
+	Unknown,
+}
+
+/// One signed-in connection.
+#[async_trait]
+pub trait SftpLogin: Send + Sync {
+	/// Re-read while the connection is open, so new servers, changed permissions and revoked credentials apply without reconnecting.
+	async fn access(&self) -> SftpAccess;
 }

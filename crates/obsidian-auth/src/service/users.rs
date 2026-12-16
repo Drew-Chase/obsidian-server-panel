@@ -1,5 +1,6 @@
 use obsidian_common::{CommonError, Result, UserId};
 
+use super::revoke::Keep;
 use super::{AuthService, default_instance_limit, insert_user, offload, validate};
 use crate::{NewUser, UserProfile, UserUpdate, hash_password};
 
@@ -62,25 +63,19 @@ impl AuthService {
 		self.profile(id).await
 	}
 
-	/// Admin-initiated reset. Signs the user out everywhere.
+	/// Admin-initiated reset. Signs the user out everywhere and revokes their API tokens.
 	pub async fn set_user_password(&self, actor: UserId, id: UserId, password: &str) -> Result<()> {
 		let hash = self.hash_new_password(password).await?;
 		let mut tx = self.pool().begin().await?;
-		let result = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-			.bind(hash)
-			.bind(id)
-			.execute(&mut *tx)
-			.await?;
-		if result.rows_affected() == 0 {
+		if !self.replace_password(&mut tx, id, &hash, Keep::default()).await? {
 			return Err(CommonError::NotFound(format!("user {id}")));
 		}
-		sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-			.bind(id)
-			.execute(&mut *tx)
-			.await?;
 		tx.commit().await?;
-		self.record_event(Some(actor), "password_reset_by_admin", None, None)
-			.await?;
+		self.record_event(Some(id), "password_reset_by_admin", None, None).await?;
+		if actor != id {
+			let username = self.profile(id).await?.username;
+			self.record_event(Some(actor), "password_replaced", None, Some(&username)).await?;
+		}
 		Ok(())
 	}
 

@@ -17,7 +17,8 @@ enum UserEvent {
 }
 
 /// Must run on the main thread; Quit resolves the receiver handed to `serve`.
-pub fn run<F>(panel_url: &str, serve: F) -> Result<()>
+/// `setup_code` is read on every click, because the code only exists until setup is finished.
+pub fn run<F>(panel_url: &str, setup_code: impl Fn() -> Option<String> + 'static, serve: F) -> Result<()>
 where
 	F: FnOnce(oneshot::Receiver<()>) -> Result<()> + Send + 'static,
 {
@@ -66,7 +67,11 @@ where
 					return;
 				};
 				if event.id == *open {
-					if let Err(error) = open::that(&panel_url) {
+					let url = match setup_code() {
+						Some(code) => format!("{panel_url}/setup#code={code}"),
+						None => panel_url.clone(),
+					};
+					if let Err(error) = open::that(url) {
 						tracing::error!(%error, "failed to open the panel in a browser");
 					}
 				} else if event.id == *quit {

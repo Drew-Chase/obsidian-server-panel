@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useChangePassword } from "../../api/auth";
+import { CheckboxRow } from "../../components/ui/CheckboxRow";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { FormField } from "./FormField";
 import { errorMessage } from "./errorMessage";
@@ -10,6 +11,7 @@ export function PasswordPanel() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [keepTokens, setKeepTokens] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,7 +24,7 @@ export function PasswordPanel() {
     }
     setError(null);
     change.mutate(
-      { current_password: current, new_password: next },
+      { current_password: current, new_password: next, keep_api_tokens: keepTokens },
       {
         onSuccess: () => {
           setCurrent("");
@@ -54,9 +56,18 @@ export function PasswordPanel() {
         autoComplete="new-password"
         isRequired
       />
+      <CheckboxRow
+        isSelected={keepTokens}
+        onChange={setKeepTokens}
+      >
+        Keep my API tokens
+        <span className="block text-xs text-ink-3">
+          Leave this off if someone else may know your password. Tools that use a token then need a new one.
+        </span>
+      </CheckboxRow>
       <Feedback
         error={error}
-        saved={saved ? "Password changed. Other sessions were signed out." : null}
+        saved={saved ? "Password changed. Other sessions and trusted addresses were removed." : null}
       />
       <PrimaryButton type="submit" isPending={change.isPending} isDisabled={!current || !next || !confirm}>
         Change password

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use obsidian_auth::Permission;
-use obsidian_common::{CommonError, UserId};
+use obsidian_common::{CommonError, InstanceId};
 use russh_sftp::protocol::{
 	Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, SftpHandle, SftpString, Status, StatusCode,
 };
@@ -15,7 +15,7 @@ use russh_sftp::server::Handler;
 use tokio::fs;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-use crate::auth::{SftpAuth, SftpInstance};
+use crate::auth::{SftpAccess, SftpInstance, SftpLogin};
 use crate::jail;
 
 const MAX_READ_LEN: u32 = 64 * 1024;
@@ -25,7 +25,7 @@ const LANGUAGE: &str = "en-US";
 const LISTING_TTL: Duration = Duration::from_secs(2);
 
 enum Node {
-	File { file: fs::File, writable: bool },
+	File { file: fs::File, instance: InstanceId, perm: Permission },
 	Dir(Vec<File>),
 }
 
@@ -41,16 +41,15 @@ struct Listing {
 }
 
 pub struct SftpSession {
-	auth: Arc<dyn SftpAuth>,
-	user_id: UserId,
+	login: Arc<dyn SftpLogin>,
 	listing: Mutex<Option<Listing>>,
 	nodes: HashMap<u64, Node>,
 	next_handle: u64,
 }
 
 impl SftpSession {
-	pub fn new(auth: Arc<dyn SftpAuth>, user_id: UserId) -> Self {
-		Self { auth, user_id, listing: Mutex::new(None), nodes: HashMap::new(), next_handle: 1 }
+	pub fn new(login: Arc<dyn SftpLogin>) -> Self {
+		Self { login, listing: Mutex::new(None), nodes: HashMap::new(), next_handle: 1 }
 	}
 
 	async fn instances(&self) -> Arc<Vec<SftpInstance>> {
@@ -58,8 +57,8 @@ impl SftpSession {
 		if let Some(listing) = cached.as_ref().filter(|listing| listing.fetched.elapsed() < LISTING_TTL) {
 			return Arc::clone(&listing.instances);
 		}
-		match self.auth.instances(self.user_id).await {
-			Some(instances) => {
+		match self.login.access().await {
+			SftpAccess::Granted(instances) => {
 				let instances: Arc<Vec<SftpInstance>> = Arc::new(
 					instances.into_iter().filter(|instance| allows(instance, Permission::FILES_SFTP)).collect(),
 				);
@@ -67,10 +66,13 @@ impl SftpSession {
 					Some(Listing { fetched: Instant::now(), instances: Arc::clone(&instances) });
 				instances
 			}
-			None => cached.map(|listing| listing.instances).unwrap_or_default(),
+			SftpAccess::Revoked => {
+				*self.listing.lock().unwrap_or_else(PoisonError::into_inner) = None;
+				Arc::default()
+			}
+			SftpAccess::Unknown => cached.map(|listing| listing.instances).unwrap_or_default(),
 		}
 	}
-
 
 	async fn locate(&self, virtual_path: &str) -> Result<Location, StatusCode> {
 		let mut parts = Vec::new();
@@ -100,13 +102,17 @@ impl SftpSession {
 
 	/// The instance root itself is only addressable for reads.
 	async fn instance_path(&self, virtual_path: &str, perm: Permission) -> Result<PathBuf, StatusCode> {
+		self.instance_file(virtual_path, perm).await.map(|(_, path)| path)
+	}
+
+	async fn instance_file(&self, virtual_path: &str, perm: Permission) -> Result<(InstanceId, PathBuf), StatusCode> {
 		match self.locate(virtual_path).await? {
 			Location::Root => Err(StatusCode::PermissionDenied),
 			Location::Instance { instance, path } => {
 				if !allows(&instance, perm) || (path == instance.root && perm != Permission::FILES_READ) {
 					return Err(StatusCode::PermissionDenied);
 				}
-				Ok(path)
+				Ok((instance.id, path))
 			}
 		}
 	}
@@ -128,6 +134,21 @@ impl SftpSession {
 	}
 }
 
+impl SftpSession {
+	/// Permissions are checked again on every transfer, because a file can stay open long after access was taken away.
+	async fn open_file(&mut self, handle: &SftpHandle) -> Result<&mut fs::File, StatusCode> {
+		let instances = self.instances().await;
+		let Node::File { file, instance, perm } = self.node(handle)? else {
+			return Err(StatusCode::Failure);
+		};
+		if instances.iter().any(|known| known.id == *instance && allows(known, *perm)) {
+			Ok(file)
+		} else {
+			Err(StatusCode::PermissionDenied)
+		}
+	}
+}
+
 impl Handler for SftpSession {
 	type Error = StatusCode;
 
@@ -144,7 +165,7 @@ impl Handler for SftpSession {
 	) -> Result<Handle, Self::Error> {
 		let writes = pflags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE);
 		let perm = if writes { Permission::FILES_WRITE } else { Permission::FILES_READ };
-		let path = self.instance_path(&text(&filename), perm).await?;
+		let (instance, path) = self.instance_file(&text(&filename), perm).await?;
 		if (!writes || pflags.contains(OpenFlags::READ)) && obsidian_rcon::is_properties_file(&path) {
 			return Err(StatusCode::PermissionDenied);
 		}
@@ -152,7 +173,7 @@ impl Handler for SftpSession {
 			.open(&path)
 			.await
 			.map_err(status_from_io)?;
-		let mut handle = self.insert(Node::File { file, writable: writes });
+		let mut handle = self.insert(Node::File { file, instance, perm });
 		handle.id = id;
 		Ok(handle)
 	}
@@ -164,9 +185,7 @@ impl Handler for SftpSession {
 	}
 
 	async fn read(&mut self, id: u32, handle: SftpHandle, offset: u64, len: u32) -> Result<Data, Self::Error> {
-		let Node::File { file, .. } = self.node(&handle)? else {
-			return Err(StatusCode::Failure);
-		};
+		let file = self.open_file(&handle).await?;
 		file.seek(SeekFrom::Start(offset)).await.map_err(status_from_io)?;
 		let mut data = vec![0; len.min(MAX_READ_LEN) as usize];
 		let read = file.read(&mut data).await.map_err(status_from_io)?;
@@ -178,9 +197,7 @@ impl Handler for SftpSession {
 	}
 
 	async fn write(&mut self, id: u32, handle: SftpHandle, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
-		let Node::File { file, .. } = self.node(&handle)? else {
-			return Err(StatusCode::Failure);
-		};
+		let file = self.open_file(&handle).await?;
 		file.seek(SeekFrom::Start(offset)).await.map_err(status_from_io)?;
 		file.write_all(&data).await.map_err(status_from_io)?;
 		file.flush().await.map_err(status_from_io)?;
@@ -199,9 +216,10 @@ impl Handler for SftpSession {
 		if !changes_content(&attrs) {
 			return Ok(ok_status(id));
 		}
-		let Node::File { file, writable: true } = self.node(&handle)? else {
+		let Node::File { perm: Permission::FILES_WRITE, .. } = self.node(&handle)? else {
 			return Err(StatusCode::PermissionDenied);
 		};
+		let file = self.open_file(&handle).await?;
 		let file = file.try_clone().await.map_err(status_from_io)?.into_std().await;
 		apply_attrs(file, attrs).await?;
 		Ok(ok_status(id))

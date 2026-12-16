@@ -3,18 +3,16 @@ use std::net::{IpAddr, SocketAddr};
 use actix_web::cookie::time::Duration as CookieDuration;
 use actix_web::cookie::{Cookie, SameSite};
 use actix_web::http::Uri;
-use actix_web::http::header::{HOST, USER_AGENT};
+use actix_web::http::header::{HOST, ORIGIN, USER_AGENT};
 use actix_web::{HttpRequest, web};
 use ipnet::IpNet;
 use obsidian_auth::{ClientInfo, SESSION_TTL_SECS};
 use obsidian_common::CommonError;
 
-use crate::config::Config;
 use crate::error::ApiResult;
 use crate::state::AppState;
 
 pub const SESSION_COOKIE: &str = "obsidian_session";
-pub const PUBLIC_URL_KEY: &str = "public_url";
 const USER_AGENT_MAX_CHARS: usize = 256;
 const FORWARDED: &str = "forwarded";
 const X_FORWARDED_FOR: &str = "x-forwarded-for";
@@ -98,12 +96,12 @@ fn parse_hop(value: &str) -> Option<IpAddr> {
 		.map(|ip| ip.to_canonical())
 }
 
-pub fn session_cookie(config: &Config, req: &HttpRequest, token: String) -> Cookie<'static> {
-	build_cookie(token, is_https(config, req), CookieDuration::seconds(SESSION_TTL_SECS))
+pub fn session_cookie(state: &AppState, req: &HttpRequest, token: String) -> Cookie<'static> {
+	build_cookie(token, is_https(state, req), CookieDuration::seconds(SESSION_TTL_SECS))
 }
 
-pub fn cleared_session_cookie(config: &Config, req: &HttpRequest) -> Cookie<'static> {
-	build_cookie(String::new(), is_https(config, req), CookieDuration::ZERO)
+pub fn cleared_session_cookie(state: &AppState, req: &HttpRequest) -> Cookie<'static> {
+	build_cookie(String::new(), is_https(state, req), CookieDuration::ZERO)
 }
 
 fn build_cookie(value: String, secure: bool, max_age: CookieDuration) -> Cookie<'static> {
@@ -157,28 +155,26 @@ pub fn normalize_public_url(value: &str) -> ApiResult<String> {
 	}
 }
 
-/// The configured public origin. Unauthenticated flows such as password reset must use this, never the Host header.
-pub async fn public_url(state: &AppState) -> ApiResult<Option<String>> {
-	if let Some(url) = &state.config.public_url {
-		return Ok(Some(url.trim_end_matches('/').to_owned()));
-	}
-	Ok(state.auth.setting(PUBLIC_URL_KEY).await?)
+/// Unauthenticated flows such as password reset must use `state.public_url` alone, never this Host-based fallback.
+pub fn base_url(state: &AppState, req: &HttpRequest) -> String {
+	state.public_url.get().unwrap_or_else(|| request_origin(req))
 }
 
-pub async fn base_url(state: &AppState, req: &HttpRequest) -> ApiResult<String> {
-	Ok(public_url(state).await?.unwrap_or_else(|| request_origin(req)))
+/// Whether the browser reached the panel over HTTPS. A page opened over plain HTTP says so in `Origin`, and it must not get a
+/// Secure cookie it would drop, which happens when a panel with an HTTPS public URL is opened by its local address.
+pub fn is_https(state: &AppState, req: &HttpRequest) -> bool {
+	forwarded_proto_is_https(state, req) || (state.public_url.is_https() && !opened_over_http(req))
 }
 
-fn is_https(config: &Config, req: &HttpRequest) -> bool {
-	config
-		.public_url
-		.as_deref()
-		.is_some_and(|url| url.starts_with("https://"))
-		|| forwarded_proto_is_https(config, req)
+fn opened_over_http(req: &HttpRequest) -> bool {
+	req.headers()
+		.get(ORIGIN)
+		.and_then(|value| value.to_str().ok())
+		.is_some_and(|origin| origin.starts_with("http://"))
 }
 
-fn forwarded_proto_is_https(config: &Config, req: &HttpRequest) -> bool {
-	from_trusted_proxy(req, &config.trusted_proxies)
+fn forwarded_proto_is_https(state: &AppState, req: &HttpRequest) -> bool {
+	from_trusted_proxy(req, &state.config.trusted_proxies)
 		&& req
 			.headers()
 			.get(X_FORWARDED_PROTO)

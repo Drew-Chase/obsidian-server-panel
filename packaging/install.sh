@@ -98,3 +98,4 @@ $SUDO systemctl daemon-reload
 $SUDO systemctl enable obsidian.service
 $SUDO systemctl restart obsidian.service
 echo "service running; the panel listens on port 1421 by default"
+echo "the setup wizard asks for a code; print it with: sudo -u obsidian OBSIDIAN_DATA_DIR=$DATA_DIR $SERVICE_HOME/obsidian setup-code"

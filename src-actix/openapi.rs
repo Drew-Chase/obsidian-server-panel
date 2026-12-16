@@ -6,7 +6,7 @@ use crate::routes::health::HealthResponse;
 use crate::routes::members::model::{AddMemberRequest, MemberView, PermissionCatalog, RolePreset, UpdateMemberRequest};
 use crate::routes::tasks::TaskView;
 
-const DOCS_PATH: &str = "/api/docs";
+pub const DOCS_PATH: &str = "/api/docs";
 const SPEC_PATH: &str = "/api/docs/openapi.json";
 
 #[derive(OpenApi)]
@@ -132,6 +132,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			crate::routes::files::uploads::upload_chunk,
 			crate::routes::files::uploads::finalize_upload,
 			crate::routes::files::uploads::cancel_upload,
+			crate::routes::setup::check_setup_code,
 			crate::routes::setup::complete_setup,
 			crate::routes::auth::login::login,
 			crate::routes::auth::login::logout,

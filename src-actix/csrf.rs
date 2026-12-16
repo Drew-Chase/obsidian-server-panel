@@ -38,10 +38,7 @@ fn trusted_origin(req: &ServiceRequest) -> bool {
 		return true;
 	}
 	req.app_data::<web::Data<AppState>>()
-		.and_then(|state| state.config.public_url.as_deref())
-		.and_then(|url| url.parse::<Uri>().ok())
-		.and_then(|uri| uri.authority().map(|a| a.as_str().eq_ignore_ascii_case(source.as_str())))
-		.unwrap_or(false)
+		.is_some_and(|state| state.public_url.has_authority(source.as_str()))
 }
 
 fn authority(value: &HeaderValue) -> Option<Authority> {

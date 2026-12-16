@@ -3,19 +3,20 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use obsidian_common::{CommonError, Result, UserId};
+use obsidian_common::{CommonError, Result};
 use russh::keys::{Algorithm, PrivateKey, ssh_key::LineEnding};
 use russh::server::{Auth, Config, Handler, Msg, Server as _, Session};
-use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use russh::{Channel, ChannelId, Disconnect, MethodKind, MethodSet};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tracing::{debug, warn};
 
-use crate::auth::SftpAuth;
+use crate::auth::{SftpAccess, SftpAuth, SftpLogin};
 use crate::session::SftpSession;
 
 const SFTP_SUBSYSTEM: &str = "sftp";
+const REVALIDATE_INTERVAL: Duration = Duration::from_secs(5);
 const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Debug)]
@@ -74,6 +75,15 @@ async fn load_or_create_host_key(path: &Path) -> Result<PrivateKey> {
 	}
 }
 
+async fn until_revoked(login: Arc<dyn SftpLogin>) {
+	loop {
+		tokio::time::sleep(REVALIDATE_INTERVAL).await;
+		if matches!(login.access().await, SftpAccess::Revoked) {
+			return;
+		}
+	}
+}
+
 #[derive(Clone)]
 struct SshServer {
 	auth: Arc<dyn SftpAuth>,
@@ -84,15 +94,17 @@ impl russh::server::Server for SshServer {
 
 	fn new_client(&mut self, peer: Option<SocketAddr>) -> SshSession {
 		debug!(?peer, "sftp client connected");
-		SshSession { auth: Arc::clone(&self.auth), peer, user: None, channel: None }
+		SshSession { auth: Arc::clone(&self.auth), peer, login: None, channel: None, watch: JoinSet::new() }
 	}
 }
 
 struct SshSession {
 	auth: Arc<dyn SftpAuth>,
 	peer: Option<SocketAddr>,
-	user: Option<UserId>,
+	login: Option<Arc<dyn SftpLogin>>,
 	channel: Option<Channel<Msg>>,
+	/// Stops with the connection, because dropping a JoinSet aborts its tasks.
+	watch: JoinSet<()>,
 }
 
 impl Handler for SshSession {
@@ -100,8 +112,8 @@ impl Handler for SshSession {
 
 	async fn auth_password(&mut self, user: &str, password: &str) -> std::result::Result<Auth, Self::Error> {
 		match self.auth.authenticate(user, password, self.peer).await {
-			Some(user_id) => {
-				self.user = Some(user_id);
+			Some(login) => {
+				self.login = Some(login);
 				Ok(Auth::Accept)
 			}
 			None => Ok(Auth::reject()),
@@ -126,11 +138,17 @@ impl Handler for SshSession {
 		session: &mut Session,
 	) -> std::result::Result<(), Self::Error> {
 		let channel = self.channel.take();
-		let user = self.user;
-		match (name == SFTP_SUBSYSTEM, channel, user) {
-			(true, Some(channel), Some(user)) => {
+		match (name == SFTP_SUBSYSTEM, channel, self.login.clone()) {
+			(true, Some(channel), Some(login)) => {
 				session.channel_success(channel_id)?;
-				russh_sftp::server::run(channel.into_stream(), SftpSession::new(Arc::clone(&self.auth), user)).await;
+				let handle = session.handle();
+				let watched = Arc::clone(&login);
+				self.watch.spawn(async move {
+					until_revoked(watched).await;
+					let reason = "the sign-in is no longer valid".to_owned();
+					let _ = handle.disconnect(Disconnect::ByApplication, reason, String::new()).await;
+				});
+				russh_sftp::server::run(channel.into_stream(), SftpSession::new(login)).await;
 			}
 			_ => session.channel_failure(channel_id)?,
 		}

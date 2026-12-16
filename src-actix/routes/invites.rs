@@ -58,7 +58,7 @@ pub async fn create_invite(
 	body: web::Json<CreateInviteRequest>,
 ) -> ApiResult<HttpResponse> {
 	let (invite, token) = state.auth.create_invite(admin.id, body.expires_in_hours).await?;
-	let url = format!("{}/invite/{token}", base_url(&state, &req).await?);
+	let url = format!("{}/invite/{token}", base_url(&state, &req));
 	Ok(HttpResponse::Created().json(CreatedInvite { invite, token, url }))
 }
 
@@ -119,7 +119,7 @@ pub async fn accept_invite(
 	};
 	let (session, profile) = state.auth.accept_invite(&token, &user, &client(&req)).await?;
 	Ok(HttpResponse::Created()
-		.cookie(session_cookie(&state.config, &req, session))
+		.cookie(session_cookie(&state, &req, session))
 		.json(profile))
 }
 

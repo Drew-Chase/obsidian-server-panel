@@ -55,11 +55,14 @@
     },
     "finish": "Terminar configuración",
     "errors": {
+      "code": "Introduce el código de configuración del registro del panel.",
       "username": "Elige un nombre de usuario para el administrador.",
       "password": "Elige una contraseña.",
       "stopTimeout": "El tiempo de parada debe ser un número entero de segundos entre 5 y 600.",
       "smtp": "Introduce el host SMTP y la dirección del remitente, o desactiva el correo."
     },
+    "code": "Código de configuración",
+    "codeHint": "Aparece en el registro del panel al iniciar, o ejecuta `obsidian setup-code` en el servidor.",
     "adminEmailHint": "Opcional. Necesario para restablecer contraseñas y para códigos de acceso por correo.",
     "smtpToggle": "Configurar correo saliente",
     "smtpToggleHint": "Permite restablecer contraseñas y enviar códigos de acceso por correo. Puedes omitirlo y añadirlo después.",

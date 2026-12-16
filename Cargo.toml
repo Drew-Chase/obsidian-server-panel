@@ -162,6 +162,7 @@ tar = { workspace = true }
 zip = { workspace = true }
 walkdir = { workspace = true }
 tempfile = "3"
+rand = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

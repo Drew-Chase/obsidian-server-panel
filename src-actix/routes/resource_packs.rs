@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use utoipa::ToSchema;
 
-use super::auth::support::{public_url, request_origin};
+use super::auth::support::request_origin;
 use super::content_targets::VersionRef;
 use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::{ApiError, ApiResult};
@@ -47,7 +47,7 @@ async fn respond(state: &AppState, list: ResourcePackList) -> ApiResult<web::Jso
 	Ok(web::Json(ResourcePackResponse {
 		packs: list.packs,
 		url: list.url,
-		public_url_configured: public_url(state).await?.is_some(),
+		public_url_configured: state.public_url.get().is_some(),
 	}))
 }
 
@@ -126,7 +126,7 @@ pub async fn add_resource_pack(
 ) -> ApiResult<web::Json<ResourcePackResponse>> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	let configured = public_url(&state).await?;
+	let configured = state.public_url.get();
 	let origin = request_origin(&req);
 	let base = PublicBase {
 		configured: configured.as_deref(),
@@ -169,7 +169,7 @@ pub async fn upload_resource_pack(
 			return Err(error);
 		}
 	};
-	let configured = public_url(&state).await?;
+	let configured = state.public_url.get();
 	let origin = request_origin(&req);
 	let base = PublicBase {
 		configured: configured.as_deref(),
@@ -204,7 +204,7 @@ pub async fn reorder_resource_packs(
 ) -> ApiResult<web::Json<ResourcePackResponse>> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	let configured = public_url(&state).await?;
+	let configured = state.public_url.get();
 	let origin = request_origin(&req);
 	let base = PublicBase {
 		configured: configured.as_deref(),
@@ -237,7 +237,7 @@ pub async fn remove_resource_pack(
 ) -> ApiResult<web::Json<ResourcePackResponse>> {
 	let (id, pack_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_REMOVE).await?;
-	let configured = public_url(&state).await?;
+	let configured = state.public_url.get();
 	let origin = request_origin(&req);
 	let base = PublicBase {
 		configured: configured.as_deref(),

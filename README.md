@@ -42,7 +42,11 @@ does not stop them.
 
 1. Install Obsidian using one of the methods below.
 2. Open `http://<host>:1421` in a browser.
-3. Complete the setup wizard. It creates the admin account and asks for the
+3. Enter the setup code, which proves the server is yours. The panel prints it
+   to its log when it starts. `obsidian setup-code` also prints it, and the tray
+   icon fills it in for you. In Docker, run
+   `docker exec obsidian obsidian setup-code`.
+4. Complete the setup wizard. It creates the admin account and asks for the
    optional SMTP settings, the timezone and the default UPnP behaviour.
 
 After setup, new accounts come only from one-time invite links or from an admin.
@@ -425,6 +429,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |
+| `OBSIDIAN_SETUP_CODE`        | random     | Setup code for the first-run wizard, for images that can't show the log. Not needed when the admin is created from `OBSIDIAN_ADMIN_*`. |
 | `OBSIDIAN_SMTP_HOST`         | *unset*    | SMTP server. Setting it together with `OBSIDIAN_SMTP_FROM` enables email. |
 | `OBSIDIAN_SMTP_PORT`         | `587`      | SMTP port. |
 | `OBSIDIAN_SMTP_USERNAME`     | *unset*    | SMTP login. |
@@ -566,6 +571,7 @@ obsidian [COMMAND]
 | `service install`                | Register the panel as an OS service that starts on boot.                 |
 | `service start` / `service stop` | Start or stop the installed service.                                     |
 | `service uninstall`              | Remove the service.                                                      |
+| `setup-code`                     | Print the code the setup wizard asks for.                                |
 | `reset-password <username>`      | Replace a user's password with a printed temporary one.                  |
 | `--version`                      | Print the version.                                                       |
 

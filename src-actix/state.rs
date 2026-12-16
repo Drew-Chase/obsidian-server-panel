@@ -15,8 +15,10 @@ use obsidian_net::UpnpManager;
 use obsidian_scheduler::Scheduler;
 use obsidian_worldmap_service::WorldMapService;
 
+use crate::auth::LoginLimiter;
 use crate::config::Config;
 use crate::crash_notice::CrashNotice;
+use crate::public_url::PublicUrl;
 use crate::resource_pack_start::ResourcePackStart;
 use crate::schedule_executor::ScheduleExecutor;
 
@@ -36,6 +38,8 @@ pub struct AppState {
 	pub migrations: Arc<MigrationManager>,
 	pub worldmap: Arc<WorldMapService>,
 	pub demand: TopicDemand,
+	pub public_url: PublicUrl,
+	pub login_limiter: LoginLimiter,
 }
 
 impl AppState {
@@ -89,6 +93,7 @@ impl AppState {
 			bus.clone(),
 			demand.clone(),
 		)?;
+		let public_url = PublicUrl::load(config.public_url.as_deref(), &auth).await?;
 		let state = Self {
 			config: Arc::new(config),
 			paths: Arc::new(paths),
@@ -104,6 +109,8 @@ impl AppState {
 			migrations,
 			worldmap,
 			demand,
+			public_url,
+			login_limiter: LoginLimiter::default(),
 		};
 		state.instances.set_pre_start_hook(Arc::new(ResourcePackStart::new(state.clone())));
 		state.instances.set_crash_hook(Arc::new(CrashNotice::new(Arc::clone(&state.auth))));

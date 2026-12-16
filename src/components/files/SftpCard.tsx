@@ -24,6 +24,9 @@ export function SftpCard({ instanceId, instanceName }: SftpCardProps) {
       <p className="mt-4 text-xs leading-relaxed text-ink-3">
         Sign in with your panel password or an API token. Each instance you can access appears as a top-level folder.
         {user?.totp_enabled && " Password login is disabled while two-factor authentication is on, so use an API token."}
+        {!user?.totp_enabled &&
+          health?.smtp_enabled &&
+          " From a new address, sign in to the panel there first or use an API token."}
       </p>
     </Panel>
   );

@@ -27,11 +27,11 @@ pub enum LoginOutcome {
 }
 
 #[derive(FromRow)]
-struct LoginRow {
-	id: UserId,
-	email: Option<String>,
-	password_hash: String,
-	totp_enabled: bool,
+pub(super) struct LoginRow {
+	pub id: UserId,
+	pub email: Option<String>,
+	pub password_hash: String,
+	pub totp_enabled: bool,
 	totp_secret: Option<String>,
 }
 
@@ -42,7 +42,7 @@ enum Step {
 
 impl AuthService {
 	pub async fn login(&self, req: &LoginRequest, client: &ClientInfo, smtp_enabled: bool) -> Result<LoginOutcome> {
-		let row = self.authenticate_password(req, client).await?;
+		let row = self.authenticate_password(req, client, "login_failed").await?;
 		if !self.refresh_trusted_ip(row.id, client).await? {
 			match self.second_factor(&row, req, client, smtp_enabled).await? {
 				Step::Pending(outcome) => return Ok(outcome),
@@ -58,7 +58,12 @@ impl AuthService {
 		})
 	}
 
-	async fn authenticate_password(&self, req: &LoginRequest, client: &ClientInfo) -> Result<LoginRow> {
+	pub(super) async fn authenticate_password(
+		&self,
+		req: &LoginRequest,
+		client: &ClientInfo,
+		failure: &str,
+	) -> Result<LoginRow> {
 		let row: Option<LoginRow> =
 			sqlx::query_as("SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE username = ?")
 				.bind(&req.username)
@@ -71,7 +76,7 @@ impl AuthService {
 			Some(row) if valid => Ok(row),
 			other => {
 				let user_id = other.map(|row| row.id);
-				self.record_event(user_id, "login_failed", Some(&client.ip), None)
+				self.record_event(user_id, failure, Some(&client.ip), None)
 					.await?;
 				Err(CommonError::Unauthorized("invalid username or password".into()))
 			}
@@ -128,7 +133,7 @@ impl AuthService {
 		Ok(())
 	}
 
-	async fn trust_new_ip(&self, row: &LoginRow, client: &ClientInfo, method: &str) -> Result<()> {
+	pub(super) async fn trust_new_ip(&self, row: &LoginRow, client: &ClientInfo, method: &str) -> Result<()> {
 		self.trust_ip(row.id, client).await?;
 		self.record_event(Some(row.id), "new_ip_login", Some(&client.ip), Some(method))
 			.await?;
@@ -144,7 +149,7 @@ impl AuthService {
 		Ok(())
 	}
 
-	async fn refresh_trusted_ip(&self, user_id: UserId, client: &ClientInfo) -> Result<bool> {
+	pub(super) async fn refresh_trusted_ip(&self, user_id: UserId, client: &ClientInfo) -> Result<bool> {
 		let result = sqlx::query(
 			"UPDATE user_trusted_ips SET last_seen = unixepoch(), user_agent = ? WHERE user_id = ? AND ip = ?",
 		)

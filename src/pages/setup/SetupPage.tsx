@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Chip } from "../../components/ui/Chip";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { useCompleteSetup, type SetupBody } from "../../api/auth";
+import { useCheckSetupCode, useCompleteSetup, type SetupBody } from "../../api/auth";
 import { errorMessage } from "../account/errorMessage";
 import { AuthCard } from "../../components/ui/AuthCard";
 import { GhostButton } from "../../components/ui/GhostButton";
@@ -15,12 +15,24 @@ import { EmailStep, emptySmtpDraft, type SmtpDraft } from "./EmailStep";
 const STEPS = ["admin", "email", "defaults"] as const;
 const LAST = STEPS.length - 1;
 
+/** The tray icon opens the wizard with the code in the fragment, which browsers never send to a server. */
+function codeFromLink(): string {
+  return new URLSearchParams(window.location.hash.slice(1)).get("code") ?? "";
+}
+
 export function SetupPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const setup = useCompleteSetup();
+  const checkCode = useCheckSetupCode();
   const [step, setStep] = useState(0);
-  const [admin, setAdmin] = useState<AdminDraft>({ username: "", email: "", password: "", confirm: "" });
+  const [admin, setAdmin] = useState<AdminDraft>(() => ({
+    setupCode: codeFromLink(),
+    username: "",
+    email: "",
+    password: "",
+    confirm: "",
+  }));
   const [smtp, setSmtp] = useState<SmtpDraft>(emptySmtpDraft);
   const [defaults, setDefaults] = useState<DefaultsDraft>(() => ({
     timezone: browserTimezone(),
@@ -32,6 +44,7 @@ export function SetupPage() {
 
   const stepError = (): string | null => {
     if (step === 0) {
+      if (!admin.setupCode.trim()) return t("setup.errors.code");
       if (!admin.username.trim()) return t("setup.errors.username");
       if (!admin.password) return t("setup.errors.password");
       if (admin.password !== admin.confirm) return t("common.passwordsMismatch");
@@ -48,17 +61,26 @@ export function SetupPage() {
     return null;
   };
 
-  const next = (event: FormEvent) => {
+  const next = async (event: FormEvent) => {
     event.preventDefault();
     const problem = stepError();
     setError(problem);
     if (problem) return;
-    if (step < LAST) setStep(step + 1);
-    else void finish();
+    if (step === LAST) return finish();
+    if (step === 0) {
+      try {
+        await checkCode.mutateAsync(admin.setupCode);
+      } catch (err) {
+        setError(errorMessage(err));
+        return;
+      }
+    }
+    setStep(step + 1);
   };
 
   const finish = async () => {
     const body: SetupBody = {
+      setup_code: admin.setupCode.trim(),
       username: admin.username.trim(),
       email: admin.email.trim() || undefined,
       password: admin.password,
@@ -105,7 +127,7 @@ export function SetupPage() {
         ))}
       </ol>
 
-      <form onSubmit={next} className="space-y-5">
+      <form onSubmit={(event) => void next(event)} className="space-y-5">
         {step === 0 && <AdminStep value={admin} onChange={setAdmin} />}
         {step === 1 && <EmailStep value={smtp} onChange={setSmtp} />}
         {step === 2 && <DefaultsStep value={defaults} onChange={setDefaults} />}
@@ -122,7 +144,7 @@ export function SetupPage() {
               {t("common.back")}
             </GhostButton>
           )}
-          <PrimaryButton type="submit" className="h-11 flex-1" isPending={setup.isPending}>
+          <PrimaryButton type="submit" className="h-11 flex-1" isPending={setup.isPending || checkCode.isPending}>
             {step === LAST ? t("setup.finish") : t("common.continue")}
           </PrimaryButton>
         </div>

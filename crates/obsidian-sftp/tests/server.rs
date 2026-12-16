@@ -5,29 +5,42 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use obsidian_auth::{Permission, generate_token};
-use obsidian_common::UserId;
-use obsidian_sftp::{SftpAuth, SftpInstance, SftpServer};
+use obsidian_sftp::{SftpAccess, SftpAuth, SftpInstance, SftpLogin, SftpServer};
 use russh::client::{self, Handle};
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::FileAttributes;
+use tokio::io::AsyncWriteExt;
 
 const USER: &str = "drew";
-const USER_ID: UserId = 1;
 static PASSWORD: LazyLock<String> = LazyLock::new(generate_token);
 
+#[derive(Clone)]
 struct StaticAuth {
-	instances: Mutex<Vec<SftpInstance>>,
+	access: Arc<Mutex<SftpAccess>>,
+}
+
+impl StaticAuth {
+	fn new(instances: Vec<SftpInstance>) -> Self {
+		Self { access: Arc::new(Mutex::new(SftpAccess::Granted(instances))) }
+	}
+
+	fn set(&self, access: SftpAccess) {
+		*self.access.lock().unwrap() = access;
+	}
 }
 
 #[async_trait]
 impl SftpAuth for StaticAuth {
-	async fn authenticate(&self, username: &str, password: &str, _peer: Option<SocketAddr>) -> Option<UserId> {
-		(username == USER && password == PASSWORD.as_str()).then_some(USER_ID)
+	async fn authenticate(&self, username: &str, password: &str, _peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
+		(username == USER && password == PASSWORD.as_str()).then(|| Arc::new(self.clone()) as Arc<dyn SftpLogin>)
 	}
+}
 
-	async fn instances(&self, user_id: UserId) -> Option<Vec<SftpInstance>> {
-		(user_id == USER_ID).then(|| self.instances.lock().unwrap().clone())
+#[async_trait]
+impl SftpLogin for StaticAuth {
+	async fn access(&self) -> SftpAccess {
+		self.access.lock().unwrap().clone()
 	}
 }
 
@@ -67,13 +80,12 @@ async fn serves_only_accessible_instances() {
 	std::fs::write(writable.join("hello.txt"), b"hi").unwrap();
 
 	let full = Permission::FILES_READ | Permission::FILES_WRITE | Permission::FILES_DELETE | Permission::FILES_SFTP;
-	let auth = Arc::new(StaticAuth {
-		instances: Mutex::new(vec![
-			instance(7, "Survival", &writable, full),
-			instance(8, "Archive", &readonly, Permission::FILES_READ | Permission::FILES_SFTP),
-			instance(9, "Hidden", &readonly, Permission::FILES_READ),
-		]),
-	});
+	let mut instances = vec![
+		instance(7, "Survival", &writable, full),
+		instance(8, "Archive", &readonly, Permission::FILES_READ | Permission::FILES_SFTP),
+		instance(9, "Hidden", &readonly, Permission::FILES_READ),
+	];
+	let auth = Arc::new(StaticAuth::new(instances.clone()));
 	let server = SftpServer::start("127.0.0.1:0".parse().unwrap(), base.join("host_key"), auth.clone())
 		.await
 		.unwrap();
@@ -87,7 +99,8 @@ async fn serves_only_accessible_instances() {
 
 	let fresh = base.join("instances").join("10");
 	std::fs::create_dir_all(&fresh).unwrap();
-	auth.instances.lock().unwrap().push(instance(10, "Fresh", &fresh, full));
+	instances.push(instance(10, "Fresh", &fresh, full));
+	auth.set(SftpAccess::Granted(instances));
 	tokio::time::sleep(Duration::from_millis(2100)).await;
 	let roots: Vec<String> = sftp.read_dir("/").await.unwrap().map(|e| e.file_name()).collect();
 	assert!(roots.contains(&"Fresh-10".to_owned()), "instance created after login must appear: {roots:?}");
@@ -115,5 +128,34 @@ async fn serves_only_accessible_instances() {
 	assert!(sftp.read("/Survival-7/../../../etc/passwd").await.is_err());
 	assert!(sftp.read("/Hidden-9/anything").await.is_err());
 
+	server.stop();
+}
+
+#[tokio::test]
+async fn losing_access_stops_open_files_and_ends_the_connection() {
+	let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sftp-revoke");
+	let _ = std::fs::remove_dir_all(&base);
+	std::fs::create_dir_all(base.join("7")).unwrap();
+	let full = Permission::FILES_READ | Permission::FILES_WRITE | Permission::FILES_SFTP;
+	let auth = Arc::new(StaticAuth::new(vec![instance(7, "Survival", &base.join("7"), full)]));
+	let server = SftpServer::start("127.0.0.1:0".parse().unwrap(), base.join("host_key"), auth.clone()).await.unwrap();
+	let (session, sftp) = login(server.addr(), PASSWORD.as_str()).await.expect("valid login");
+
+	let mut open = sftp.create("/Survival-7/open.txt").await.unwrap();
+	open.write_all(b"before").await.unwrap();
+	open.flush().await.unwrap();
+	auth.set(SftpAccess::Granted(Vec::new()));
+	tokio::time::sleep(Duration::from_millis(2100)).await;
+	let late = async {
+		open.write_all(b"after").await?;
+		open.flush().await
+	};
+	assert!(late.await.is_err(), "an open file must not outlive the permission");
+	assert_eq!(std::fs::read(base.join("7/open.txt")).unwrap(), b"before");
+	assert!(!session.is_closed());
+
+	auth.set(SftpAccess::Revoked);
+	tokio::time::sleep(Duration::from_secs(6)).await;
+	assert!(session.is_closed(), "revoked credentials must end the connection");
 	server.stop();
 }

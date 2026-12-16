@@ -16,6 +16,9 @@ use crate::state::AppState;
 pub struct PasswordChangeRequest {
 	pub current_password: String,
 	pub new_password: String,
+	/// API tokens are revoked unless this is true.
+	#[serde(default)]
+	pub keep_api_tokens: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -61,7 +64,7 @@ pub async fn update_email(
 	tag = "account",
 	request_body = PasswordChangeRequest,
 	responses(
-		(status = 204, description = "Password changed; other sessions were signed out"),
+		(status = 204, description = "Password changed; other sessions were signed out and other trusted addresses forgotten"),
 		(status = 400, description = "Current password is incorrect")
 	)
 )]
@@ -79,6 +82,7 @@ pub async fn change_password(
 			&body.current_password,
 			&body.new_password,
 			keep.as_deref(),
+			body.keep_api_tokens,
 			&client(&req),
 		)
 		.await?;

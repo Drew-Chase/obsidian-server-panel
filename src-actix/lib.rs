@@ -6,11 +6,14 @@ mod csrf;
 mod email;
 mod error;
 mod openapi;
+mod public_url;
 mod routes;
 mod schedule_executor;
 mod service;
 mod resource_pack_start;
 mod restore_recovery;
+mod security_headers;
+mod setup_code;
 mod sftp_auth;
 mod state;
 mod util;
@@ -70,6 +73,7 @@ pub fn main() -> Result<()> {
 			setup_logging(None)?;
 			service::run(action)
 		}
+		Command::SetupCode => cli::setup_code::run(),
 		Command::ResetPassword { username } => {
 			setup_logging(None)?;
 			runtime()?.block_on(cli::reset_password::run(&username))
@@ -92,7 +96,9 @@ fn serve_foreground(config: Config, headless: bool) -> Result<()> {
 		return serve_blocking(config, oneshot::channel().1);
 	}
 	let url = panel_url(&config);
-	tray::run(&url, move |shutdown| serve_blocking(config, shutdown))
+	let (data_dir, preset) = (config.data_dir.clone(), config.setup_code.clone());
+	let setup_link = move || preset.clone().or_else(|| setup_code::read(&data_dir).ok().flatten());
+	tray::run(&url, setup_link, move |shutdown| serve_blocking(config, shutdown))
 }
 
 #[cfg(not(feature = "tray"))]
@@ -145,6 +151,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 			.wrap(middleware::from_fn(csrf::verify_origin))
 			// Map proxy paths carry a one-hour token, so they stay out of the access log.
 			.wrap(middleware::Logger::default().exclude_regex(r"/map/[^/]+/t/"))
+			.wrap(middleware::from_fn(security_headers::apply))
 			.configure(routes::configure)
 			.configure(openapi::configure)
 			.configure_frontend_routes()
@@ -163,6 +170,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 		"Starting {} server at http://{bind}:{port}...",
 		if DEBUG { "development" } else { "production" },
 	);
+	announce_setup(&state).await?;
 	let vite = DEBUG
 		.then(start_vite_server)
 		.and_then(|started| started.inspect_err(|error| tracing::error!(%error, "failed to start vite")).ok());
@@ -184,6 +192,16 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	flushed?;
 	debug!("Server stopped");
 	Ok(result?)
+}
+
+async fn announce_setup(state: &AppState) -> Result<()> {
+	if state.auth.setup_required().await? {
+		let code = setup_code::ensure(state.paths.data_dir(), state.config.setup_code.as_deref())?;
+		info!("This panel is not set up yet. Setup code: {code}");
+	} else {
+		setup_code::discard(state.paths.data_dir());
+	}
+	Ok(())
 }
 
 async fn start_sftp(state: &AppState, addr: SocketAddr) -> Result<Option<SftpServer>> {

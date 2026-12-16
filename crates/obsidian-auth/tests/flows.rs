@@ -151,7 +151,7 @@ async fn password_change_keeps_only_the_current_session() {
 	let first = auth.start_session(admin.id, &client).await.unwrap();
 	let second = auth.start_session(admin.id, &client).await.unwrap();
 
-	auth.change_password(admin.id, &password, &generate_token(), Some(&first), &client)
+	auth.change_password(admin.id, &password, &generate_token(), Some(&first), false, &client)
 		.await
 		.unwrap();
 

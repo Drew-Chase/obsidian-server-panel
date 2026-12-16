@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 
 use super::content_targets::VersionRef;
 use crate::auth::{AuthUser, require_instance_perm};
-use crate::routes::auth::support::{public_url, request_origin};
+use crate::routes::auth::support::request_origin;
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -614,7 +614,7 @@ pub async fn quick_add(
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	let configured = public_url(&state).await?;
+	let configured = state.public_url.get();
 	let origin = request_origin(&req);
 	let installed = state
 		.content

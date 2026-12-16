@@ -4516,6 +4516,7 @@ dependencies = [
  "obsidian-sftp",
  "obsidian-worldmap-service",
  "open",
+ "rand 0.10.4",
  "reqwest",
  "self_update",
  "serde",

@@ -4,7 +4,9 @@ mod invites;
 mod login;
 mod notifications;
 mod recovery;
+mod revoke;
 mod settings;
+mod sftp;
 mod tokens;
 mod totp;
 mod trusted;
@@ -19,8 +21,11 @@ use crate::{
 	AuthUser, ClientInfo, NewUser, Permission, SecretBox, UserProfile, hash_password, hash_token, verify_password,
 };
 
+use revoke::Keep;
+
 pub use login::LoginOutcome;
 pub use recovery::PasswordResetRequest;
+pub use sftp::{SftpCredential, SftpLogin};
 
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 const DEFAULT_INSTANCE_LIMIT: i64 = 5;
@@ -170,7 +175,7 @@ impl AuthService {
 		}
 	}
 
-	/// Replaces a password from the CLI and signs the user out everywhere.
+	/// Replaces a password from the CLI, signs the user out everywhere and revokes their API tokens.
 	pub async fn reset_password(&self, username: &str, password: &str) -> Result<()> {
 		let hash = offload_hash(password.to_owned()).await?;
 		let mut tx = self.pool().begin().await?;
@@ -181,17 +186,9 @@ impl AuthService {
 		let Some(user_id) = user_id else {
 			return Err(CommonError::NotFound(format!("user {username}")));
 		};
-		sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-			.bind(hash)
-			.bind(user_id)
-			.execute(&mut *tx)
-			.await?;
-		sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-			.bind(user_id)
-			.execute(&mut *tx)
-			.await?;
+		self.replace_password(&mut tx, user_id, &hash, Keep::default()).await?;
 		tx.commit().await?;
-		Ok(())
+		self.record_event(Some(user_id), "password_reset_by_cli", None, None).await
 	}
 
 	pub async fn start_session(&self, user_id: UserId, client: &ClientInfo) -> Result<String> {

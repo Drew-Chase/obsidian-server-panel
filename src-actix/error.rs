@@ -9,6 +9,8 @@ pub type ApiResult<T> = Result<T, ApiError>;
 pub enum ApiError {
 	#[error("authentication required")]
 	Unauthorized,
+	#[error("too many attempts, wait a minute and try again")]
+	TooManyRequests,
 	#[error(transparent)]
 	Common(#[from] CommonError),
 }
@@ -23,6 +25,7 @@ impl ResponseError for ApiError {
 	fn status_code(&self) -> StatusCode {
 		match self {
 			Self::Unauthorized | Self::Common(CommonError::Unauthorized(_)) => StatusCode::UNAUTHORIZED,
+			Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
 			Self::Common(CommonError::NotFound(_)) => StatusCode::NOT_FOUND,
 			Self::Common(CommonError::Invalid(_)) => StatusCode::BAD_REQUEST,
 			Self::Common(CommonError::Forbidden(_)) => StatusCode::FORBIDDEN,

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { FormField } from "../account/FormField";
 
 export interface AdminDraft {
+  setupCode: string;
   username: string;
   email: string;
   password: string;
@@ -20,11 +21,20 @@ export function AdminStep({ value, onChange }: AdminStepProps) {
   return (
     <div className="space-y-5">
       <FormField
+        label={t("setup.code")}
+        value={value.setupCode}
+        onChange={set("setupCode")}
+        autoComplete="off"
+        autoFocus={!value.setupCode}
+        description={t("setup.codeHint")}
+        isRequired
+      />
+      <FormField
         label={t("common.username")}
         value={value.username}
         onChange={set("username")}
         autoComplete="username"
-        autoFocus
+        autoFocus={Boolean(value.setupCode)}
         isRequired
       />
       <FormField

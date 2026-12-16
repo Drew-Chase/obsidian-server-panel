@@ -55,11 +55,14 @@
     },
     "finish": "Finish setup",
     "errors": {
+      "code": "Enter the setup code from the panel's log.",
       "username": "Choose a username for the administrator.",
       "password": "Choose a password.",
       "stopTimeout": "Graceful stop timeout must be a whole number of seconds between 5 and 600.",
       "smtp": "Enter the SMTP host and the sender address, or turn email off."
     },
+    "code": "Setup code",
+    "codeHint": "Shown in the panel's log when it starts, or run `obsidian setup-code` on the server.",
     "adminEmailHint": "Optional. Needed for password resets and email sign-in codes.",
     "smtpToggle": "Set up outgoing email",
     "smtpToggleHint": "Enables password resets and emailed sign-in codes. You can skip this and add it later.",

@@ -55,11 +55,14 @@
     },
     "finish": "Einrichtung abschließen",
     "errors": {
+      "code": "Gib den Einrichtungscode aus dem Protokoll des Panels ein.",
       "username": "Wähle einen Benutzernamen für den Administrator.",
       "password": "Wähle ein Passwort.",
       "stopTimeout": "Das Stopp-Zeitlimit muss eine ganze Zahl zwischen 5 und 600 Sekunden sein.",
       "smtp": "Gib den SMTP-Host und die Absenderadresse ein oder schalte E-Mail aus."
     },
+    "code": "Einrichtungscode",
+    "codeHint": "Steht beim Start im Protokoll des Panels. Alternativ `obsidian setup-code` auf dem Server ausführen.",
     "adminEmailHint": "Optional. Wird für Passwort-Resets und Anmeldecodes per E-Mail benötigt.",
     "smtpToggle": "Ausgehende E-Mail einrichten",
     "smtpToggleHint": "Aktiviert Passwort-Resets und Anmeldecodes per E-Mail. Du kannst das überspringen und später hinzufügen.",

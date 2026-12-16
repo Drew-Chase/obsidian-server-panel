@@ -3,10 +3,10 @@ use obsidian_auth::{LoginOutcome, LoginRequest, UserProfile};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::support::{SESSION_COOKIE, cleared_session_cookie, client, session_cookie};
+use super::support::{SESSION_COOKIE, cleared_session_cookie, client, client_ip, session_cookie};
 use crate::auth::AuthUser;
 use crate::email;
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -33,11 +33,14 @@ pub async fn login(
 	req: HttpRequest,
 	body: web::Json<LoginRequest>,
 ) -> ApiResult<HttpResponse> {
+	if !client_ip(&req).is_some_and(|ip| state.login_limiter.allow(ip)) {
+		return Err(ApiError::TooManyRequests);
+	}
 	let smtp_enabled = email::effective_smtp(&state).await?.is_some();
 	let response = match state.auth.login(&body, &client(&req), smtp_enabled).await? {
 		LoginOutcome::Authenticated { session_token, user } => {
 			return Ok(HttpResponse::Ok()
-				.cookie(session_cookie(&state.config, &req, session_token))
+				.cookie(session_cookie(&state, &req, session_token))
 				.json(LoginResponse {
 					status: "authenticated",
 					user: Some(user),
@@ -73,7 +76,7 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> ApiResult<H
 		}
 	}
 	Ok(HttpResponse::NoContent()
-		.cookie(cleared_session_cookie(&state.config, &req))
+		.cookie(cleared_session_cookie(&state, &req))
 		.finish())
 }
 

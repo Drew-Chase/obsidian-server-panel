@@ -1,5 +1,6 @@
-use obsidian_common::{CommonError, Result};
+use obsidian_common::{CommonError, Result, UserId};
 
+use super::revoke::Keep;
 use super::{AuthService, validate};
 use crate::{ClientInfo, generate_token, hash_token};
 
@@ -39,7 +40,7 @@ impl AuthService {
 		Ok(Some(PasswordResetRequest { to, token }))
 	}
 
-	pub async fn complete_password_reset(&self, token: &str, password: &str, client: &ClientInfo) -> Result<()> {
+	pub async fn complete_password_reset(&self, token: &str, password: &str, client: &ClientInfo) -> Result<UserId> {
 		validate::password(password)?;
 		let hash = self.hash_new_password(password).await?;
 		let mut tx = self.pool().begin().await?;
@@ -53,17 +54,10 @@ impl AuthService {
 		let Some(user_id) = consumed else {
 			return Err(CommonError::Invalid("reset link is invalid or has expired".into()));
 		};
-		sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-			.bind(hash)
-			.bind(user_id)
-			.execute(&mut *tx)
-			.await?;
-		sqlx::query("DELETE FROM sessions WHERE user_id = ?")
-			.bind(user_id)
-			.execute(&mut *tx)
-			.await?;
+		self.replace_password(&mut tx, user_id, &hash, Keep::default()).await?;
 		tx.commit().await?;
 		self.record_event(Some(user_id), "password_reset", Some(&client.ip), None)
-			.await
+			.await?;
+		Ok(user_id)
 	}
 }
