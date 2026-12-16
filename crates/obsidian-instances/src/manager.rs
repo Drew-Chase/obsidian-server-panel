@@ -12,7 +12,7 @@ use tokio::sync::broadcast;
 use crate::hooks::PreStartHook;
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
-use crate::migration_lock::MigrationLock;
+use crate::operation::{Operation, OperationLock, Operations};
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::software::software_change;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
@@ -35,7 +35,7 @@ pub struct InstanceManager {
 	pub(crate) upnp: Arc<UpnpManager>,
 	pub(crate) live: Arc<Mutex<HashMap<InstanceId, Live>>>,
 	pub(crate) installing: Arc<Mutex<HashSet<InstanceId>>>,
-	pub(crate) migrating: Arc<Mutex<HashSet<InstanceId>>>,
+	pub(crate) operations: Operations,
 	pub(crate) monitor: Arc<AtomicBool>,
 	pub(crate) pre_start: OnceLock<Arc<dyn PreStartHook>>,
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
@@ -60,7 +60,7 @@ impl InstanceManager {
 			upnp,
 			live: Arc::default(),
 			installing: Arc::default(),
-			migrating: Arc::default(),
+			operations: Arc::default(),
 			monitor: Arc::new(AtomicBool::new(false)),
 			pre_start: OnceLock::new(),
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
@@ -147,7 +147,7 @@ impl InstanceManager {
 		tokio::fs::create_dir_all(&directory).await?;
 		let instance = self.get(id).await?;
 		if request.loader != Loader::Custom && !request.imported && !request.defer_install {
-			self.spawn_install(instance.clone());
+			self.spawn_install(instance.clone())?;
 		}
 		Ok(instance)
 	}
@@ -210,8 +210,11 @@ impl InstanceManager {
 	async fn apply_update(&self, id: InstanceId, patch: UpdateInstance) -> Result<(Instance, Option<InstallOutcome>)> {
 		let current = self.get(id).await?;
 		let software = software_change(&current, &patch)?;
-		if software.is_some() && (self.is_active_instance(id) || self.is_installing(id)) {
-			return Err(CommonError::Conflict("stop the server before changing its software".into()));
+		if software.is_some() {
+			if self.is_installing(id) {
+				return Err(CommonError::Conflict("the server is already installing".into()));
+			}
+			self.ensure_installable(id)?;
 		}
 		let port = patch.port.unwrap_or(current.port);
 		if port != current.port {
@@ -265,27 +268,13 @@ impl InstanceManager {
 		}
 		self.refresh_upnp(&current, &updated).await;
 		let install = match software {
-			Some(_) => Some(
-				self.spawn_install(updated.clone())
-					.ok_or_else(|| CommonError::Conflict("the server is already installing".into()))?,
-			),
+			Some(_) => Some(self.spawn_install(updated.clone())?),
 			None => None,
 		};
 		Ok((updated, install))
 	}
 
-	pub fn begin_migration(&self, id: InstanceId) -> Result<MigrationLock> {
-		let lock = MigrationLock::acquire(&self.migrating, id)?;
-		if self.is_active_instance(id) {
-			return Err(CommonError::Conflict("stop the server before migrating it".into()));
-		}
-		if self.is_installing(id) {
-			return Err(CommonError::Conflict("the server is still installing".into()));
-		}
-		Ok(lock)
-	}
-
-	pub async fn restore_software(&self, lock: &MigrationLock, state: &SoftwareState) -> Result<()> {
+	pub async fn restore_software(&self, lock: &OperationLock, state: &SoftwareState) -> Result<()> {
 		let id = lock.instance_id();
 		if self.is_active_instance(id) || self.is_installing(id) {
 			return Err(CommonError::Conflict("stop the server before restoring its software".into()));
@@ -303,14 +292,8 @@ impl InstanceManager {
 		Ok(())
 	}
 
-	pub(crate) fn is_migrating(&self, id: InstanceId) -> bool {
-		self.migrating.lock().unwrap_or_else(PoisonError::into_inner).contains(&id)
-	}
-
 	pub async fn delete(&self, id: InstanceId) -> Result<()> {
-		if self.is_active_instance(id) || self.is_installing(id) {
-			return Err(CommonError::Conflict("stop the server before deleting it".into()));
-		}
+		let _deleting = self.begin_operation(id, Operation::Deletion)?;
 		let instance = self.get(id).await?;
 		sqlx::query("DELETE FROM instances WHERE id = ?").bind(id).execute(self.db.pool()).await?;
 		self.live().remove(&id);

@@ -67,12 +67,7 @@ impl InstanceManager {
 	}
 
 	pub async fn start(&self, id: InstanceId) -> Result<()> {
-		if self.is_installing(id) {
-			return Err(CommonError::Conflict("the server is still installing".into()));
-		}
-		if self.is_migrating(id) {
-			return Err(CommonError::Conflict("a migration is running for this server".into()));
-		}
+		self.ensure_startable(id)?;
 		if !self.is_active_instance(id) && RunnerClient::connect(&self.paths, id).await.is_ok() {
 			return Err(CommonError::Conflict("the server is still stopping".into()));
 		}
@@ -84,6 +79,10 @@ impl InstanceManager {
 		self.ensure_rcon_port(id).await?;
 		let instance = self.get(id).await?;
 		self.reserve(id, instance.port)?;
+		if let Err(error) = self.ensure_startable(id) {
+			self.set_status(id, InstanceStatus::default());
+			return Err(error);
+		}
 		match self.launch(&instance).await {
 			Ok(events) => {
 				self.watch(id, events);
@@ -279,8 +278,8 @@ impl InstanceManager {
 	async fn launch(&self, instance: &Instance) -> Result<mpsc::Receiver<RunnerMsg>> {
 		self.clear_paused_saves(instance.id).await;
 		self.write_managed_properties(instance).await?;
-		let runtime = self.resolve_java(instance).await?;
 		let mut args = load_launch(&instance.directory).await?;
+		let runtime = self.resolve_java(instance).await?;
 		args.extend(minecraft_arguments(instance));
 		let config = RunnerConfig {
 			java: runtime.path,

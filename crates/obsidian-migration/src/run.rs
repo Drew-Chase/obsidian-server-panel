@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use obsidian_common::{CommonError, Result, TaskHandle};
-use obsidian_instances::{MigrationLock, UpdateInstance};
+use obsidian_instances::{OperationLock, UpdateInstance};
 use serde_json::json;
 
 use crate::manager::{Job, MigrationManager};
@@ -9,7 +9,7 @@ use crate::model::{MigrationRecord, Previous, RunReport};
 use crate::store;
 
 impl MigrationManager {
-	pub(crate) async fn execute(&self, job: Job, lock: MigrationLock, task: TaskHandle) {
+	pub(crate) async fn execute(&self, job: Job, lock: OperationLock, task: TaskHandle) {
 		let outcome = self.apply(&job, &task).await;
 		let recorded = match &outcome {
 			Ok(report) => {
@@ -28,7 +28,7 @@ impl MigrationManager {
 		drop(lock);
 	}
 
-	pub(crate) async fn execute_rollback(&self, record: MigrationRecord, previous: Previous, lock: MigrationLock, task: TaskHandle) {
+	pub(crate) async fn execute_rollback(&self, record: MigrationRecord, previous: Previous, lock: OperationLock, task: TaskHandle) {
 		match self.restore(&record, &previous, &lock, &task).await {
 			Ok(()) => task.finish(json!({ "migration_id": record.id })),
 			Err(error) => task.fail(&error),
@@ -98,7 +98,7 @@ impl MigrationManager {
 		Ok(report)
 	}
 
-	async fn restore(&self, record: &MigrationRecord, previous: &Previous, lock: &MigrationLock, task: &TaskHandle) -> Result<()> {
+	async fn restore(&self, record: &MigrationRecord, previous: &Previous, lock: &OperationLock, task: &TaskHandle) -> Result<()> {
 		let instance_id = record.instance_id;
 		let snapshot_id = record
 			.snapshot_id

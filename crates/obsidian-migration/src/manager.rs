@@ -4,7 +4,7 @@ use obsidian_backups::BackupStore;
 use obsidian_common::{CommonError, Loader, Result, TaskRegistry, UserId};
 use obsidian_content::ContentManager;
 use obsidian_db::Db;
-use obsidian_instances::{Instance, InstanceManager, SoftwareState};
+use obsidian_instances::{Instance, InstanceManager, Operation, SoftwareState};
 
 use crate::model::{MigrationRecord, MigrationTarget, Previous, ScanReport, ScanRequest, StartRequest, StartedMigration};
 use crate::plan::Plan;
@@ -63,7 +63,7 @@ impl MigrationManager {
 	pub async fn start(&self, instance_id: i64, request: StartRequest, owner: UserId) -> Result<StartedMigration> {
 		let instance = self.instances.get(instance_id).await?;
 		let target = target_for(&instance, &request.mc_version, request.loader_version.as_deref())?;
-		let lock = self.instances.begin_migration(instance_id)?;
+		let lock = self.instances.begin_operation(instance_id, Operation::Migration)?;
 		let entries = self.content.compatibility(instance_id, &target.mc_version, instance.loader).await?;
 		let plan = Plan::new(entries, &request)?;
 		let previous = Previous {
@@ -106,7 +106,7 @@ impl MigrationManager {
 			return Err(CommonError::Conflict("this migration has no backup to roll back to".into()));
 		}
 		let previous: Previous = serde_json::from_str(&row.previous)?;
-		let lock = self.instances.begin_migration(instance_id)?;
+		let lock = self.instances.begin_operation(instance_id, Operation::Migration)?;
 		let instance = self.instances.get(instance_id).await?;
 		let task = self
 			.tasks

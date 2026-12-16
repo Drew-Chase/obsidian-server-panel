@@ -8,9 +8,9 @@ mod lifecycle;
 mod live;
 mod manager;
 mod map_upnp;
-mod migration_lock;
 mod model;
 mod monitor;
+mod operation;
 mod players;
 mod ports;
 mod properties;
@@ -26,7 +26,7 @@ mod ticks;
 pub use hooks::PreStartHook;
 pub use live::{ConsoleFilter, ConsoleLine};
 pub use manager::InstanceManager;
-pub use migration_lock::MigrationLock;
+pub use operation::{Operation, OperationLock};
 pub use properties::{read as read_server_properties, write as write_server_properties};
 pub use rcon_config::{
 	REDACTED, is_server_properties, redact_map as redact_server_properties, redact_text as redact_server_properties_text,

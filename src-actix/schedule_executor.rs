@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use obsidian_backups::{BackupStore, SnapshotInfo};
 use obsidian_common::{CommonError, EventBus, InstanceId, Result, TaskHandle, TaskRegistry};
 use obsidian_content::ContentManager;
-use obsidian_instances::InstanceManager;
+use obsidian_instances::{InstanceManager, Operation};
 use obsidian_runner::RunState;
 use obsidian_scheduler::{Action, ActionExecutor, Step};
 use serde_json::json;
@@ -107,9 +107,8 @@ pub async fn restore_now(
 ) -> Result<()> {
 	let outcome = {
 		let _exclusive = backups.exclusive(instance_id).await;
-		match is_live(instances, instance_id).await {
-			Ok(false) => backups.restore(instance_id, snapshot, instances.instance_dir(instance_id), subpath, task).await,
-			Ok(true) => Err(CommonError::Conflict("stop the server before restoring a backup".into())),
+		match instances.begin_operation(instance_id, Operation::Restore) {
+			Ok(_operation) => backups.restore(instance_id, snapshot, instances.instance_dir(instance_id), subpath, task).await,
 			Err(error) => Err(error),
 		}
 	};
@@ -138,6 +137,7 @@ async fn run_backup(
 	instance_id: InstanceId,
 	label: &str,
 ) -> Result<SnapshotInfo> {
+	let _operation = instances.begin_operation(instance_id, Operation::Backup)?;
 	let live = is_live(instances, instance_id).await?;
 	let info = async {
 		if live {

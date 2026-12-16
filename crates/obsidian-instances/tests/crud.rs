@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use obsidian_common::{CommonError, EventBus, Loader, Paths, TaskRegistry};
 use obsidian_db::Db;
-use obsidian_instances::{CreateInstance, InstanceManager, UpdateInstance};
+use obsidian_instances::{CreateInstance, InstanceManager, Operation, UpdateInstance};
 use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
 
@@ -154,4 +154,35 @@ async fn overriding_an_import_hands_its_software_to_the_panel() {
 		.expect("force the change");
 	assert!(!forced.imported);
 	assert_eq!(forced.mc_version, "1.21.5");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_operation_keeps_the_server_to_itself() {
+	let (manager, _paths, db) = open("instances-operations").await;
+	let owner = add_user(&db, "erin", 1).await;
+	let id = manager
+		.create(CreateInstance { loader: Loader::Custom, ..request("Busy", None) }, owner)
+		.await
+		.expect("create")
+		.id;
+	let conflict = |outcome: Result<(), CommonError>, running: &str| match outcome {
+		Err(CommonError::Conflict(message)) => assert!(message.contains(running), "{message}"),
+		other => panic!("expected a conflict about the {running}, got {other:?}"),
+	};
+
+	let restore = manager.begin_operation(id, Operation::Restore).expect("restore");
+	conflict(manager.start(id).await, "restore");
+	conflict(manager.reinstall(id).await, "restore");
+	conflict(manager.delete(id).await, "restore");
+	conflict(manager.begin_operation(id, Operation::Backup).map(drop), "restore");
+	drop(restore);
+
+	let backup = manager.begin_operation(id, Operation::Backup).expect("the restore was released");
+	conflict(manager.delete(id).await, "backup");
+	assert!(
+		matches!(manager.start(id).await, Err(CommonError::Invalid(_))),
+		"a backup does not block a start, which fails here only because nothing is installed"
+	);
+	drop(backup);
+	manager.delete(id).await.expect("delete");
 }

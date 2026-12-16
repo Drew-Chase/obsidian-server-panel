@@ -22,21 +22,13 @@ struct LaunchFile {
 
 impl InstanceManager {
 	pub async fn reinstall(&self, id: InstanceId) -> Result<()> {
-		if self.is_active_instance(id) {
-			return Err(CommonError::Conflict("stop the server before reinstalling it".into()));
-		}
 		let instance = self.get(id).await?;
-		if self.spawn_install(instance).is_none() {
-			return Err(CommonError::Conflict("the server is already installing".into()));
-		}
-		Ok(())
+		self.spawn_install(instance).map(drop)
 	}
 
 	pub async fn install_and_wait(&self, id: InstanceId) -> Result<()> {
 		let instance = self.get(id).await?;
-		let Some(outcome) = self.spawn_install(instance) else {
-			return Err(CommonError::Conflict("the server is already installing".into()));
-		};
+		let outcome = self.spawn_install(instance)?;
 		outcome.await.map_err(|_| CommonError::Other("the install task ended without a result".into()))?
 	}
 
@@ -70,9 +62,13 @@ impl InstanceManager {
 		obsidian_loaders::loader(instance.loader).install(&request, task).await
 	}
 
-	pub(crate) fn spawn_install(&self, instance: Instance) -> Option<InstallOutcome> {
+	pub(crate) fn spawn_install(&self, instance: Instance) -> Result<InstallOutcome> {
 		if !self.installing().insert(instance.id) {
-			return None;
+			return Err(CommonError::Conflict("the server is already installing".into()));
+		}
+		if let Err(error) = self.ensure_installable(instance.id) {
+			self.installing().remove(&instance.id);
+			return Err(error);
 		}
 		self.publish_install_state(instance.id);
 		let task = self.tasks.create(
@@ -96,7 +92,7 @@ impl InstanceManager {
 			}
 			let _ = done.send(result);
 		});
-		Some(outcome)
+		Ok(outcome)
 	}
 
 	fn publish_install_state(&self, id: InstanceId) {
