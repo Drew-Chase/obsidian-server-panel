@@ -13,8 +13,24 @@ env:
   PNPM_VERSION: 12.8.1
 
 jobs:
+  preflight:
+    name: Release settings
+    runs-on: ubuntu-latest
+    steps:
+      - name: The test servers need an accepted Minecraft EULA
+        if: vars.MINECRAFT_EULA != 'true'
+        run: |
+          echo "::error::Read https://aka.ms/MinecraftEULA, then set the repository variable MINECRAFT_EULA to true"
+          exit 1
+
+  tests:
+    name: Tests
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+
   frontend:
     name: Frontend
+    needs: preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -29,7 +45,7 @@ jobs:
       - run: pnpm run build:frontend
       - uses: actions/upload-artifact@v4
         with:
-          name: wwwroot
+          name: panel-wwwroot
           path: target/wwwroot
           if-no-files-found: error
           retention-days: 1
@@ -62,7 +78,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          name: wwwroot
+          name: panel-wwwroot
           path: target/wwwroot
       - name: Stamp release version
         shell: bash
@@ -125,9 +141,66 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  smoke:
+    name: Smoke test (${{ matrix.target }})
+    needs: binaries
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: obsidian-x86_64-pc-windows-msvc.zip
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            archive: obsidian-x86_64-apple-darwin.tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: obsidian-aarch64-apple-darwin.tar.gz
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: obsidian-x86_64-unknown-linux-gnu.tar.gz
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: obsidian-aarch64-unknown-linux-gnu.tar.gz
+    env:
+      ARCHIVE: ${{ matrix.archive }}
+      TARGET: ${{ matrix.target }}
+      MINECRAFT_EULA: ${{ vars.MINECRAFT_EULA }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-${{ matrix.target }}
+          path: dist
+      - name: Unpack
+        shell: bash
+        run: |
+          mkdir panel
+          case "$ARCHIVE" in
+            *.zip) 7z x -opanel "dist/$ARCHIVE" ;;
+            *) tar -xzf "dist/$ARCHIVE" -C panel ;;
+          esac
+      - name: Set up the panel and run a server
+        shell: bash
+        run: node packaging/smoke-test.mjs --binary "panel/obsidian${{ runner.os == 'Windows' && '.exe' || '' }}"
+      - name: Start the desktop build
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libxdo3 libayatana-appindicator3-1
+          mkdir desktop
+          tar -xzf "dist/obsidian-desktop-$TARGET.tar.gz" -C desktop
+          node packaging/smoke-test.mjs --binary desktop/obsidian --skip-server
+
   docker:
     name: Docker ${{ matrix.platform }}
-    needs: [binaries]
+    needs: preflight
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -166,6 +239,15 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ env.PLATFORM_SLUG }}
           cache-to: type=gha,scope=${{ env.PLATFORM_SLUG }},mode=max
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Set up the panel, run a server and build Spigot
+        timeout-minutes: 60
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          MINECRAFT_EULA: ${{ vars.MINECRAFT_EULA }}
+        run: node packaging/smoke-test.mjs --image "$IMAGE@$DIGEST" --loader vanilla --loader spigot
       - name: Export digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -181,7 +263,7 @@ jobs:
 
   docker-manifest:
     name: Docker manifest
-    needs: docker
+    needs: [tests, smoke, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -216,7 +298,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: binaries
+    needs: docker-manifest
     runs-on: ubuntu-latest
     permissions:
       contents: write

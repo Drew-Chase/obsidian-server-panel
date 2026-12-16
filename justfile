@@ -121,6 +121,11 @@ docker-build:
 docker-run: docker-build
     docker run --rm -it -p 1421:1421 -p 2022:2022 -v obsidian-dev-data:/data {{ image }}
 
+# Finish setup and run a Minecraft server in the Docker image; needs MINECRAFT_EULA=true
+[group('docker')]
+docker-smoke: docker-build
+    node packaging/smoke-test.mjs --image {{ image }} --loader vanilla --loader spigot
+
 # Stamp a version into Cargo.toml and Cargo.lock, commit it and tag it (push the tag yourself to release)
 [group('release')]
 [unix]

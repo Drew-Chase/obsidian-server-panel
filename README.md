@@ -677,7 +677,13 @@ Requirements:
 | `just build-headless` | Release binary with the Docker feature set (no tray, no updater)   |
 | `just docker-build`   | Build the Docker image as `obsidian-server-panel:dev`              |
 | `just docker-run`     | Build and run the image on ports 1421 and 2022                     |
+| `just docker-smoke`   | Set up the image and run test servers in it (see below)            |
 | `just ci`             | Clippy, tests, type check, frontend build and the line limit       |
+
+`just docker-smoke` downloads and runs real Minecraft servers, so it only works
+with `MINECRAFT_EULA=true`, which accepts the
+[Minecraft EULA](https://aka.ms/MinecraftEULA). Releases run the same test on
+every platform and need a repository variable with that name and value.
 
 Builds go to `target/release/obsidian`. The Vite dev server for `just dev`
 needs port 3000 free.

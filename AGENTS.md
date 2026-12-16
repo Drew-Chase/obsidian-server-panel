@@ -160,8 +160,9 @@ Examples of what to record:
   - The `obsidian-migration` crate holds the orchestration. Compatibility
     lives in `obsidian-content/src/manager/compat.rs`, and jar Minecraft
     ranges in `metadata.rs` and `range.rs`.
-  - `InstanceManager::begin_migration` blocks `start()` while a migration
-    runs.
+  - `InstanceManager::begin_operation` is the one lock per server, held by
+    backups, restores, migrations and deletion. Starts and installs check it
+    (`operation.rs`).
   - `update_and_wait` awaits the install task.
   - Rollback restores the snapshot, the software fields and the `mods` rows.
 - **Dev server quirks:**
@@ -194,6 +195,15 @@ Examples of what to record:
   with a no-clobber persist and retries file operations that Windows refuses for
   a moment (`locked.rs`). Both were known Windows failures, so treat a failure in
   the Windows CI job as a regression.
+- **Events and tasks:**
+  - `EventBus` has two channels. Console and stats go through `publish_bulk`, so
+    a flooding server cannot push out status, task and notification events.
+    `src-actix/ws/feed.rs` tells clients to resync when they miss events.
+  - Long work takes a `TaskHandle`: call `cancellable`, wrap the steps that must
+    not stop halfway in `shield`, and clean up with `discard`.
+- **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
+  `data/database-copies/`, and `boot.rs` replaces a damaged database with the
+  newest usable one. A restore is staged, then applied at the next start.
 - **Access log:** `src-actix/lib.rs` excludes `/map/<kind>/t/` from
   `middleware::Logger`, because the map proxy's token sits in the path. Exclude
   any new route that carries a secret in its path the same way.
@@ -762,7 +772,8 @@ Port those designs to HeroUI v3 tokens and Tailwind v4 in `src/css/index.css`.
 
 - **`.github/workflows/ci.yml`** (push / PR): `cargo clippy --workspace -- -D warnings`,
   `cargo test --workspace`, `pnpm tsc --noEmit`, and the frontend build, on
-  Linux, Windows, and macOS.
+  Linux, Windows, and macOS. It also runs `cargo audit` and `pnpm audit`.
+  Exceptions live in `.cargo/audit.toml`, each with its reason.
 - **`.github/workflows/release.yml`** (on `v*` tags) builds and publishes:
   - **Windows:** x86_64 `.msi` installer (`cargo-wix`).
   - **macOS:** universal or per-arch `.dmg` (`cargo-bundle` + `hdiutil`).
@@ -772,6 +783,10 @@ Port those designs to HeroUI v3 tokens and Tailwind v4 in `src/css/index.css`.
   - **Docker:** multi-arch (amd64/arm64) image pushed to
     `ghcr.io/<owner>/obsidian-server-panel` tagged with the version and
     `latest`.
+  - Nothing is published until `ci.yml` and `packaging/smoke-test.mjs` pass on
+    every platform. The smoke test finishes setup and runs a vanilla server, and
+    in the Docker image it also builds Spigot. It needs the repository variable
+    `MINECRAFT_EULA` set to `true`.
   - A **GitHub Release** for the tag with every artifact and checksums
     attached.
 - **Automatic updates:** desktop/standalone builds (Windows, macOS, Linux)

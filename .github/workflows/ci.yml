@@ -5,6 +5,7 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+  workflow_call:
   # New advisories appear without a change here.
   schedule:
     - cron: "0 6 * * 1"
@@ -100,6 +101,8 @@ jobs:
 
   docker:
     name: Docker build
+    # A release builds and tests its own images.
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -107,6 +110,12 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          push: false
+          load: true
+          tags: obsidian-server-panel:ci
           cache-from: type=gha,scope=ci
           cache-to: type=gha,scope=ci,mode=max
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Set up the panel in the container
+        run: node packaging/smoke-test.mjs --image obsidian-server-panel:ci --skip-server
