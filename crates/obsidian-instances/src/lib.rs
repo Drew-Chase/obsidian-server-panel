@@ -16,6 +16,7 @@ mod ports;
 mod properties;
 mod rcon_config;
 mod roster;
+mod saves;
 pub mod settings;
 mod software;
 mod store;

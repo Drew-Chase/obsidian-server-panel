@@ -9,16 +9,12 @@ use obsidian_instances::InstanceManager;
 use obsidian_runner::RunState;
 use obsidian_scheduler::{Action, ActionExecutor, Step};
 use serde_json::json;
-use tokio::sync::broadcast;
 
 pub const SCHEDULED_LABEL: &str = "scheduled";
 pub const MANUAL_LABEL: &str = "manual";
 fn backups_topic(instance: InstanceId) -> String {
 	format!("instance.{instance}.backups")
 }
-
-const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
-const SAVED_MARKER: &str = "Saved the game";
 
 pub struct ScheduleExecutor {
 	instances: Arc<InstanceManager>,
@@ -84,7 +80,7 @@ pub async fn backup_now(
 ) -> Result<SnapshotInfo> {
 	let outcome = {
 		let _exclusive = backups.exclusive(instance_id).await;
-		run_backup(instances, backups, bus, task, instance_id, label).await
+		run_backup(instances, backups, task, instance_id, label).await
 	};
 	match &outcome {
 		Ok(info) => {
@@ -138,7 +134,6 @@ pub async fn is_live(instances: &InstanceManager, instance_id: InstanceId) -> Re
 async fn run_backup(
 	instances: &InstanceManager,
 	backups: &BackupStore,
-	bus: &EventBus,
 	task: &TaskHandle,
 	instance_id: InstanceId,
 	label: &str,
@@ -146,12 +141,12 @@ async fn run_backup(
 	let live = is_live(instances, instance_id).await?;
 	let info = async {
 		if live {
-			pause_saves(instances, bus, instance_id).await?;
+			instances.pause_saves(instance_id).await?;
 		}
 		backups.snapshot(instance_id, instances.instance_dir(instance_id), label, task).await
 	}
 	.await;
-	if live && let Err(error) = instances.send_command(instance_id, "save-on").await {
+	if live && let Err(error) = instances.resume_saves(instance_id).await {
 		tracing::warn!(%error, instance = instance_id, "failed to re-enable world saves");
 	}
 	let info = info?;
@@ -160,28 +155,6 @@ async fn run_backup(
 		tracing::warn!(%error, instance = instance_id, "backup retention pass failed");
 	}
 	Ok(info)
-}
-
-async fn pause_saves(instances: &InstanceManager, bus: &EventBus, instance_id: InstanceId) -> Result<()> {
-	let mut events = bus.subscribe();
-	instances.send_command(instance_id, "save-off").await?;
-	instances.send_command(instance_id, "save-all flush").await?;
-	let topic = format!("instance.{instance_id}.console");
-	let saved = async {
-		loop {
-			match events.recv().await {
-				Ok(event) if event.topic == topic && event.data["line"].as_str().is_some_and(|line| line.contains(SAVED_MARKER)) => {
-					return;
-				}
-				Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-				Err(broadcast::error::RecvError::Closed) => return,
-			}
-		}
-	};
-	if tokio::time::timeout(SAVE_TIMEOUT, saved).await.is_err() {
-		tracing::warn!(instance = instance_id, "world save was not confirmed, backing up anyway");
-	}
-	Ok(())
 }
 
 async fn warn_before_restart(instances: &InstanceManager, instance_id: InstanceId, countdown_secs: &[u32]) -> Result<()> {

@@ -172,6 +172,7 @@ impl InstanceManager {
 					};
 					if self.reserve(id, instance.port).is_ok() {
 						self.watch(id, events);
+						self.resume_interrupted_saves(id).await;
 						self.map_upnp(&instance).await;
 					}
 				}
@@ -276,6 +277,7 @@ impl InstanceManager {
 	}
 
 	async fn launch(&self, instance: &Instance) -> Result<mpsc::Receiver<RunnerMsg>> {
+		self.clear_paused_saves(instance.id).await;
 		self.write_managed_properties(instance).await?;
 		let runtime = self.resolve_java(instance).await?;
 		let mut args = load_launch(&instance.directory).await?;
