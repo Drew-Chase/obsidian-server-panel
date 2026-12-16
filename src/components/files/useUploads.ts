@@ -29,6 +29,7 @@ const queued: Job[] = [];
 const controllers = new Map<string, AbortController>();
 let uploads: UploadItem[] = [];
 let running = 0;
+let nextKey = 0;
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -84,7 +85,7 @@ function enqueue(instanceId: number, dir: string, entries: UploadEntry[]): void 
     instanceId,
     file: entry.file,
     item: {
-      key: crypto.randomUUID(),
+      key: `upload-${nextKey++}`,
       name: entry.relativePath,
       path: joinPath(dir, entry.relativePath),
       size: entry.file.size,
