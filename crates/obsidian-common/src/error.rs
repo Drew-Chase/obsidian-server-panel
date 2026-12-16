@@ -10,6 +10,8 @@ pub enum CommonError {
 	Forbidden(String),
 	#[error("conflict: {0}")]
 	Conflict(String),
+	#[error("cancelled")]
+	Cancelled,
 	#[error("not implemented: {0}")]
 	NotImplemented(String),
 	#[error(transparent)]

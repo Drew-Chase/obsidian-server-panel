@@ -94,6 +94,7 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 strum = { version = "0.28", features = ["derive"] }
 tar = "0.4"
 thiserror = "2"
+tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util", "signal", "net"] }
 tracing = { version = "0.1", features = ["max_level_trace"] }
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }

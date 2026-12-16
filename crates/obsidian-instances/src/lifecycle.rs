@@ -370,7 +370,7 @@ impl InstanceManager {
 			let _ = self.console_tap.send(ConsoleLine { instance: id, text: text.clone() });
 		}
 		if shown {
-			self.bus.publish(console_topic(id), json!({ "line": text }));
+			self.bus.publish_bulk(None, console_topic(id), json!({ "line": text }));
 		}
 	}
 

@@ -26,8 +26,16 @@ interface TaskRemoval {
 
 export const tasksKey = ["tasks"] as const;
 
+/** Progress travels on its own channel, so it can arrive after the event that ended the task. */
+function isOutdated(event: TaskView, known: TaskView): boolean {
+  if (event.status === "running" && known.status !== "running") return true;
+  return Date.parse(event.updated_at) < Date.parse(known.updated_at);
+}
+
 function applyTaskEvent(list: TaskView[], event: TaskView | TaskRemoval): TaskView[] {
   if ("removed" in event) return list.filter((task) => task.id !== event.id);
+  const known = list.find((task) => task.id === event.id);
+  if (known && isOutdated(event, known)) return list;
   return [...list.filter((task) => task.id !== event.id), event];
 }
 

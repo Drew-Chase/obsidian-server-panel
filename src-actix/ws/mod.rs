@@ -1,4 +1,5 @@
 mod access;
+mod feed;
 mod topics;
 
 pub use access::access_changed;
@@ -13,9 +14,9 @@ use obsidian_auth::AuthUser;
 use obsidian_common::{DemandLease, Event};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::broadcast::{self, error::RecvError};
 
 use self::access::Revalidation;
+use self::feed::{Delivery, Feed, Gap};
 use crate::auth::Credential;
 use crate::state::AppState;
 
@@ -41,16 +42,16 @@ pub async fn socket(
 ) -> Result<HttpResponse, actix_web::Error> {
 	let credential = crate::auth::credential(&req).ok_or(crate::error::ApiError::Unauthorized)?;
 	let (response, session, stream) = actix_ws::handle(&req, payload)?;
-	let events = state.bus.subscribe();
+	let feed = Feed::new(&state.bus);
 	let lease = state.demand.lease();
-	rt::spawn(serve(session, stream, events, state.into_inner(), credential, user.0, lease));
+	rt::spawn(serve(session, stream, feed, state.into_inner(), credential, user.0, lease));
 	Ok(response)
 }
 
 async fn serve(
 	mut session: Session,
 	mut stream: MessageStream,
-	mut events: broadcast::Receiver<Event>,
+	mut feed: Feed,
 	state: std::sync::Arc<AppState>,
 	credential: Credential,
 	mut user: AuthUser,
@@ -79,16 +80,22 @@ async fn serve(
 					_ => Ok(()),
 				}
 			}
-			event = events.recv() => match event {
-				Ok(event) if access::concerns(&event, &user) => {
+			delivery = feed.next() => match delivery {
+				Delivery::Event(event) if access::concerns(&event, &user) => {
 					revalidation.reset();
 					revalidate(&mut session, &state, &credential, &mut user, &mut topics, &lease).await
 				}
-				Ok(event) if visible(&event, &user, &topics) => {
+				Delivery::Event(event) if visible(&event, &user, &topics) => {
 					session.text(json!({ "topic": event.topic, "data": event.data }).to_string()).await
 				}
-				Ok(_) | Err(RecvError::Lagged(_)) => Ok(()),
-				Err(RecvError::Closed) => break,
+				Delivery::Event(_) => Ok(()),
+				Delivery::Missed(gap) => {
+					if gap == Gap::Everything {
+						revalidation.reset_immediately();
+					}
+					session.text(gap.frame()).await
+				}
+				Delivery::Closed => break,
 			},
 			_ = revalidation.tick() => revalidate(&mut session, &state, &credential, &mut user, &mut topics, &lease).await,
 			_ = heartbeat.tick() => {

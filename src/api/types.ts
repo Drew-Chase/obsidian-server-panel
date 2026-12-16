@@ -19,6 +19,8 @@ export interface CurrentUser {
 
 export interface WsServerMessage {
   topic: string;
+  /** The server dropped events for this connection, so cached state may be stale. */
+  resync?: "everything" | "console";
   payload?: unknown;
   data?: unknown;
 }

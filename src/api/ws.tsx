@@ -1,3 +1,4 @@
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WsClientMessage, WsServerMessage } from "./types";
 
@@ -18,8 +19,18 @@ function socketUrl(): string {
   return `${scheme}://${location.host}/api/v1/ws`;
 }
 
+const BULK_KEYS = ["console", "tasks"];
+
+function resync(queryClient: QueryClient, scope: "everything" | "console") {
+  void queryClient.invalidateQueries({
+    refetchType: "active",
+    predicate: ({ queryKey }) => scope === "everything" || queryKey.some((part) => BULK_KEYS.includes(part as string)),
+  });
+}
+
 export function WebSocketProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SocketStatus>("connecting");
+  const queryClient = useQueryClient();
   const socketRef = useRef<WebSocket | null>(null);
   const handlersRef = useRef(new Map<string, Set<TopicHandler>>());
 
@@ -51,6 +62,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         } catch {
           return;
         }
+        if (message.resync) {
+          resync(queryClient, message.resync);
+          return;
+        }
         const payload = message.payload ?? message.data;
         handlersRef.current.get(message.topic)?.forEach((handler) => handler(payload));
       };
@@ -70,7 +85,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       clearTimeout(retryTimer);
       socketRef.current?.close();
     };
-  }, [send]);
+  }, [send, queryClient]);
 
   const subscribe = useCallback(
     (topic: string, handler: TopicHandler) => {

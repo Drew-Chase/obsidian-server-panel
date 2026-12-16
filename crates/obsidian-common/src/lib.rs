@@ -1,3 +1,4 @@
+mod cancel;
 mod child_env;
 mod demand;
 mod error;
