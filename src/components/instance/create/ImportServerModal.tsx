@@ -13,6 +13,7 @@ import {
   type ImportAnalysis,
 } from "../../../api/imports";
 import { useTaskById } from "../../../api/tasks";
+import { FileDropZone } from "../../files/FileDropZone";
 import { uploadFile } from "../../files/uploadFile";
 import { CheckboxRow } from "../../ui/CheckboxRow";
 import { GhostButton } from "../../ui/GhostButton";
@@ -129,6 +130,15 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
     }
   };
 
+  const choose = (files: File[]) => {
+    const [file] = files;
+    if (files.length !== 1 || !file.name.toLowerCase().endsWith(".zip")) {
+      setError("Choose a single .zip file.");
+      return;
+    }
+    void begin(file);
+  };
+
   const create = async (scriptAck: string | null) => {
     if (draftId === null) return;
     setError(null);
@@ -180,18 +190,25 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
               </Modal.Header>
               <Modal.Body className="space-y-5">
                 {phase === "pick" && (
-                  <label className="flex flex-col items-center gap-3 rounded-control border border-dashed border-line bg-input px-4 py-8 text-center text-sm text-ink-2">
-                    <span>Obsidian reads the zip to find the Minecraft version, the mod loader and how the server starts.</span>
-                    <input
-                      type="file"
-                      accept=".zip,application/zip"
-                      className="text-sm"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) void begin(file);
-                      }}
-                    />
-                  </label>
+                  <FileDropZone prompt="Drop the server zip to import it" onFiles={(entries) => choose(entries.map((entry) => entry.file))}>
+                    <label className="flex cursor-pointer flex-col items-center gap-3 rounded-control border border-dashed border-line-strong bg-input px-4 py-10 text-center transition-colors focus-within:border-accent hover:border-accent">
+                      <Icon icon="lucide:upload-cloud" width={28} height={28} className="text-accent" />
+                      <span className="text-sm font-medium text-ink-0">Drag and drop a server zip here, or click to choose one</span>
+                      <span className="text-xs text-ink-3">
+                        Obsidian reads the zip to find the Minecraft version, the mod loader and how the server starts.
+                      </span>
+                      <input
+                        type="file"
+                        accept=".zip,application/zip"
+                        className="sr-only"
+                        onChange={(event) => {
+                          const files = Array.from(event.target.files ?? []);
+                          event.target.value = "";
+                          if (files.length > 0) choose(files);
+                        }}
+                      />
+                    </label>
+                  </FileDropZone>
                 )}
                 {phase === "uploading" && (
                   <div className="space-y-3">

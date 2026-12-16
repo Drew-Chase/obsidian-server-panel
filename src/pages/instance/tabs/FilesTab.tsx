@@ -207,7 +207,7 @@ export function FilesTab() {
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 px-4 sm:px-8 pb-8 xl:grid-cols-[1fr_20rem]">
-      <FileDropZone label={dir ? `/${dir}` : "the instance root"} onFiles={upload}>
+      <FileDropZone prompt={`Drop files or folders to upload into ${dir ? `/${dir}` : "the instance root"}`} onFiles={upload}>
         <section className="overflow-hidden rounded-panel border border-line bg-panel">
           <div className="space-y-3 border-b border-line p-4">
             <FileToolbar

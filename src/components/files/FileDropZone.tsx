@@ -3,7 +3,7 @@ import { useState, type DragEvent, type ReactNode } from "react";
 import { readUploadEntries, type UploadEntry } from "./uploadEntries";
 
 interface FileDropZoneProps {
-  label: string;
+  prompt: string;
   onFiles: (entries: UploadEntry[]) => void;
   children: ReactNode;
 }
@@ -12,7 +12,7 @@ function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes("Files");
 }
 
-export function FileDropZone({ label, onFiles, children }: FileDropZoneProps) {
+export function FileDropZone({ prompt, onFiles, children }: FileDropZoneProps) {
   const [depth, setDepth] = useState(0);
 
   const enter = (event: DragEvent) => {
@@ -48,7 +48,7 @@ export function FileDropZone({ label, onFiles, children }: FileDropZoneProps) {
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-panel border-2 border-dashed border-accent bg-canvas/80 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-2 text-center">
             <Icon icon="lucide:upload-cloud" className="text-accent" width={32} height={32} />
-            <p className="text-sm font-medium text-ink-0">Drop files or folders to upload into {label}</p>
+            <p className="text-sm font-medium text-ink-0">{prompt}</p>
           </div>
         </div>
       )}
