@@ -21,6 +21,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 
+pub use http::{fetch_file, get_json};
 pub use progress::Stage;
 pub use retry::{http_client, lookup, piston_download, with_retries};
 pub use vanilla::version_manifest;

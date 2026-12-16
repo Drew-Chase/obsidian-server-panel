@@ -3,6 +3,7 @@ mod manager;
 mod piston;
 mod probe;
 mod runtime;
+mod temurin;
 
 pub use manager::JavaManager;
 pub use runtime::{AvailableJava, JavaRequirement, JavaRuntime, JavaSource};

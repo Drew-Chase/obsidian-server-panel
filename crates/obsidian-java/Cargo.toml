@@ -6,7 +6,9 @@ edition = "2024"
 [dependencies]
 chrono = { workspace = true }
 dunce = "1"
+flate2 = { workspace = true }
 futures-util = { workspace = true }
+hex = { workspace = true }
 moka = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
@@ -14,7 +16,14 @@ obsidian-loaders = { workspace = true }
 piston-mc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
+tar = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
 utoipa = { workspace = true }
 walkdir = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

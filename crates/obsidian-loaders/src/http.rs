@@ -28,12 +28,16 @@ async fn get(url: &str) -> reqwest::Result<reqwest::Response> {
 	CLIENT.get(url).send().await?.error_for_status()
 }
 
-pub async fn download(url: &str, destination: &Path, stage: Stage<'_>, label: &str) -> Result<()> {
+pub(crate) async fn download(url: &str, destination: &Path, stage: Stage<'_>, label: &str) -> Result<()> {
+	fetch_file(url, destination, |fraction| stage.report(fraction, label)).await
+}
+
+pub async fn fetch_file(url: &str, destination: &Path, on_progress: impl Fn(f32)) -> Result<()> {
 	if let Some(parent) = destination.parent() {
 		tokio::fs::create_dir_all(parent).await?;
 	}
 	let partial = Unfinished::new(partial_path(destination));
-	with_retries(|| async { transfer(get(url).await?, partial.path(), stage, label).await }).await.map_err(upstream)??;
+	with_retries(|| async { transfer(get(url).await?, partial.path(), &on_progress).await }).await.map_err(upstream)??;
 	Ok(partial.commit(destination).await?)
 }
 
@@ -45,7 +49,7 @@ fn partial_path(destination: &Path) -> PathBuf {
 }
 
 /// The outer error is the connection's and worth another try. The inner one is the disk's and is not.
-async fn transfer(mut response: reqwest::Response, partial: &Path, stage: Stage<'_>, label: &str) -> reqwest::Result<Result<()>> {
+async fn transfer(mut response: reqwest::Response, partial: &Path, on_progress: &impl Fn(f32)) -> reqwest::Result<Result<()>> {
 	let total = response.content_length().filter(|total| *total > 0);
 	let mut file = match tokio::fs::File::create(partial).await {
 		Ok(file) => file,
@@ -62,7 +66,7 @@ async fn transfer(mut response: reqwest::Response, partial: &Path, stage: Stage<
 			let fraction = received as f32 / total as f32;
 			if fraction - reported >= REPORT_STEP {
 				reported = fraction;
-				stage.report(fraction, label);
+				on_progress(fraction);
 			}
 		}
 	}
