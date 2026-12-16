@@ -1,10 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{CommonError, Result, TaskHandle, Unfinished};
 use piston_mc::java::{JavaManifest, JavaRuntime as MojangRuntime, Runtimes};
-use tokio::sync::mpsc;
 
-const PROGRESS_BUFFER: usize = 32;
 const PARALLEL_DOWNLOADS: u16 = 20;
 const DOWNLOAD_SHARE: f32 = 0.95;
 
@@ -16,35 +14,37 @@ const EXECUTABLE_RELATIVE: &[&str] = &["bin/java.exe"];
 const EXECUTABLE_RELATIVE: &[&str] = &["bin/java"];
 
 pub async fn install(component: &str, root: &Path, task: Option<&TaskHandle>) -> Result<PathBuf> {
-	let manifest = JavaManifest::fetch().await.map_err(upstream)?;
+	let manifest = obsidian_loaders::lookup(JavaManifest::fetch).await?;
 	let runtime = platform_runtimes(&manifest)?
 		.by_component(component)
 		.and_then(|runtimes| runtimes.first())
 		.ok_or_else(|| CommonError::NotFound(format!("java runtime {component} for this platform")))?;
 
-	remove_dir(root).await?;
-
-	let (tx, mut progress) = mpsc::channel(PROGRESS_BUFFER);
-	let download = runtime.install(root, PARALLEL_DOWNLOADS, Some(tx));
-	let report = async {
-		while let Some(update) = progress.recv().await {
+	let staging = Unfinished::new(root.with_extension("part"));
+	let folder = staging.path();
+	remove_dir(folder).await?;
+	obsidian_loaders::piston_download(
+		|progress| runtime.install(folder, PARALLEL_DOWNLOADS, Some(progress)),
+		|update| {
 			if let Some(task) = task {
 				let fraction = update.files_downloaded as f32 / update.files_total.max(1) as f32;
 				task.progress(fraction * DOWNLOAD_SHARE, "Installing Java runtime");
 			}
-		}
-	};
-	let (result, ()) = tokio::join!(download, report);
-	result.map_err(upstream)?;
+		},
+	)
+	.await?;
 
-	let root = root.to_path_buf();
+	let folder = folder.to_path_buf();
 	let executable = tokio::task::spawn_blocking(move || {
-		set_executables(&root)?;
-		Ok::<_, std::io::Error>(EXECUTABLE_RELATIVE.iter().map(|relative| root.join(relative)).find(|path| path.is_file()))
+		set_executables(&folder)?;
+		Ok::<_, std::io::Error>(EXECUTABLE_RELATIVE.iter().find(|relative| folder.join(relative).is_file()))
 	})
 	.await
-	.map_err(upstream)??;
-	executable.ok_or_else(|| CommonError::Other(format!("java runtime {component} has no executable")))
+	.map_err(upstream)??
+	.ok_or_else(|| CommonError::Other(format!("java runtime {component} has no executable")))?;
+	remove_dir(root).await?;
+	staging.commit(root).await?;
+	Ok(root.join(executable))
 }
 
 fn platform_runtimes(manifest: &JavaManifest) -> Result<&Runtimes> {
@@ -80,7 +80,7 @@ impl ByComponent for Runtimes {
 }
 
 pub async fn available() -> Result<Vec<(String, String)>> {
-	let manifest = JavaManifest::fetch().await.map_err(upstream)?;
+	let manifest = obsidian_loaders::lookup(JavaManifest::fetch).await?;
 	let runtimes = platform_runtimes(&manifest)?;
 	Ok(crate::COMPONENTS
 		.iter()

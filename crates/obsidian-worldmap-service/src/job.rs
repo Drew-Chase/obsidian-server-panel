@@ -86,7 +86,8 @@ pub(crate) struct Pending {
 	pub(crate) region: (i32, i32),
 }
 
-pub fn run(job: Job, progress: &mut dyn FnMut(f32, String)) -> Result<Outcome> {
+/// `progress` answers whether to go on. Stopping early keeps the regions that are done.
+pub fn run(job: Job, progress: &mut dyn FnMut(f32, String) -> bool) -> Result<Outcome> {
 	let map_dir = job.instance_dir.join(OUTPUT_FOLDER);
 	let mut state = job.state;
 	let pack_changed = state.pack_key.as_deref() != Some(job.pack_key.as_str());
@@ -106,8 +107,8 @@ pub fn run(job: Job, progress: &mut dyn FnMut(f32, String)) -> Result<Outcome> {
 		return Ok(Outcome { state, rendered: 0, failed: Vec::new() });
 	}
 
-	let pack = job.packs.get(job.instance, &job.pack_key, &job.sources)?;
 	progress(0.0, "Loading the assets".into());
+	let pack = job.packs.get(job.instance, &job.pack_key, &job.sources)?;
 	let mut renderer = Renderer::new(&pack.pack);
 	write_pack(&map_dir, &job.pack_key, renderer.atlas())?;
 	let skipped = structure_job::write(&pending, &pack.pack, renderer.atlas(), &job.pacer)?;
@@ -125,7 +126,9 @@ pub fn run(job: Job, progress: &mut dyn FnMut(f32, String)) -> Result<Outcome> {
 	let mut rendered = 0;
 	while let Some(item) = take_next(&mut remaining, &job.viewers.active(job.instance)) {
 		job.pacer.wait_turn();
-		progress(done as f32 / total as f32, format!("Rendering {}", item.key));
+		if !progress(done as f32 / total as f32, format!("Rendering {}", item.key)) {
+			break;
+		}
 		done += 1;
 		match renderer.render_region(&item.region_path, &item.dimension_dir) {
 			Ok(_) => {

@@ -1,4 +1,4 @@
-use actix_web::{HttpResponse, delete, get, web};
+use actix_web::{HttpResponse, delete, get, post, web};
 use chrono::{DateTime, Utc};
 use obsidian_common::{CommonError, TaskRecord, TaskStatus, UserId};
 use serde::Serialize;
@@ -22,6 +22,7 @@ pub struct TaskView {
 	#[schema(value_type = Option<Object>)]
 	pub result: Option<Value>,
 	pub error: Option<String>,
+	pub cancellable: bool,
 	pub created_at: DateTime<Utc>,
 	pub updated_at: DateTime<Utc>,
 }
@@ -38,6 +39,7 @@ impl From<TaskRecord> for TaskView {
 			message: task.message,
 			result: task.result,
 			error: task.error,
+			cancellable: task.cancellable,
 			created_at: task.created_at,
 			updated_at: task.updated_at,
 		}
@@ -45,7 +47,7 @@ impl From<TaskRecord> for TaskView {
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
-	cfg.service(list_tasks).service(dismiss_task);
+	cfg.service(list_tasks).service(cancel_task).service(dismiss_task);
 }
 
 #[utoipa::path(
@@ -63,6 +65,39 @@ pub async fn list_tasks(state: web::Data<AppState>, user: AuthUser) -> ApiResult
 	Ok(web::Json(tasks.into_iter().map(TaskView::from).collect()))
 }
 
+/// A task the caller may stop or dismiss: their own, or any task for administrators.
+fn managed_task(state: &AppState, user: &AuthUser, id: u64) -> ApiResult<TaskRecord> {
+	let task = state
+		.tasks
+		.get(id)
+		.filter(|task| user.is_admin || task.owner.is_none_or(|owner| owner == user.id))
+		.ok_or_else(|| CommonError::NotFound("task".into()))?;
+	if task.owner.is_none() && !user.is_admin {
+		return Err(CommonError::Forbidden("only administrators can manage global tasks".into()).into());
+	}
+	Ok(task)
+}
+
+#[utoipa::path(
+	post,
+	path = "/api/v1/tasks/{id}/cancel",
+	tag = "tasks",
+	params(("id" = u64, Path, description = "Task id")),
+	responses(
+		(status = 202, description = "The task is stopping. It ends as failed with the error `cancelled` once its cleanup is done"),
+		(status = 401, description = "Authentication required"),
+		(status = 403, description = "Global tasks can only be cancelled by administrators"),
+		(status = 404, description = "Task not found or not visible to the caller"),
+		(status = 409, description = "The task is done, or is at a step that can't be interrupted"),
+	)
+)]
+#[post("/tasks/{id}/cancel")]
+pub async fn cancel_task(state: web::Data<AppState>, user: AuthUser, path: web::Path<u64>) -> ApiResult<HttpResponse> {
+	let task = managed_task(&state, &user, path.into_inner())?;
+	state.tasks.cancel(task.id)?;
+	Ok(HttpResponse::Accepted().finish())
+}
+
 #[utoipa::path(
 	delete,
 	path = "/api/v1/tasks/{id}",
@@ -78,14 +113,7 @@ pub async fn list_tasks(state: web::Data<AppState>, user: AuthUser) -> ApiResult
 )]
 #[delete("/tasks/{id}")]
 pub async fn dismiss_task(state: web::Data<AppState>, user: AuthUser, path: web::Path<u64>) -> ApiResult<HttpResponse> {
-	let task = state
-		.tasks
-		.get(path.into_inner())
-		.filter(|task| user.is_admin || task.owner.is_none_or(|owner| owner == user.id))
-		.ok_or_else(|| CommonError::NotFound("task".into()))?;
-	if task.owner.is_none() && !user.is_admin {
-		return Err(CommonError::Forbidden("only administrators can dismiss global tasks".into()).into());
-	}
+	let task = managed_task(&state, &user, path.into_inner())?;
 	if task.status == TaskStatus::Running {
 		return Err(CommonError::Conflict("task is still running".into()).into());
 	}

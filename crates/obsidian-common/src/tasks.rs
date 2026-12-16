@@ -200,9 +200,9 @@ impl TaskHandle {
 
 	/// Runs `work` and drops it when the user cancels the task. Use it only for work that is safe to stop at any await.
 	pub async fn cancellable<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
-		self.allow_cancel(true);
+		let before = self.allow_cancel(true);
 		let outcome = self.control.run(work).await;
-		self.allow_cancel(false);
+		self.allow_cancel(before);
 		outcome
 	}
 
@@ -211,9 +211,11 @@ impl TaskHandle {
 		self.control.shield(work).await
 	}
 
-	/// For work that polls `check_cancelled` itself.
-	pub fn allow_cancel(&self, allowed: bool) {
-		self.update(|task| task.cancellable = allowed);
+	/// For work that polls `check_cancelled` itself. Returns what was allowed before.
+	pub fn allow_cancel(&self, allowed: bool) -> bool {
+		let mut before = false;
+		self.update(|task| before = std::mem::replace(&mut task.cancellable, allowed));
+		before
 	}
 
 	pub fn check_cancelled(&self) -> Result<()> {

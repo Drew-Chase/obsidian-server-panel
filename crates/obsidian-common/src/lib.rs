@@ -1,6 +1,7 @@
 mod cancel;
 mod child_env;
 mod demand;
+mod discard;
 mod error;
 mod events;
 mod ids;
@@ -10,6 +11,7 @@ mod tasks;
 
 pub use child_env::{installer_env, server_env};
 pub use demand::{DemandLease, TopicDemand};
+pub use discard::Unfinished;
 pub use error::{CommonError, Result};
 pub use events::{Event, EventBus};
 pub use ids::{InstanceId, UserId};

@@ -4,15 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use obsidian_common::{CommonError, Paths, Result, TaskHandle, server_env};
+use obsidian_common::{CommonError, Paths, Result, TaskHandle, Unfinished, server_env};
 use obsidian_java::JavaRuntime;
 use piston_mc::version_manifest::VersionManifest;
-use tokio::sync::mpsc;
 
 const CACHE_FOLDER: &str = "worldmap";
 const REPORT_NAME: &str = "blocks.json";
 const REPORT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-const PROGRESS_BUFFER: usize = 16;
 
 #[derive(Clone, Copy)]
 enum Artifact {
@@ -108,26 +106,23 @@ async fn download(version: &VersionManifest, artifact: Artifact, target: &Path, 
 	if let Some(parent) = target.parent() {
 		tokio::fs::create_dir_all(parent).await?;
 	}
-	let partial = target.with_extension("jar.partial");
-	let (tx, mut progress) = mpsc::channel(PROGRESS_BUFFER);
-	let fetch = async {
-		match artifact {
-			Artifact::Client => version.download_client(&partial, true, Some(tx)).await,
-			Artifact::Server => version.download_server(&partial, true, Some(tx)).await,
-		}
-	};
-	let report = async {
-		while let Some(update) = progress.recv().await {
+	let partial = Unfinished::new(target.with_extension("jar.partial"));
+	let path = partial.path();
+	obsidian_loaders::piston_download(
+		|progress| async move {
+			match artifact {
+				Artifact::Client => version.download_client(path, true, Some(progress)).await,
+				Artifact::Server => version.download_server(path, true, Some(progress)).await,
+			}
+		},
+		|update| {
 			let fraction = update.bytes_downloaded as f32 / update.bytes_to_download.max(1) as f32;
 			task.progress(fraction, format!("Downloading the Minecraft {} jar", artifact.label()));
-		}
-	};
-	let (result, ()) = tokio::join!(fetch, report);
-	if let Err(error) = result {
-		let _ = tokio::fs::remove_file(&partial).await;
-		return Err(CommonError::Other(format!("could not download the Minecraft {} jar: {error}", artifact.label())));
-	}
-	tokio::fs::rename(&partial, target).await?;
+		},
+	)
+	.await
+	.map_err(|error| CommonError::Other(format!("could not download the Minecraft {} jar: {error}", artifact.label())))?;
+	partial.commit(target).await?;
 	Ok(target.to_owned())
 }
 

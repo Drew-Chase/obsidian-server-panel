@@ -1,3 +1,4 @@
+use std::collections::hash_map::Entry;
 use std::path::Path;
 
 use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
@@ -29,6 +30,7 @@ impl InstanceManager {
 	pub async fn install_and_wait(&self, id: InstanceId) -> Result<()> {
 		let instance = self.get(id).await?;
 		let outcome = self.spawn_install(instance)?;
+		let _cancel = CancelInstall { manager: self, id };
 		outcome.await.map_err(|_| CommonError::Other("the install task ended without a result".into()))?
 	}
 
@@ -63,9 +65,10 @@ impl InstanceManager {
 	}
 
 	pub(crate) fn spawn_install(&self, instance: Instance) -> Result<InstallOutcome> {
-		if !self.installing().insert(instance.id) {
-			return Err(CommonError::Conflict("the server is already installing".into()));
-		}
+		match self.installing().entry(instance.id) {
+			Entry::Occupied(_) => return Err(CommonError::Conflict("the server is already installing".into())),
+			Entry::Vacant(slot) => slot.insert(None),
+		};
 		if let Err(error) = self.ensure_installable(instance.id) {
 			self.installing().remove(&instance.id);
 			return Err(error);
@@ -76,15 +79,17 @@ impl InstanceManager {
 			format!("Installing {}", instance.name),
 			Some(instance.owner_id),
 		);
+		self.installing().insert(instance.id, Some(task.clone()));
 		let manager = self.clone();
 		let (done, outcome) = oneshot::channel();
 		tokio::spawn(async move {
 			let id = instance.id;
-			let result = manager.install(&instance, &task).await;
+			let result = task.cancellable(manager.install(&instance, &task)).await;
 			manager.installing().remove(&id);
 			manager.publish_install_state(id);
 			match &result {
 				Ok(()) => task.finish(json!({ "instance_id": id })),
+				Err(CommonError::Cancelled) => task.fail(CommonError::Cancelled),
 				Err(error) => {
 					tracing::error!(%error, instance = id, "server installation failed");
 					task.fail(error);
@@ -163,6 +168,20 @@ pub(crate) async fn load_launch(dir: &Path) -> Result<Vec<String>> {
 	let mut args = serde_json::from_slice::<LaunchFile>(&bytes)?.args;
 	args.retain(|arg| arg != LEGACY_NOGUI);
 	Ok(args)
+}
+
+/// An install runs as its own task, so whoever waits for it has to stop it when they are cancelled.
+struct CancelInstall<'a> {
+	manager: &'a InstanceManager,
+	id: InstanceId,
+}
+
+impl Drop for CancelInstall<'_> {
+	fn drop(&mut self) {
+		if let Some(Some(install)) = self.manager.installing().get(&self.id) {
+			install.cancel();
+		}
+	}
 }
 
 #[cfg(test)]

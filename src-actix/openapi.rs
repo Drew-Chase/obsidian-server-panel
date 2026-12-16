@@ -84,6 +84,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 		crate::routes::serverpack::discard_draft,
 		crate::routes::serverpack::export_draft,
 		crate::routes::tasks::dismiss_task,
+		crate::routes::tasks::cancel_task,
 		crate::routes::java::list_runtimes,
 		crate::routes::java::available_runtimes,
 		crate::routes::java::requirement,

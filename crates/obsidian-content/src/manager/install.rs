@@ -74,14 +74,18 @@ impl ContentManager {
 		version_id: &str,
 		task: &TaskHandle,
 	) -> Result<(ProjectVersion, Vec<u8>)> {
-		task.progress(0.1, "Resolving version");
-		let version = provider.version(project_id, version_id).await?;
-		let url = version
-			.download_url
-			.as_deref()
-			.ok_or_else(|| CommonError::Conflict("this version must be downloaded manually".into()))?;
-		task.progress(0.3, "Downloading");
-		let bytes = http::download(&self.http, url).await?;
+		let work = async {
+			task.progress(0.1, "Resolving version");
+			let version = provider.version(project_id, version_id).await?;
+			let url = version
+				.download_url
+				.as_deref()
+				.ok_or_else(|| CommonError::Conflict("this version must be downloaded manually".into()))?;
+			task.progress(0.3, "Downloading");
+			let bytes = http::download(&self.http, url).await?;
+			Ok((version, bytes))
+		};
+		let (version, bytes) = task.cancellable(work).await?;
 		verify_checksums(&bytes, version.sha1.as_deref(), version.sha256.as_deref())?;
 		Ok((version, bytes))
 	}

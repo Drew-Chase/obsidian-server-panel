@@ -6,8 +6,10 @@ mod forge;
 mod http;
 pub mod import;
 mod paper;
+mod process;
 mod progress;
 mod purpur;
+mod retry;
 mod vanilla;
 mod versions;
 mod zlib;
@@ -20,6 +22,7 @@ use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 
 pub use progress::Stage;
+pub use retry::{http_client, lookup, piston_download, with_retries};
 pub use vanilla::version_manifest;
 pub use versions::validate_version;
 

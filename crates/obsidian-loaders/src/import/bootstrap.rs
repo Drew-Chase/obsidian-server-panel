@@ -9,14 +9,13 @@ use tokio::sync::mpsc;
 
 use super::ftb;
 use super::scripts::installed_scripts;
+use crate::process::ProcessTree;
 
 const RUN_LIMIT: Duration = Duration::from_secs(60 * 60);
 const LOG_PATH: [&str; 2] = ["logs", "bootstrap.log"];
 const SCRIPT_PROGRESS: f32 = 0.3;
 const INSTALLER_PROGRESS: f32 = 0.6;
 const LINE_CHARS: usize = 160;
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy)]
 enum Shell {
@@ -123,18 +122,15 @@ async fn run_child(
 		.envs(installer_env())
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
-		.stderr(Stdio::piped())
-		.kill_on_drop(true);
+		.stderr(Stdio::piped());
 	apply_java_env(&mut command, java)?;
-	#[cfg(windows)]
-	command.creation_flags(CREATE_NO_WINDOW);
-	let mut child = command.spawn().map_err(|error| spawn_error(&error, label))?;
+	let mut child = ProcessTree::spawn(command).map_err(|error| spawn_error(&error, label))?;
 	let mut log = open_log(dir, label).await?;
 	let (sender, mut lines) = mpsc::unbounded_channel::<String>();
-	if let Some(stdout) = child.stdout.take() {
+	if let Some(stdout) = child.stdout() {
 		tokio::spawn(pump(stdout, sender.clone()));
 	}
-	if let Some(stderr) = child.stderr.take() {
+	if let Some(stderr) = child.stderr() {
 		tokio::spawn(pump(stderr, sender.clone()));
 	}
 	drop(sender);
@@ -146,7 +142,6 @@ async fn run_child(
 	let status = match outcome {
 		Ok(status) => status?,
 		Err(_) => {
-			let _ = child.start_kill();
 			return Err(CommonError::Other(format!("{label} ran longer than {} minutes", RUN_LIMIT.as_secs() / 60)));
 		}
 	};

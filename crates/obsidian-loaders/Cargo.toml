@@ -5,9 +5,11 @@ edition = "2024"
 
 [dependencies]
 async-trait = { workspace = true }
+backon = { workspace = true }
 moka = { workspace = true }
 obsidian-common = { workspace = true }
 piston-mc = { workspace = true }
+process-wrap = { workspace = true, features = ["tokio1", "process-group", "job-object", "creation-flags"] }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

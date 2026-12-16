@@ -7,6 +7,8 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
+use crate::process::ProcessTree;
+
 const TAIL_LINES: usize = 20;
 const LINE_SCALE: f32 = 40.0;
 const REPORT_INTERVAL: Duration = Duration::from_millis(250);
@@ -37,18 +39,13 @@ impl<'a> Stage<'a> {
 }
 
 pub async fn run_observed(mut command: Command, stage: Stage<'_>) -> Result<()> {
-	let mut child = command
-		.env_clear()
-		.envs(installer_env())
-		.stdout(Stdio::piped())
-		.stderr(Stdio::piped())
-		.kill_on_drop(true)
-		.spawn()?;
+	command.env_clear().envs(installer_env()).stdout(Stdio::piped()).stderr(Stdio::piped());
+	let mut child = ProcessTree::spawn(command)?;
 	let (tx, mut lines) = mpsc::unbounded_channel::<String>();
-	if let Some(stdout) = child.stdout.take() {
+	if let Some(stdout) = child.stdout() {
 		tokio::spawn(forward(BufReader::new(stdout), tx.clone()));
 	}
-	if let Some(stderr) = child.stderr.take() {
+	if let Some(stderr) = child.stderr() {
 		tokio::spawn(forward(BufReader::new(stderr), tx.clone()));
 	}
 	drop(tx);

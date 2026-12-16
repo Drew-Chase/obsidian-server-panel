@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use futures_util::{StreamExt, stream};
-use obsidian_common::{CommonError, Result, TaskHandle, UserId};
+use obsidian_common::{CommonError, Result, TaskHandle, Unfinished, UserId};
 use serde_json::json;
 
 use super::decisions;
@@ -52,7 +52,7 @@ impl ContentManager {
 		let task_id = task.id();
 		let manager = self.clone();
 		tokio::spawn(async move {
-			match manager.run_analysis(owner, request, &task).await {
+			match task.cancellable(manager.run_analysis(owner, request, &task)).await {
 				Ok(draft_id) => task.finish(json!({ "draft_id": draft_id })),
 				Err(error) => task.fail(error),
 			}
@@ -79,13 +79,12 @@ impl ContentManager {
 			platform: request.platform,
 			project_id: request.project_id,
 		};
-		let built = self
+		let folder = Unfinished::new(&job.dir);
+		self
 			.build_draft(&job, provider.as_ref(), listing, archive_bytes, task)
-			.await;
-		if built.is_err() {
-			let _ = tokio::fs::remove_dir_all(&job.dir).await;
-		}
-		built.map(|()| job.id)
+			.await?;
+		folder.keep();
+		Ok(job.id)
 	}
 
 	async fn build_draft(

@@ -50,6 +50,7 @@ pub struct ArchiveJob {
 pub fn spawn(task: TaskHandle, job: ArchiveJob) {
 	tokio::task::spawn_blocking(move || {
 		let ArchiveJob { rel, sources, folder, dest, reservation } = job;
+		task.allow_cancel(true);
 		let outcome = run(&task, &sources, &folder, &dest);
 		drop(reservation);
 		match outcome {
@@ -119,13 +120,15 @@ impl<'a> Progress<'a> {
 		Self { task, total, done: 0, reported: 0.0, at: Instant::now() }
 	}
 
-	fn advance(&mut self, bytes: u64, name: &str) {
+	fn advance(&mut self, bytes: u64, name: &str) -> Result<()> {
+		self.task.check_cancelled()?;
 		self.done = self.done.saturating_add(bytes);
 		let fraction = self.fraction();
 		let moved = fraction - self.reported;
 		if moved >= PROGRESS_STEP || (moved > 0.0 && self.at.elapsed() >= PROGRESS_INTERVAL) {
 			self.emit(fraction, name);
 		}
+		Ok(())
 	}
 
 	fn finish(&mut self) {

@@ -1,0 +1,39 @@
+use std::future::Future;
+
+use obsidian_common::{CommonError, Result, TaskHandle, UserId};
+use obsidian_instances::{CreateInstance, Instance, InstanceManager};
+use serde_json::Value;
+
+use super::ContentManager;
+
+impl ContentManager {
+	/// Runs a task that creates a server. Cancelling it removes the server again.
+	pub(crate) async fn run_creation(&self, instances: &InstanceManager, task: &TaskHandle, work: impl Future<Output = Result<Value>>) {
+		match task.cancellable(work).await {
+			Ok(result) => task.finish(result),
+			Err(error) => {
+				if let (CommonError::Cancelled, Some(id)) = (&error, task.created())
+					&& let Err(error) = instances.discard(id).await
+				{
+					tracing::warn!(%error, instance = id, "could not remove the server of a cancelled install");
+				}
+				task.fail(error);
+			}
+		}
+	}
+
+	pub(crate) async fn create_instance(
+		&self,
+		instances: &InstanceManager,
+		request: CreateInstance,
+		owner: UserId,
+		task: &TaskHandle,
+	) -> Result<Instance> {
+		task.shield(async {
+			let instance = instances.create(request, owner).await?;
+			task.set_created(instance.id);
+			Ok(instance)
+		})
+		.await
+	}
+}

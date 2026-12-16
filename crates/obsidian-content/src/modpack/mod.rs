@@ -66,10 +66,7 @@ impl ContentManager {
 		let id = task.id();
 		let manager = self.clone();
 		tokio::spawn(async move {
-			match manager.run_modpack(&instances, owner, request, &task).await {
-				Ok(result) => task.finish(result),
-				Err(error) => task.fail(error),
-			}
+			manager.run_creation(&instances, &task, manager.run_modpack(&instances, owner, request, &task)).await;
 		});
 		Ok(id)
 	}
@@ -111,8 +108,9 @@ impl ContentManager {
 			files,
 			overrides,
 		} = pack;
-		let instance = instances
-			.create(
+		let instance = self
+			.create_instance(
+				instances,
 				CreateInstance {
 					name: request.name.unwrap_or(name),
 					accept_eula: request.accept_eula,
@@ -127,6 +125,7 @@ impl ContentManager {
 					defer_install: false,
 				},
 				owner,
+				task,
 			)
 			.await?;
 		let (instance_id, directory) = (instance.id, instance.directory);
@@ -153,7 +152,7 @@ impl ContentManager {
 		}
 		task.progress(0.95, "Applying overrides");
 		let target = directory.clone();
-		tokio::task::spawn_blocking(move || archive::extract_prefixes(&archive_bytes, &overrides, &target))
+		task.shield(tokio::task::spawn_blocking(move || archive::extract_prefixes(&archive_bytes, &overrides, &target)))
 			.await
 			.map_err(|error| CommonError::Other(error.to_string()))??;
 		Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": failed, "warnings": warnings }))

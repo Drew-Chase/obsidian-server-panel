@@ -87,7 +87,7 @@ pub async fn install_runtime(
 	let started = TaskStarted { task_id: task.id() };
 	let java = Arc::clone(&state.java);
 	tokio::spawn(async move {
-		match java.install(&component, &task).await {
+		match task.cancellable(java.install(&component, &task)).await {
 			Ok(runtime) => task.finish(serde_json::json!(runtime)),
 			Err(error) => task.fail(error),
 		}

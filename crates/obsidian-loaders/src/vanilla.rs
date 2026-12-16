@@ -3,16 +3,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use moka::future::Cache;
-use obsidian_common::{CommonError, Loader, Result, TaskHandle};
+use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished};
 use piston_mc::manifest_v2::{ManifestV2, ReleaseType};
 use piston_mc::version_manifest::VersionManifest;
-use tokio::sync::mpsc;
 
 use crate::progress::Stage;
-use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, unshare_error, upstream, validate_version};
+use crate::retry::{lookup, piston_download};
+use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, unshare_error, validate_version};
 
 const INDEX_TTL: Duration = Duration::from_secs(15 * 60);
-const PROGRESS_BUFFER: usize = 16;
 
 static INDEX: LazyLock<Cache<(), Arc<ManifestV2>>> =
 	LazyLock::new(|| Cache::builder().time_to_live(INDEX_TTL).build());
@@ -21,16 +20,14 @@ static INDEX: LazyLock<Cache<(), Arc<ManifestV2>>> =
 pub struct Vanilla;
 
 async fn index() -> Result<Arc<ManifestV2>> {
-	INDEX.try_get_with((), async { ManifestV2::fetch().await.map(Arc::new).map_err(upstream) }).await.map_err(unshare_error)
+	INDEX.try_get_with((), async { lookup(ManifestV2::fetch).await.map(Arc::new) }).await.map_err(unshare_error)
 }
 
 pub async fn version_manifest(mc_version: &str) -> Result<VersionManifest> {
 	validate_version(mc_version)?;
-	index()
+	let index = index().await?;
+	lookup(|| index.version(mc_version))
 		.await?
-		.version(mc_version)
-		.await
-		.map_err(upstream)?
 		.ok_or_else(|| CommonError::NotFound(format!("minecraft version {mc_version}")))
 }
 
@@ -76,16 +73,16 @@ impl ServerLoader for Vanilla {
 		tokio::fs::create_dir_all(&request.instance_dir).await?;
 		let target = request.instance_dir.join(SERVER_JAR);
 
-		let (tx, mut progress) = mpsc::channel(PROGRESS_BUFFER);
-		let download = version.download_server(&target, true, Some(tx));
-		let report = async {
-			while let Some(update) = progress.recv().await {
+		let partial = Unfinished::new(target.with_extension("jar.part"));
+		piston_download(
+			|progress| version.download_server(partial.path(), true, Some(progress)),
+			|update| {
 				let fraction = update.bytes_downloaded as f32 / update.bytes_to_download.max(1) as f32;
 				stage.report(fraction, "Downloading Minecraft server");
-			}
-		};
-		let (result, ()) = tokio::join!(download, report);
-		result.map_err(upstream)?;
+			},
+		)
+		.await?;
+		partial.commit(&target).await?;
 
 		finalize(request, LaunchSpec::jar(SERVER_JAR)).await
 	}

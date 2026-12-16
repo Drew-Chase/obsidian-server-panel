@@ -31,13 +31,12 @@ impl ContentManager {
 		let manager = self.clone();
 		let id = id.to_owned();
 		tokio::spawn(async move {
-			match manager.run_export(&instances, owner, draft, request, &task).await {
-				Ok(result) => {
-					manager.drafts.remove(&id);
-					task.finish(result);
-				}
-				Err(error) => task.fail(error),
-			}
+			let work = async {
+				let result = manager.run_export(&instances, owner, draft, request, &task).await?;
+				manager.drafts.remove(&id);
+				Ok(result)
+			};
+			manager.run_creation(&instances, &task, work).await;
 		});
 		Ok(task_id)
 	}
@@ -57,8 +56,9 @@ impl ContentManager {
 			"" => draft.result.pack_name.clone(),
 			name => name.to_owned(),
 		};
-		let instance = instances
-			.create(
+		let instance = self
+			.create_instance(
+				instances,
 				CreateInstance {
 					name,
 					accept_eula: request.accept_eula,
@@ -73,6 +73,7 @@ impl ContentManager {
 					defer_install: false,
 				},
 				owner,
+				task,
 			)
 			.await?;
 		let (instance_id, directory) = (instance.id, instance.directory);
@@ -106,7 +107,7 @@ impl ContentManager {
 		let prefixes = draft.overrides.clone();
 		let target = directory.clone();
 		let keep_folders = folders.clone();
-		tokio::task::spawn_blocking(move || {
+		task.shield(tokio::task::spawn_blocking(move || {
 			archive::extract_prefixes_where(&archive_bytes, &prefixes, &target, |relative| {
 				let folder = relative.split('/').next().unwrap_or_default();
 				!relative.contains('/')
@@ -115,7 +116,7 @@ impl ContentManager {
 						.copied()
 						.unwrap_or(!EXCLUDED_FOLDERS.contains(&folder))
 			})
-		})
+		}))
 		.await
 		.map_err(|error| CommonError::Other(error.to_string()))??;
 		for (view, keep) in draft.result.mods.iter().zip(&include) {

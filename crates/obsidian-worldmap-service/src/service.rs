@@ -436,13 +436,18 @@ impl WorldMapService {
 
 	async fn run_build(&self, instance: &Instance, settings: &WorldMapSettings, mode: BuildMode, task: &TaskHandle) -> Result<job::Outcome> {
 		let minecraft = instance.mc_version.as_str();
-		let client_jar = jars::client_jar(&self.paths, minecraft, settings.consent, task).await?;
-		let server_jar = jars::server_jar(&self.paths, minecraft, settings.consent, task).await?;
+		task.allow_cancel(true);
 		let blocks_report = jars::blocks_report_path(&self.paths, minecraft);
-		if !jars::is_file(&blocks_report).await {
-			let java = self.java.runtime_for_mc(minecraft).await?;
-			jars::generate_blocks_report(&self.paths, minecraft, &server_jar, &java, task).await?;
-		}
+		let prepare = async {
+			let client_jar = jars::client_jar(&self.paths, minecraft, settings.consent, task).await?;
+			let server_jar = jars::server_jar(&self.paths, minecraft, settings.consent, task).await?;
+			if !jars::is_file(&blocks_report).await {
+				let java = self.java.runtime_for_mc(minecraft).await?;
+				jars::generate_blocks_report(&self.paths, minecraft, &server_jar, &java, task).await?;
+			}
+			Ok((client_jar, server_jar))
+		};
+		let (client_jar, server_jar) = task.cancellable(prepare).await?;
 		let mod_jars = mod_jars(&instance.directory).await?;
 		let sources = Sources {
 			client_jar,
@@ -465,8 +470,13 @@ impl WorldMapService {
 			viewers: Arc::clone(&self.viewers),
 		};
 		let progress = task.clone();
-		let outcome = background::spawn(move || job::run(job, &mut |fraction, message| progress.progress(fraction, message))).await?;
+		let outcome = background::spawn(move || job::run(job, &mut |fraction, message| {
+			progress.progress(fraction, message);
+			progress.check_cancelled().is_ok()
+		}))
+		.await?;
 		state::save(&map_dir, &outcome.state).await?;
+		task.check_cancelled()?;
 		Ok(outcome)
 	}
 }

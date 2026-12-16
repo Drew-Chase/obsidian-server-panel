@@ -95,6 +95,7 @@ strum = { version = "0.28", features = ["derive"] }
 tar = "0.4"
 thiserror = "2"
 tokio-util = "0.7"
+backon = { version = "1", default-features = false, features = ["tokio-sleep"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util", "signal", "net"] }
 tracing = { version = "0.1", features = ["max_level_trace"] }
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
@@ -118,7 +119,7 @@ encoding_rs = "0.8"
 java-properties = "2"
 local-ip-address = "0.6"
 lz4_flex = "0.12"
-process-wrap = { version = "10", default-features = false, features = ["std", "process-session"] }
+process-wrap = { version = "11", default-features = false, features = ["std", "process-session"] }
 sysinfo = "0.40"
 
 [dependencies]

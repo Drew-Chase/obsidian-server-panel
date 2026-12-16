@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use async_trait::async_trait;
-use obsidian_common::{CommonError, Loader, Result, TaskHandle};
+use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished};
 use tokio::process::Command;
 
 use crate::http::{download, get_text};
 use crate::progress::{Stage, run_observed};
 use crate::versions::{parse_spigot_index, validate_version};
-use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, is_file};
+use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, is_file, upstream};
 
 const BUILD_TOOLS_URL: &str = "https://github.com/SpigotMC/BuildTools/releases/latest/download/BuildTools.jar";
 const VERSIONS_URL: &str = "https://hub.spigotmc.org/versions/";
@@ -44,10 +44,9 @@ impl BuildTools {
 		if let Some(parent) = built.parent() {
 			tokio::fs::create_dir_all(parent).await?;
 		}
-		let staged = built.with_extension(format!("{}.part", stage.task_id()));
-		tokio::fs::copy(&produced, &staged).await?;
-		tokio::fs::rename(&staged, built).await?;
-		Ok(())
+		let staged = Unfinished::new(built.with_extension(format!("{}.part", stage.task_id())));
+		tokio::fs::copy(&produced, staged.path()).await?;
+		Ok(staged.commit(built).await?)
 	}
 }
 
@@ -96,13 +95,10 @@ impl ServerLoader for BuildTools {
 			ensure_git().await?;
 			let tool = ensure_build_tools(&request.cache_dir, stage.part(0.0, 0.05)).await?;
 			let work = request.cache_dir.join("buildtools").join("work").join(format!("{}-{mc}-{}", self.prefix(), stage.task_id()));
-			tokio::fs::create_dir_all(&work).await?;
-
-			let result = self.build(request, &tool, &work, &built, stage.part(0.05, 0.9)).await;
-			if let Err(error) = tokio::fs::remove_dir_all(&work).await {
-				tracing::warn!(%error, path = %work.display(), "failed to remove BuildTools work directory");
-			}
-			result?;
+			let work = Unfinished::new(work);
+			tokio::fs::create_dir_all(work.path()).await?;
+			self.build(request, &tool, work.path(), &built, stage.part(0.05, 0.9)).await?;
+			tokio::task::spawn_blocking(move || drop(work)).await.map_err(upstream)?;
 		}
 
 		tokio::fs::create_dir_all(&request.instance_dir).await?;

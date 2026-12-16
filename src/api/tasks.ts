@@ -15,6 +15,7 @@ export interface TaskView {
   message: string;
   result: Record<string, unknown> | null;
   error: string | null;
+  cancellable: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -63,6 +64,14 @@ export function useTasks() {
 export function useTaskById(taskId: number | null): TaskView | undefined {
   const { data } = useTasks();
   return taskId === null ? undefined : data?.find((entry) => entry.id === taskId);
+}
+
+export function wasCancelled(task: TaskView): boolean {
+  return task.status === "failed" && task.error === "cancelled";
+}
+
+export function useCancelTask() {
+  return useMutation({ mutationFn: (id: number) => api.post(`/tasks/${id}/cancel`) });
 }
 
 export function useDismissTask() {

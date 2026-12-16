@@ -65,10 +65,7 @@ impl ContentManager {
 		let task_id = task.id();
 		let manager = self.clone();
 		tokio::spawn(async move {
-			match manager.run_import(&instances, owner, &id, request, &task).await {
-				Ok(result) => task.finish(result),
-				Err(error) => task.fail(error),
-			}
+			manager.run_creation(&instances, &task, manager.run_import(&instances, owner, &id, request, &task)).await;
 		});
 		Ok(task_id)
 	}
@@ -114,8 +111,9 @@ impl ContentManager {
 		let launch = launch_arguments(&analysis, request.launch_index)?;
 
 		task.progress(0.1, "Creating instance");
-		let instance = instances
-			.create(
+		let instance = self
+			.create_instance(
+				instances,
 				CreateInstance {
 					name,
 					loader,
@@ -130,6 +128,7 @@ impl ContentManager {
 					defer_install: true,
 				},
 				owner,
+				task,
 			)
 			.await?;
 		let (instance_id, directory) = (instance.id, instance.directory);
@@ -138,7 +137,7 @@ impl ContentManager {
 		}
 		task.progress(0.2, "Extracting server files");
 		let target = directory.clone();
-		tokio::task::spawn_blocking(move || archive::extract_all(&bytes, &target))
+		task.shield(tokio::task::spawn_blocking(move || archive::extract_all(&bytes, &target)))
 			.await
 			.map_err(|error| CommonError::Other(error.to_string()))??;
 		if let Some(args) = &launch {

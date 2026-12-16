@@ -259,7 +259,7 @@ async fn stream_zip(file_name: &str, sources: Vec<PathBuf>, folder: PathBuf) -> 
 	let plan = blocking(move || stored_zip::collect(&sources, &folder, &[])).await?;
 	let (writer, body) = streaming::channel();
 	tokio::task::spawn_blocking(move || {
-		if let Err(error) = stored_zip::write_stream(writer, &plan.entries, |_, _| {}) {
+		if let Err(error) = stored_zip::write_stream(writer, &plan.entries, |_, _| Ok(())) {
 			tracing::warn!(%error, "zip download aborted");
 		}
 	});

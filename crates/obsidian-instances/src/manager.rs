@@ -1,9 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
-use obsidian_common::{CommonError, EventBus, InstanceId, Loader, Paths, Result, TaskRegistry, UserId};
+use obsidian_common::{CommonError, EventBus, InstanceId, Loader, Paths, Result, TaskHandle, TaskRegistry, UserId};
 use obsidian_db::Db;
 use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
@@ -23,6 +24,8 @@ const DEFAULT_MEMORY_MIN_MB: u32 = 1024;
 const DEFAULT_MEMORY_MAX_MB: u32 = 2048;
 const MAX_NAME_CHARS: usize = 64;
 const CONSOLE_TAP_CAPACITY: usize = 4096;
+const DISCARD_WAIT: Duration = Duration::from_secs(30);
+const DISCARD_POLL: Duration = Duration::from_millis(50);
 
 pub type ReplayFilter = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -35,7 +38,7 @@ pub struct InstanceManager {
 	pub(crate) java: Arc<JavaManager>,
 	pub(crate) upnp: Arc<UpnpManager>,
 	pub(crate) live: Arc<Mutex<HashMap<InstanceId, Live>>>,
-	pub(crate) installing: Arc<Mutex<HashSet<InstanceId>>>,
+	pub(crate) installing: Arc<Mutex<HashMap<InstanceId, Option<TaskHandle>>>>,
 	pub(crate) operations: Operations,
 	pub(crate) monitor: Arc<AtomicBool>,
 	pub(crate) restarts: Restarts,
@@ -315,6 +318,18 @@ impl InstanceManager {
 		}
 	}
 
+	/// Removes a server whose creation was cancelled, after stopping the install that may still be running for it.
+	pub async fn discard(&self, id: InstanceId) -> Result<()> {
+		if let Some(Some(install)) = self.installing().get(&id) {
+			install.cancel();
+		}
+		let deadline = tokio::time::Instant::now() + DISCARD_WAIT;
+		while self.is_installing(id) && tokio::time::Instant::now() < deadline {
+			tokio::time::sleep(DISCARD_POLL).await;
+		}
+		self.delete(id).await
+	}
+
 	pub fn instance_dir(&self, id: InstanceId) -> PathBuf {
 		self.paths.instance_dir(id)
 	}
@@ -323,12 +338,12 @@ impl InstanceManager {
 		self.live.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
-	pub(crate) fn installing(&self) -> MutexGuard<'_, HashSet<InstanceId>> {
+	pub(crate) fn installing(&self) -> MutexGuard<'_, HashMap<InstanceId, Option<TaskHandle>>> {
 		self.installing.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
 	pub(crate) fn is_installing(&self, id: InstanceId) -> bool {
-		self.installing().contains(&id)
+		self.installing().contains_key(&id)
 	}
 
 	async fn upnp_default(&self) -> Result<bool> {

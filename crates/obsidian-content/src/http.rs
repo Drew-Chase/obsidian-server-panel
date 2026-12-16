@@ -1,5 +1,4 @@
 use std::fmt::Display;
-use std::time::Duration;
 
 use obsidian_common::{CommonError, Result};
 use reqwest::{RequestBuilder, StatusCode, Url};
@@ -12,12 +11,7 @@ const USER_AGENT: &str = concat!(
 );
 
 pub fn client() -> reqwest::Client {
-	reqwest::Client::builder()
-		.user_agent(USER_AGENT)
-		.connect_timeout(Duration::from_secs(15))
-		.timeout(Duration::from_secs(600))
-		.build()
-		.expect("HTTP client configuration is valid")
+	obsidian_loaders::http_client(USER_AGENT)
 }
 
 pub fn upstream(error: impl Display) -> CommonError {
@@ -38,24 +32,26 @@ pub fn segment(value: &str) -> Result<&str> {
 }
 
 pub async fn json<T: DeserializeOwned>(request: RequestBuilder) -> Result<T> {
-	checked(request).await?.json().await.map_err(upstream)
+	serde_json::from_slice(&bytes(request).await?).map_err(upstream)
 }
 
 pub async fn bytes(request: RequestBuilder) -> Result<Vec<u8>> {
-	checked(request).await?.bytes().await.map(Vec::from).map_err(upstream)
+	let (client, request) = request.build_split();
+	let request = request.map_err(upstream)?;
+	let attempt = || {
+		let request = request.try_clone().expect("provider requests have no streaming body");
+		let client = &client;
+		async move { client.execute(request).await?.error_for_status()?.bytes().await }
+	};
+	obsidian_loaders::with_retries(attempt).await.map(Vec::from).map_err(|error| match error.status() {
+		Some(StatusCode::NOT_FOUND) => CommonError::NotFound("content not found on provider".into()),
+		Some(status) => upstream(format!("HTTP {status}")),
+		None => upstream(error),
+	})
 }
 
 pub async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
 	bytes(client.get(url)).await
-}
-
-async fn checked(request: RequestBuilder) -> Result<reqwest::Response> {
-	let response = request.send().await.map_err(upstream)?;
-	match response.status() {
-		StatusCode::NOT_FOUND => Err(CommonError::NotFound("content not found on provider".into())),
-		status if status.is_success() => Ok(response),
-		status => Err(upstream(format!("HTTP {status}"))),
-	}
 }
 
 pub fn endpoint(base: &str, segments: &[&str]) -> Result<Url> {

@@ -71,7 +71,7 @@ pub fn collect(sources: &[PathBuf], base: &Path, excluded: &[PathBuf]) -> Result
 
 /// Stored members, with sizes and CRC patched into each local header once the member is written, so
 /// no data descriptor follows the data.
-pub fn write_file<W: Write + Seek>(out: W, entries: &[ZipEntry], on_read: impl FnMut(u64, &str)) -> Result<W> {
+pub fn write_file<W: Write + Seek>(out: W, entries: &[ZipEntry], on_read: impl FnMut(u64, &str) -> Result<()>) -> Result<W> {
 	let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(BUFFER, out));
 	write_members(&mut zip, entries, |size| stored().large_file(size >= LARGE_FILE), on_read)?;
 	let buffered = zip.finish().map_err(zip_err)?;
@@ -82,7 +82,7 @@ pub fn write_file<W: Write + Seek>(out: W, entries: &[ZipEntry], on_read: impl F
 /// Members are deflated at level 1, because zip 9.8.1 rejects level 0 and streaming readers such as
 /// Java's ZipInputStream reject stored members with data descriptors. Level 1 costs about 85 times the
 /// CPU of storing on incompressible data.
-pub fn write_stream<W: Write>(out: W, entries: &[ZipEntry], on_read: impl FnMut(u64, &str)) -> Result<W> {
+pub fn write_stream<W: Write>(out: W, entries: &[ZipEntry], on_read: impl FnMut(u64, &str) -> Result<()>) -> Result<W> {
 	let mut zip = zip::ZipWriter::new_stream(BufWriter::with_capacity(BUFFER, out));
 	write_members(&mut zip, entries, |size| deflated().large_file(size >= LARGE_FILE), on_read)?;
 	let buffered = zip.finish().map_err(zip_err)?.into_inner();
@@ -93,7 +93,7 @@ fn write_members<W: Write + Seek>(
 	zip: &mut zip::ZipWriter<W>,
 	entries: &[ZipEntry],
 	member_options: impl Fn(u64) -> SimpleFileOptions,
-	mut on_read: impl FnMut(u64, &str),
+	mut on_read: impl FnMut(u64, &str) -> Result<()>,
 ) -> Result<()> {
 	let mut buffer = vec![0; BUFFER];
 	for entry in entries {
@@ -105,7 +105,7 @@ fn write_members<W: Write + Seek>(
 		match &entry.content {
 			Some(content) => {
 				zip.write_all(content)?;
-				on_read(content.len() as u64, &entry.name);
+				on_read(content.len() as u64, &entry.name)?;
 			}
 			None => copy_member(zip, &entry.path, &entry.name, &mut buffer, &mut on_read)?,
 		}
@@ -119,7 +119,7 @@ fn copy_member(
 	path: &Path,
 	name: &str,
 	buffer: &mut [u8],
-	on_read: &mut impl FnMut(u64, &str),
+	on_read: &mut impl FnMut(u64, &str) -> Result<()>,
 ) -> Result<()> {
 	let mut source = File::open(path)?;
 	loop {
@@ -130,7 +130,7 @@ fn copy_member(
 			Err(error) => return Err(error.into()),
 		};
 		out.write_all(&buffer[..read])?;
-		on_read(read as u64, name);
+		on_read(read as u64, name)?;
 	}
 }
 
@@ -211,7 +211,10 @@ mod tests {
 	fn file_output_is_stored_with_sizes_in_local_headers() {
 		let (_dir, plan) = sample_plan();
 		let mut reported = 0;
-		let bytes = write_file(Cursor::new(Vec::new()), &plan.entries, |read, _| reported += read).unwrap().into_inner();
+		let bytes = write_file(Cursor::new(Vec::new()), &plan.entries, |read, _| {
+			reported += read;
+			Ok(())
+		}).unwrap().into_inner();
 
 		assert_eq!(reported, plan.bytes);
 		let header = first_local_header(&bytes);
@@ -224,7 +227,7 @@ mod tests {
 	#[test]
 	fn streamed_output_is_deflated_with_data_descriptors() {
 		let (_dir, plan) = sample_plan();
-		let bytes = write_stream(Cursor::new(Vec::new()), &plan.entries, |_, _| {}).unwrap().into_inner();
+		let bytes = write_stream(Cursor::new(Vec::new()), &plan.entries, |_, _| Ok(())).unwrap().into_inner();
 
 		let header = first_local_header(&bytes);
 		assert_eq!(header.method, 8);

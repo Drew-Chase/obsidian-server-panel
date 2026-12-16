@@ -2,7 +2,7 @@ import { cn } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import { formatDistanceToNow } from "date-fns";
 import { Link } from "react-router";
-import type { TaskStatus, TaskView } from "../../api/tasks";
+import { useCancelTask, wasCancelled, type TaskStatus, type TaskView } from "../../api/tasks";
 import { Chip } from "../../components/ui/Chip";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { ProgressBar } from "../../components/ui/ProgressBar";
@@ -19,6 +19,8 @@ function instanceLink(task: TaskView): string | null {
   return typeof id === "number" ? `/instances/${id}` : null;
 }
 
+const CANCELLED: (typeof STATUS)[TaskStatus] = { label: "Cancelled", tone: "neutral", icon: "lucide:ban", badge: "bg-raised text-ink-2" };
+
 interface TaskCardProps {
   task: TaskView;
   dismissing: boolean;
@@ -27,7 +29,9 @@ interface TaskCardProps {
 }
 
 export function TaskCard({ task, dismissing, onDismiss, onNavigate }: TaskCardProps) {
-  const status = STATUS[task.status];
+  const cancel = useCancelTask();
+  const cancelled = wasCancelled(task);
+  const status = cancelled ? CANCELLED : STATUS[task.status];
   const running = task.status === "running";
   const link = instanceLink(task);
   const detail = running ? task.message : task.status === "finished" ? "Completed" : null;
@@ -59,6 +63,11 @@ export function TaskCard({ task, dismissing, onDismiss, onNavigate }: TaskCardPr
                 Open
               </Link>
             )}
+            {running && task.cancellable && (
+              <GhostButton size="sm" isDisabled={cancel.isPending} onPress={() => cancel.mutate(task.id)}>
+                Cancel
+              </GhostButton>
+            )}
             {!running && (
               <GhostButton size="sm" isDisabled={dismissing} onPress={onDismiss}>
                 Dismiss
@@ -74,7 +83,8 @@ export function TaskCard({ task, dismissing, onDismiss, onNavigate }: TaskCardPr
           </div>
         )}
         {detail && <p className="text-sm text-ink-2">{detail}</p>}
-        {task.error && (
+        {cancel.isError && running && <p className="text-xs text-rose">{cancel.error.message}</p>}
+        {task.error && !cancelled && (
           <pre className="rounded-control border border-rose/30 bg-rose/10 p-2.5 font-mono text-xs whitespace-pre-wrap text-rose">
             {task.error}
           </pre>

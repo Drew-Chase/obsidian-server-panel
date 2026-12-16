@@ -65,7 +65,7 @@ impl ContentManager {
 			let lock = self.match_lock(instance_id);
 			let _guard = lock.lock().await;
 			store::reset(pool, instance_id).await?;
-			self.link_pending(instance_id).await?;
+			task.cancellable(self.link_pending(instance_id)).await?;
 			let after = store::unlinked(pool, instance_id).await?;
 			Ok(MatchSummary {
 				checked: before,

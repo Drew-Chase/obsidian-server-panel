@@ -37,9 +37,11 @@ pub(crate) fn build(
 	let scanned = scan(source, &excludes)?;
 	let total = scanned.iter().filter(|item| !item.dir).count();
 	let done = AtomicUsize::new(0);
+	let allowed_before = task.allow_cancel(true);
 	let stored = scanned
 		.into_par_iter()
 		.map(|item| -> Result<Option<Entry>> {
+			task.check_cancelled()?;
 			if item.dir {
 				return Ok(Some(Entry { path: item.path, dir: true, size: 0, chunks: Vec::new() }));
 			}
@@ -50,8 +52,10 @@ pub(crate) fn build(
 			}
 			Ok(stored.map(|(chunks, size)| Entry { path: item.path, dir: false, size, chunks }))
 		})
-		.collect::<Result<Vec<Option<Entry>>>>()?;
-	let mut entries: Vec<Entry> = stored.into_iter().flatten().collect();
+		.collect::<Result<Vec<Option<Entry>>>>();
+	task.allow_cancel(allowed_before);
+	task.check_cancelled()?;
+	let mut entries: Vec<Entry> = stored?.into_iter().flatten().collect();
 	entries.sort_unstable_by(|a, b| a.path.cmp(&b.path));
 	let file_count = entries.iter().filter(|entry| !entry.dir).count() as u64;
 	let size_bytes = entries.iter().map(|entry| entry.size).sum();

@@ -29,7 +29,7 @@ impl ResponseError for ApiError {
 			Self::Common(CommonError::NotFound(_)) => StatusCode::NOT_FOUND,
 			Self::Common(CommonError::Invalid(_)) => StatusCode::BAD_REQUEST,
 			Self::Common(CommonError::Forbidden(_)) => StatusCode::FORBIDDEN,
-			Self::Common(CommonError::Conflict(_)) => StatusCode::CONFLICT,
+			Self::Common(CommonError::Conflict(_) | CommonError::Cancelled) => StatusCode::CONFLICT,
 			Self::Common(CommonError::NotImplemented(_)) => StatusCode::NOT_IMPLEMENTED,
 			Self::Common(_) => StatusCode::INTERNAL_SERVER_ERROR,
 		}

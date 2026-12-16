@@ -24,22 +24,20 @@ impl ContentManager {
 		let id = task.id();
 		let manager = self.clone();
 		tokio::spawn(async move {
-			let outcome = match manager.provider(request.platform) {
-				Ok(provider) => {
-					manager
-						.prepare_server_pack(
-							owner,
-							request.platform,
-							provider.as_ref(),
-							&request.project_id,
-							&request.version_id,
-							&task,
-						)
-						.await
-				}
-				Err(error) => Err(error),
+			let work = async {
+				let provider = manager.provider(request.platform)?;
+				manager
+					.prepare_server_pack(
+						owner,
+						request.platform,
+						provider.as_ref(),
+						&request.project_id,
+						&request.version_id,
+						&task,
+					)
+					.await
 			};
-			match outcome {
+			match task.cancellable(work).await {
 				Ok((prepared_id, server)) => task.finish(json!({
 					"prepared_id": prepared_id,
 					"bootstrap": server.bootstrap,
@@ -167,8 +165,9 @@ impl ContentManager {
 			.filter(|name| !name.trim().is_empty())
 			.unwrap_or_else(|| server.name.clone());
 		task.progress(0.1, "Creating instance");
-		let instance = instances
-			.create(
+		let instance = self
+			.create_instance(
+				instances,
 				CreateInstance {
 					name,
 					accept_eula: request.accept_eula,
@@ -183,6 +182,7 @@ impl ContentManager {
 					defer_install: true,
 				},
 				owner,
+				task,
 			)
 			.await?;
 		let (instance_id, directory) = (instance.id, instance.directory);
@@ -192,7 +192,7 @@ impl ContentManager {
 		instances.acknowledge_scripts(instance_id, &digest, owner).await?;
 		task.progress(0.2, "Extracting server files");
 		let target = directory.clone();
-		tokio::task::spawn_blocking(move || archive::extract_all(&archive, &target))
+		task.shield(tokio::task::spawn_blocking(move || archive::extract_all(&archive, &target)))
 			.await
 			.map_err(|error| CommonError::Other(error.to_string()))??;
 		task.progress(0.3, "Running the server installer");
@@ -228,8 +228,9 @@ impl ContentManager {
 			.filter(|name| !name.trim().is_empty())
 			.unwrap_or(pack.name);
 		task.progress(0.1, "Creating instance");
-		let instance = instances
-			.create(
+		let instance = self
+			.create_instance(
+				instances,
 				CreateInstance {
 					name,
 					accept_eula: request.accept_eula,
@@ -244,6 +245,7 @@ impl ContentManager {
 					defer_install: true,
 				},
 				owner,
+				task,
 			)
 			.await?;
 		let (instance_id, directory) = (instance.id, instance.directory);
@@ -251,15 +253,21 @@ impl ContentManager {
 			.apply_branding(instances, instance_id, provider.as_ref(), &request.project_id)
 			.await;
 		task.progress(0.2, "Extracting server pack");
-		let installed = self.register_standard_pack(instance_id, &directory, archive).await?;
+		let installed = self.register_standard_pack(instance_id, &directory, archive, task).await?;
 		task.progress(0.6, "Installing server");
 		instances.install_and_wait(instance_id).await?;
 		Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": [], "warnings": warnings }))
 	}
 
-	async fn register_standard_pack(&self, instance_id: i64, directory: &Path, archive: Vec<u8>) -> Result<usize> {
+	async fn register_standard_pack(
+		&self,
+		instance_id: i64,
+		directory: &Path,
+		archive: Vec<u8>,
+		task: &TaskHandle,
+	) -> Result<usize> {
 		let target = directory.to_path_buf();
-		let written = tokio::task::spawn_blocking(move || archive::extract_server_pack(&archive, &target))
+		let written = task.shield(tokio::task::spawn_blocking(move || archive::extract_server_pack(&archive, &target)))
 			.await
 			.map_err(|error| CommonError::Other(error.to_string()))??;
 		let mut installed = 0;
