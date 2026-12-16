@@ -23,6 +23,7 @@ impl From<SnapshotRow> for SnapshotInfo {
 			file_count: row.file_count.max(0) as u64,
 			size_bytes: row.size_bytes.max(0) as u64,
 			created_at: DateTime::from_timestamp(row.created_at, 0).unwrap_or(DateTime::<Utc>::UNIX_EPOCH),
+			damaged: false,
 		}
 	}
 }

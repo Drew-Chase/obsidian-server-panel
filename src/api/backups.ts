@@ -9,6 +9,7 @@ export interface SnapshotInfo {
   file_count: number;
   size_bytes: number;
   created_at: string;
+  damaged: boolean;
 }
 
 export interface TreeEntry {

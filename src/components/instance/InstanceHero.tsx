@@ -59,7 +59,7 @@ export function InstanceIdentity({ view }: { view: InstanceView }) {
 
 function backupSummary(snapshots: SnapshotInfo[] | undefined): string | undefined {
   if (!snapshots) return undefined;
-  const latest = snapshots[0];
+  const latest = snapshots.find((snapshot) => !snapshot.damaged);
   if (!latest) return "no backups yet";
   return `${formatBytes(latest.size_bytes)} · last backup ${formatDistanceToNow(new Date(latest.created_at), { addSuffix: true })}`;
 }

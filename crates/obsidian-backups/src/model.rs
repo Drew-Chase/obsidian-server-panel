@@ -11,6 +11,8 @@ pub struct SnapshotInfo {
 	pub file_count: u64,
 	pub size_bytes: u64,
 	pub created_at: DateTime<Utc>,
+	/// The manifest on disk cannot be read, so the snapshot can only be deleted.
+	pub damaged: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

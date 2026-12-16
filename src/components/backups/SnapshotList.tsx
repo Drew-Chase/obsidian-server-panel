@@ -27,29 +27,36 @@ export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrow
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <span className="truncate font-mono text-xs text-ink-1">{snapshot.id.slice(0, 16)}</span>
-              <Chip tone={labelTone(snapshot.label)}>{snapshot.label}</Chip>
+              <Chip tone={snapshot.damaged ? "rose" : labelTone(snapshot.label)}>{snapshot.label}</Chip>
             </div>
             <p className="font-mono text-[11px] text-ink-3">
-              {formatDateTime(snapshot.created_at)} · {snapshot.file_count} files · {formatBytes(snapshot.size_bytes)}
+              {formatDateTime(snapshot.created_at)}{" "}
+              {snapshot.damaged
+                ? "· Can't be restored because its index is unreadable. Delete it to free the space."
+                : `· ${snapshot.file_count} files · ${formatBytes(snapshot.size_bytes)}`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <GhostButton size="sm" onPress={() => onBrowse(snapshot.id)}>
-              Browse
-            </GhostButton>
-            <a
-              href={snapshotDownloadUrl(instanceId, snapshot.id)}
-              download
-              className="inline-flex h-8 items-center rounded-control border border-line-strong bg-input px-3 text-sm font-medium text-ink-1 hover:bg-raised"
-            >
-              Zip
-            </a>
-            <ConfirmButton
-              label="Restore"
-              confirmLabel="Confirm restore"
-              isDisabled={disabled}
-              onConfirm={() => onRestore(snapshot.id)}
-            />
+            {!snapshot.damaged && (
+              <>
+                <GhostButton size="sm" onPress={() => onBrowse(snapshot.id)}>
+                  Browse
+                </GhostButton>
+                <a
+                  href={snapshotDownloadUrl(instanceId, snapshot.id)}
+                  download
+                  className="inline-flex h-8 items-center rounded-control border border-line-strong bg-input px-3 text-sm font-medium text-ink-1 hover:bg-raised"
+                >
+                  Zip
+                </a>
+                <ConfirmButton
+                  label="Restore"
+                  confirmLabel="Confirm restore"
+                  isDisabled={disabled}
+                  onConfirm={() => onRestore(snapshot.id)}
+                />
+              </>
+            )}
             <ConfirmButton
               label="Delete"
               confirmLabel="Confirm delete"

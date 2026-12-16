@@ -2,9 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use chrono::Utc;
+use chrono::{DateTime, NaiveDateTime, Utc};
 use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
 use obsidian_db::Db;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
@@ -17,12 +17,14 @@ use crate::{index, restore, retention, snapshot};
 
 const CHUNKS_DIR: &str = "chunks";
 const SNAPSHOTS_DIR: &str = "snapshots";
+const SNAPSHOT_STAMP: &str = "%Y%m%d%H%M%S";
 
 #[derive(Clone)]
 pub struct BackupStore {
 	root: Arc<PathBuf>,
 	db: Db,
 	locks: Arc<Mutex<HashMap<InstanceId, Locks>>>,
+	damaged: Arc<Mutex<HashMap<InstanceId, Vec<SnapshotInfo>>>>,
 }
 
 #[derive(Clone, Default)]
@@ -44,7 +46,7 @@ impl BackupStore {
 	pub async fn open(root: impl Into<PathBuf>, db: Db) -> Result<Self> {
 		let root = root.into();
 		tokio::fs::create_dir_all(&root).await?;
-		let store = Self { root: Arc::new(root), db, locks: Arc::default() };
+		let store = Self { root: Arc::new(root), db, locks: Arc::default(), damaged: Arc::default() };
 		store.reconcile().await?;
 		Ok(store)
 	}
@@ -78,7 +80,10 @@ impl BackupStore {
 	}
 
 	pub async fn list(&self, instance: InstanceId) -> Result<Vec<SnapshotInfo>> {
-		index::list(self.db.pool(), instance).await
+		let mut snapshots = index::list(self.db.pool(), instance).await?;
+		snapshots.extend(self.damaged().get(&instance).into_iter().flatten().cloned());
+		snapshots.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
+		Ok(snapshots)
 	}
 
 	pub async fn get(&self, instance: InstanceId, id: &str) -> Result<SnapshotInfo> {
@@ -134,7 +139,9 @@ impl BackupStore {
 
 	pub async fn delete(&self, instance: InstanceId, id: &str) -> Result<()> {
 		manifest::check_id(id)?;
-		index::find(self.db.pool(), instance, id).await?;
+		if !self.is_damaged(instance, id) {
+			index::find(self.db.pool(), instance, id).await?;
+		}
 		let repo = self.repo(instance);
 		let owned = id.to_owned();
 		blocking(move || {
@@ -144,6 +151,9 @@ impl BackupStore {
 			Ok(())
 		})
 		.await?;
+		if let Some(damaged) = self.damaged().get_mut(&instance) {
+			damaged.retain(|snapshot| snapshot.id != id);
+		}
 		index::remove(self.db.pool(), instance, id).await
 	}
 
@@ -198,6 +208,14 @@ impl BackupStore {
 		self.locks.lock().unwrap_or_else(PoisonError::into_inner).entry(instance).or_default().clone()
 	}
 
+	fn damaged(&self) -> MutexGuard<'_, HashMap<InstanceId, Vec<SnapshotInfo>>> {
+		self.damaged.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	fn is_damaged(&self, instance: InstanceId, id: &str) -> bool {
+		self.damaged().get(&instance).is_some_and(|snapshots| snapshots.iter().any(|snapshot| snapshot.id == id))
+	}
+
 	async fn reconcile(&self) -> Result<()> {
 		let indexed = index::indexed_ids(self.db.pool()).await?;
 		let root = self.root.to_path_buf();
@@ -208,16 +226,25 @@ impl BackupStore {
 		let missing: Vec<(InstanceId, String)> = on_disk.difference(&indexed).cloned().collect();
 		let root = self.root.to_path_buf();
 		let manifests = blocking(move || {
-			missing
+			Ok(missing
 				.into_iter()
 				.map(|(instance, id)| {
 					let snapshots = root.join(instance.to_string()).join(SNAPSHOTS_DIR);
-					manifest::read(&snapshots, &id).map(|built| (instance, built))
+					let read = manifest::read(&snapshots, &id);
+					(instance, id, read)
 				})
-				.collect::<Result<Vec<_>>>()
+				.collect::<Vec<_>>())
 		})
 		.await?;
-		for (instance, built) in manifests {
+		for (instance, id, read) in manifests {
+			let built = match read {
+				Ok(built) => built,
+				Err(error) => {
+					tracing::error!(instance, snapshot = %id, %error, "backup manifest is damaged");
+					self.damaged().entry(instance).or_default().push(damaged_info(id));
+					continue;
+				}
+			};
 			if let Err(error) = index::insert(self.db.pool(), instance, &built.info(), None).await {
 				tracing::warn!(instance, %error, "could not re-index backup snapshot");
 			}
@@ -233,16 +260,23 @@ fn disk_snapshots(root: &Path) -> Result<HashSet<(InstanceId, String)>> {
 		let Some(instance) = dir.file_name().to_str().and_then(|name| name.parse::<InstanceId>().ok()) else {
 			continue;
 		};
-		for id in manifest::list_ids(&dir.path().join(SNAPSHOTS_DIR))? {
-			found.insert((instance, id));
+		match manifest::list_ids(&dir.path().join(SNAPSHOTS_DIR)) {
+			Ok(ids) => found.extend(ids.into_iter().map(|id| (instance, id))),
+			Err(error) => tracing::error!(instance, %error, "backup folder cannot be read"),
 		}
 	}
 	Ok(found)
 }
 
+// Chunks a damaged manifest may still reference must survive, so nothing is swept until that snapshot is deleted.
 fn sweep(repo: &Repo) -> Result<(u64, u64)> {
-	let referenced = manifest::referenced_chunks(&repo.snapshots)?;
-	Ok(repo.chunks.sweep(&referenced)?)
+	match manifest::referenced_chunks(&repo.snapshots) {
+		Ok(referenced) => Ok(repo.chunks.sweep(&referenced)?),
+		Err(error) => {
+			tracing::warn!(%error, "backup cleanup skipped because a manifest is damaged");
+			Ok((0, 0))
+		}
+	}
 }
 
 async fn blocking<T, F>(work: F) -> Result<T>
@@ -263,5 +297,14 @@ fn write_guard(lock: &RwLock<()>) -> RwLockWriteGuard<'_, ()> {
 
 fn new_snapshot_id() -> String {
 	let now = Utc::now();
-	format!("{}-{:08x}", now.format("%Y%m%d%H%M%S"), now.timestamp_subsec_nanos())
+	format!("{}-{:08x}", now.format(SNAPSHOT_STAMP), now.timestamp_subsec_nanos())
+}
+
+fn damaged_info(id: String) -> SnapshotInfo {
+	let created_at = id
+		.split('-')
+		.next()
+		.and_then(|stamp| NaiveDateTime::parse_from_str(stamp, SNAPSHOT_STAMP).ok())
+		.map_or(DateTime::UNIX_EPOCH, |stamp| stamp.and_utc());
+	SnapshotInfo { id, label: "damaged".into(), file_count: 0, size_bytes: 0, created_at, damaged: true }
 }

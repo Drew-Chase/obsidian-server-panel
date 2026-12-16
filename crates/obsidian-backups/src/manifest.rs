@@ -40,6 +40,7 @@ impl Manifest {
 			file_count: self.file_count,
 			size_bytes: self.size_bytes,
 			created_at: self.created_at,
+			damaged: false,
 		}
 	}
 }
