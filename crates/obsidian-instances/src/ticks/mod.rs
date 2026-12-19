@@ -10,7 +10,7 @@ use obsidian_common::{InstanceId, Loader};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-pub(crate) use parse::{console_tps, is_lag_warning};
+pub(crate) use parse::{console_tps, is_lag_warning, strip_format};
 pub(crate) use spark::{SparkConsole, SparkReading};
 
 const HISTORY_SAMPLES: usize = 120;

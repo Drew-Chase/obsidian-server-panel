@@ -1,6 +1,8 @@
 //! Pauses world saves while a backup reads the files. A marker on disk records the pause, so a panel that stops halfway
 //! turns saving back on when it reattaches.
 
+mod reply;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -9,9 +11,9 @@ use tokio::sync::broadcast;
 
 use crate::live::ConsoleLine;
 use crate::manager::InstanceManager;
+use reply::{SaveReply, save_reply};
 
 const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
-const SAVED_MARKERS: [&str; 2] = ["Saved the game", "Saved the world"];
 
 impl InstanceManager {
 	pub async fn pause_saves(&self, id: InstanceId) -> Result<()> {
@@ -19,8 +21,15 @@ impl InstanceManager {
 		tokio::fs::write(self.paused_saves_marker(id), b"").await?;
 		self.send_command(id, "save-off").await?;
 		self.send_command(id, "save-all flush").await?;
-		if tokio::time::timeout(SAVE_TIMEOUT, wait_for_save(&mut console, id)).await.is_err() {
-			tracing::warn!(instance = id, "world save was not confirmed, backing up anyway");
+		match tokio::time::timeout(SAVE_TIMEOUT, wait_for_save(&mut console, id)).await {
+			Ok(Some(SaveReply::Saved)) => {}
+			Ok(Some(SaveReply::Failed)) => {
+				tracing::warn!(instance = id, "the server could not save the world, backing up anyway");
+			}
+			Ok(Some(SaveReply::Unsupported)) => {
+				tracing::info!(instance = id, "the server has no save command, backing up without a save");
+			}
+			Ok(None) | Err(_) => tracing::warn!(instance = id, "world save was not confirmed, backing up anyway"),
 		}
 		Ok(())
 	}
@@ -52,12 +61,16 @@ impl InstanceManager {
 	}
 }
 
-async fn wait_for_save(console: &mut broadcast::Receiver<ConsoleLine>, id: InstanceId) {
+async fn wait_for_save(console: &mut broadcast::Receiver<ConsoleLine>, id: InstanceId) -> Option<SaveReply> {
 	loop {
 		match console.recv().await {
-			Ok(line) if line.instance == id && SAVED_MARKERS.iter().any(|marker| line.text.contains(marker)) => return,
+			Ok(line) if line.instance == id => {
+				if let Some(reply) = save_reply(&line.text) {
+					return Some(reply);
+				}
+			}
 			Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-			Err(broadcast::error::RecvError::Closed) => return,
+			Err(broadcast::error::RecvError::Closed) => return None,
 		}
 	}
 }
