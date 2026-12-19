@@ -1,0 +1,25 @@
+# Local development config for `just host-dev`. Panels are reached at
+# https://{account}.obsidian.localhost:8443 with a self-signed certificate, and
+# no DNS records are written.
+
+domain = "obsidian.localhost"
+data_dir = "target/host-dev"
+tiers = "../../crates/obsidian-host/tiers.toml"
+public_https_port = 8443
+
+[listen]
+minecraft = ["0.0.0.0:25566"]
+https = ["127.0.0.1:8443"]
+http = ["127.0.0.1:8080"]
+billing = "127.0.0.1:7400"
+panel_port = 7401
+
+[docker]
+image = "obsidian-server-panel:dev"
+network = "obsidian-hosting-dev"
+subnet = "172.30.0.0/24"
+port_pool = "30000-30099"
+stop_timeout_secs = 30
+
+[tls]
+mode = "self-signed"

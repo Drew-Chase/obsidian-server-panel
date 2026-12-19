@@ -1,0 +1,47 @@
+# Example /etc/obsidian-host/host.toml. Every key can also be set through an
+# OBSIDIAN_HOST_* variable, with `__` between section and key, for example
+# OBSIDIAN_HOST_DOCKER__IMAGE. Secrets belong in the environment:
+#   OBSIDIAN_HOST_SERVICE_TOKEN   bearer token the billing system sends (32+ characters)
+#   CF_API_TOKEN                  Cloudflare token limited to Zone.DNS:Edit on the zone
+
+domain = "example.net"
+data_dir = "/var/lib/obsidian-host"
+tiers = "tiers.toml"
+# public_ipv4 = "203.0.113.10"   # set when the host sits behind NAT
+# public_ipv6 = "2001:db8::10"
+
+[listen]
+minecraft = ["0.0.0.0:25565", "[::]:25565"]
+https = ["0.0.0.0:443", "[::]:443"]
+http = ["0.0.0.0:80", "[::]:80"]
+billing = "127.0.0.1:7400"
+# Bound on the Docker network's gateway only, so panels reach it and the internet does not.
+panel_port = 7401
+
+[docker]
+image = "ghcr.io/drew-chase/obsidian-server-panel:latest"
+network = "obsidian-hosting"
+subnet = "172.30.0.0/16"
+port_pool = "30000-30999"
+# publish_ip = "203.0.113.10"
+stop_timeout_secs = 120
+
+# Passed to every panel. The agent's own variables always win over these.
+[docker.env]
+# OBSIDIAN_SMTP_HOST = "smtp.example.net"
+
+[cloudflare]
+zone_id = "replace-with-the-zone-id"
+record_limit = 200
+ttl = 60
+drift_interval_secs = 900
+
+[tls]
+mode = "acme"
+acme_email = "ops@example.net"
+# Setting this accepts the Let's Encrypt Subscriber Agreement.
+acme_terms_agreed = false
+renew_before_days = 30
+
+[disk]
+interval_secs = 600

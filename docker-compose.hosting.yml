@@ -1,0 +1,33 @@
+# The hosting agent on one VPS. It creates one panel container per account on
+# the `obsidian-hosting` network and routes Minecraft, HTTPS and the published
+# port pool to them, so it needs the host's network and the Docker socket.
+#
+#   docker compose -f docker-compose.hosting.yml up -d
+#
+# Put host.toml (see packaging/host/host.example.toml) and, optionally, a
+# tiers.toml next to this file. Secrets come from .env or the shell.
+
+services:
+  obsidian-host:
+    image: ghcr.io/drew-chase/obsidian-host:latest
+    build:
+      context: .
+      dockerfile: packaging/host/Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      OBSIDIAN_HOST_CONFIG: /etc/obsidian-host/host.toml
+      OBSIDIAN_HOST_SERVICE_TOKEN: ${OBSIDIAN_HOST_SERVICE_TOKEN:?set a billing token of 32+ characters}
+      CF_API_TOKEN: ${CF_API_TOKEN:?set a Cloudflare token limited to Zone.DNS:Edit}
+      RUST_LOG: info
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./host.toml:/etc/obsidian-host/host.toml:ro
+      - obsidian-host-data:/var/lib/obsidian-host
+    # With host networking the agent binds 25565, 80, 443 and the billing API
+    # (127.0.0.1:7400) directly, and Docker publishes each account's ports from
+    # docker.port_pool. Open those in the host firewall, and allow the panel API
+    # port (7401) from the Docker network's subnet only.
+
+volumes:
+  obsidian-host-data:

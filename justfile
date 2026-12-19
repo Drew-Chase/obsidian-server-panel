@@ -49,6 +49,11 @@ reset-password username:
 clean-data:
     rm -rf "{{ data_dir }}"
 
+# Run the hosting agent against local Docker with a self-signed certificate (build the panel image with docker-build first)
+[group('dev')]
+host-dev:
+    OBSIDIAN_HOST_SERVICE_TOKEN="${OBSIDIAN_HOST_SERVICE_TOKEN:-dev-billing-token-0123456789abcdef}" cargo run -p obsidian-host -- --config packaging/host/host-dev.toml serve
+
 # Fast compile check of every crate
 [group('check')]
 check:
