@@ -1,7 +1,7 @@
 import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import type { InstanceDatabase } from "../../api/databases";
-import { CopyButton } from "../../pages/account/CopyButton";
+import { CopyButton } from "../ui/CopyButton";
 import { Chip } from "../ui/Chip";
 import { GhostButton } from "../ui/GhostButton";
 

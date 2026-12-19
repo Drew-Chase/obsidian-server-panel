@@ -1,7 +1,7 @@
 import { Modal } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import { useShareLog, useSharePreview, type RedactionCounts } from "../../../api/logs";
-import { CopyButton } from "../../../pages/account/CopyButton";
+import { CopyButton } from "../../ui/CopyButton";
 import { errorMessage, formatBytes } from "../../files/fileUtils";
 import { GhostButton } from "../../ui/GhostButton";
 import { PrimaryButton } from "../../ui/PrimaryButton";
