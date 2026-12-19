@@ -76,6 +76,13 @@ impl SftpAuth for PanelSftpAuth {
 		self.accept(result, peer)
 	}
 
+	async fn accepts_key(&self, username: &str, fingerprint: &str) -> bool {
+		self.state.auth.ssh_key_registered(username, fingerprint).await.unwrap_or_else(|error| {
+			warn!(%error, "sftp key lookup failed");
+			false
+		})
+	}
+
 	async fn authenticate_key(&self, username: &str, fingerprint: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
 		let peer = peer?;
 		let result = self.verify_key(username, fingerprint, peer).await;

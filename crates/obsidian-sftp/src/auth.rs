@@ -17,6 +17,9 @@ pub struct SftpInstance {
 pub trait SftpAuth: Send + Sync {
 	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>>;
 
+	/// Answers a key offer before the client signs, so clients skip keys that would be refused without unlocking or signing with them.
+	async fn accepts_key(&self, username: &str, fingerprint: &str) -> bool;
+
 	/// `fingerprint` is the OpenSSH `SHA256:...` form of a key whose signature the server has already verified.
 	async fn authenticate_key(&self, username: &str, fingerprint: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>>;
 }

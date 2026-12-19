@@ -43,9 +43,12 @@ impl SftpAuth for StaticAuth {
 		(username == USER && password == PASSWORD.as_str()).then(|| Arc::new(self.clone()) as Arc<dyn SftpLogin>)
 	}
 
+	async fn accepts_key(&self, username: &str, fingerprint: &str) -> bool {
+		username == USER && self.key.lock().unwrap().as_deref() == Some(fingerprint)
+	}
+
 	async fn authenticate_key(&self, username: &str, fingerprint: &str, _peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
-		let registered = self.key.lock().unwrap().clone();
-		(username == USER && registered.as_deref() == Some(fingerprint)).then(|| Arc::new(self.clone()) as Arc<dyn SftpLogin>)
+		self.accepts_key(username, fingerprint).await.then(|| Arc::new(self.clone()) as Arc<dyn SftpLogin>)
 	}
 }
 

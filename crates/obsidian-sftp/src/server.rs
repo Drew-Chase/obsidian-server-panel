@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use obsidian_common::{CommonError, Result};
 use russh::keys::{Algorithm, HashAlg, PrivateKey, ssh_key::LineEnding};
-use russh::server::{Auth, Config, Handler, Msg, Server as _, Session, VerifiedPublicKey};
+use russh::server::{Auth, Config, Handler, Msg, PublicKeyOffer, Server as _, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, Disconnect, MethodKind, MethodSet};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
@@ -124,8 +124,16 @@ impl Handler for SshSession {
 		}
 	}
 
+	async fn auth_publickey_offered(&mut self, user: &str, offer: PublicKeyOffer<'_>) -> std::result::Result<Auth, Self::Error> {
+		if is_sha1_rsa(offer.algorithm) {
+			return Ok(Auth::reject());
+		}
+		let fingerprint = offer.public_key.fingerprint(HashAlg::Sha256).to_string();
+		Ok(if self.auth.accepts_key(user, &fingerprint).await { Auth::Accept } else { Auth::reject() })
+	}
+
 	async fn auth_publickey(&mut self, user: &str, key: VerifiedPublicKey<'_>) -> std::result::Result<Auth, Self::Error> {
-		if matches!(key.algorithm, Algorithm::Rsa { hash: None }) {
+		if is_sha1_rsa(key.algorithm) {
 			return Ok(Auth::reject());
 		}
 		let fingerprint = key.public_key.fingerprint(HashAlg::Sha256).to_string();
@@ -174,6 +182,9 @@ impl Handler for SshSession {
 	}
 }
 
+fn is_sha1_rsa(algorithm: &Algorithm) -> bool {
+	matches!(algorithm, Algorithm::Rsa { hash: None })
+}
 
 /// The `SHA256:...` fingerprint clients are shown for the host key stored at `path`, or `None` while it does not exist yet.
 pub async fn host_key_fingerprint(path: impl AsRef<Path>) -> Option<String> {

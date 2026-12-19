@@ -31,6 +31,16 @@ impl AuthService {
 		Ok(Some(SftpLogin { user, credential: SftpCredential::ApiToken { hash: hash_token(token) } }))
 	}
 
+	pub async fn ssh_key_registered(&self, username: &str, fingerprint: &str) -> Result<bool> {
+		Ok(sqlx::query_scalar(
+			"SELECT EXISTS (SELECT 1 FROM ssh_keys k JOIN users u ON u.id = k.user_id WHERE k.fingerprint = ? AND u.username = ?)",
+		)
+		.bind(fingerprint)
+		.bind(username)
+		.fetch_one(self.pool())
+		.await?)
+	}
+
 	/// The caller has already checked the signature, so a match on the registered fingerprint is a sign-in. Like API tokens, keys skip the
 	/// new-address check and the second factor, because holding the private key is itself the second factor.
 	pub async fn sftp_key_login(&self, username: &str, fingerprint: &str, client: &ClientInfo) -> Result<SftpLogin> {
