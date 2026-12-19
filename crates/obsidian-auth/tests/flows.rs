@@ -227,7 +227,7 @@ async fn email_codes_verify_new_addresses_and_lock_after_repeated_failures() {
 		..login("admin", &password, None)
 	};
 
-	let LoginOutcome::EmailCodeRequired { to, code } =
+	let LoginOutcome::EmailCodeRequired { to, code, .. } =
 		auth.login(&login("admin", &password, None), &address, true).await.unwrap()
 	else {
 		panic!("expected an emailed code")
@@ -249,4 +249,29 @@ async fn email_codes_verify_new_addresses_and_lock_after_repeated_failures() {
 	assert!(matches!(ok, LoginOutcome::Authenticated { .. }));
 	let trusted = auth.login(&login("admin", &password, None), &address, true).await.unwrap();
 	assert!(matches!(trusted, LoginOutcome::Authenticated { .. }));
+}
+
+#[tokio::test]
+async fn a_failed_code_email_falls_back_to_a_notified_login() {
+	let (_dir, auth) = service().await;
+	let password = generate_token();
+	let mut admin = new_user("admin", &password);
+	admin.email = Some("admin@example.com".to_owned());
+	let admin = auth.create_first_admin(&admin).await.unwrap();
+	let address = client("10.0.0.9");
+
+	let LoginOutcome::EmailCodeRequired { user_id, code, .. } =
+		auth.login(&login("admin", &password, None), &address, true).await.unwrap()
+	else {
+		panic!("expected an emailed code")
+	};
+	let (token, user) = auth.login_without_email(user_id, &address, "connection refused").await.unwrap();
+	assert!(!token.is_empty());
+	assert_eq!(user.username, "admin");
+
+	let used = LoginRequest { email_code: Some(code), ..login("admin", &password, None) };
+	assert!(matches!(auth.login(&used, &address, true).await.unwrap(), LoginOutcome::Authenticated { .. }));
+	let titles: Vec<_> = auth.list_notifications(admin.id).await.unwrap().into_iter().map(|n| n.title).collect();
+	assert!(titles.contains(&"Sign-in email failed".to_owned()));
+	assert!(titles.contains(&"New sign-in location".to_owned()));
 }

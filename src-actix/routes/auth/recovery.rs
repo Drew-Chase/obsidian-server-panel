@@ -46,6 +46,10 @@ pub async fn forgot_password(
 		actix_web::rt::spawn(async move {
 			if let Err(error) = email::send_password_reset(&state, &request.to, &link).await {
 				tracing::error!(%error, "failed to send password reset email");
+				let body = format!("A password reset email for {} could not be sent: {error}. Fix the email settings in Settings.", request.to);
+				if let Err(error) = state.auth.notify_admins("security", "Password reset email failed", &body).await {
+					tracing::error!(%error, "failed to notify admins about the password reset email");
+				}
 			}
 		});
 	}

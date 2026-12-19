@@ -38,27 +38,36 @@ pub async fn login(
 	}
 	let smtp_enabled = email::effective_smtp(&state).await?.is_some();
 	let response = match state.auth.login(&body, &client(&req), smtp_enabled).await? {
-		LoginOutcome::Authenticated { session_token, user } => {
-			return Ok(HttpResponse::Ok()
-				.cookie(session_cookie(&state, &req, session_token))
-				.json(LoginResponse {
-					status: "authenticated",
-					user: Some(user),
-				}));
-		}
+		LoginOutcome::Authenticated { session_token, user } => return Ok(signed_in(&state, &req, session_token, user)),
 		LoginOutcome::TotpRequired => LoginResponse {
 			status: "totp_required",
 			user: None,
 		},
-		LoginOutcome::EmailCodeRequired { to, code } => {
-			email::send_login_code(&state, &to, &code).await?;
-			LoginResponse {
+		LoginOutcome::EmailCodeRequired { user_id, to, code } => match email::send_login_code(&state, &to, &code).await {
+			Ok(()) => LoginResponse {
 				status: "email_code_required",
 				user: None,
+			},
+			Err(error) => {
+				tracing::warn!(%error, user_id, "sign-in code email failed, allowing the sign-in without it");
+				let (session_token, user) = state
+					.auth
+					.login_without_email(user_id, &client(&req), &error.to_string())
+					.await?;
+				return Ok(signed_in(&state, &req, session_token, user));
 			}
-		}
+		},
 	};
 	Ok(HttpResponse::Ok().json(response))
+}
+
+fn signed_in(state: &AppState, req: &HttpRequest, session_token: String, user: UserProfile) -> HttpResponse {
+	HttpResponse::Ok()
+		.cookie(session_cookie(state, req, session_token))
+		.json(LoginResponse {
+			status: "authenticated",
+			user: Some(user),
+		})
 }
 
 #[utoipa::path(
