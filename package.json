@@ -11,7 +11,9 @@
     "build:api": "cargo build --release",
     "dev": "cargo run --bin obsidian --profile dev",
     "build:frontend": "tsc && vite build",
-    "build": "pnpm run build:frontend && pnpm run build:api"
+    "build": "pnpm run build:frontend && pnpm run build:api",
+    "test": "vitest run",
+    "test:e2e": "tsc -p e2e && playwright test"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -43,6 +45,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.1",
     "@types/node": "^22.20.5",
     "@types/react": "19.2.0",
@@ -55,6 +58,7 @@
     "eslint-plugin-react-refresh": "0.4.18",
     "tailwindcss": "4.3.1",
     "typescript": "6.0.3",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "vitest": "5.1.2"
   }
 }
