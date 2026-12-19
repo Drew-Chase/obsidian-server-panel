@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use obsidian_activity::{MAX_RETENTION_DAYS, MIN_RETENTION_DAYS, RETENTION_KEY};
 use obsidian_backups::BackupStore;
 use chrono_tz::Tz;
 use obsidian_common::CommonError;
@@ -53,6 +54,10 @@ pub struct SettingsView {
 	pub default_backups_dir: String,
 	/// `env` when `OBSIDIAN_BACKUPS_DIR` or the config file pins it read-only, `panel` when chosen in the panel.
 	pub backups_dir_source: Option<String>,
+	/// Days each server's activity entries are kept.
+	pub activity_retention_days: u32,
+	/// `env` when `OBSIDIAN_ACTIVITY_RETENTION_DAYS` or the config file pins it read-only, `panel` when stored in the panel.
+	pub activity_retention_source: Option<String>,
 	/// `config` when SMTP comes from the environment or config file and is read-only here, `panel` otherwise.
 	pub smtp_source: Option<String>,
 }
@@ -68,6 +73,8 @@ pub struct SettingsUpdate {
 	/// Omitting `password` keeps the stored one.
 	#[schema(value_type = Option<Object>)]
 	pub smtp: Option<SmtpConfig>,
+	/// Between 1 and 3650 days. Ignored when the environment sets it.
+	pub activity_retention_days: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -97,6 +104,17 @@ pub fn validate_stop_timeout(secs: u64) -> ApiResult<u64> {
 	}
 }
 
+fn validate_retention(days: u32) -> ApiResult<u32> {
+	if (MIN_RETENTION_DAYS..=MAX_RETENTION_DAYS).contains(&days) {
+		Ok(days)
+	} else {
+		Err(CommonError::Invalid(format!(
+			"activity must be kept between {MIN_RETENTION_DAYS} and {MAX_RETENTION_DAYS} days"
+		))
+		.into())
+	}
+}
+
 fn source(from_env: bool, stored: bool) -> Option<String> {
 	let label = match (from_env, stored) {
 		(true, _) => ENV_SOURCE,
@@ -117,6 +135,9 @@ pub async fn seed_from_config(state: &AppState) -> ApiResult<()> {
 			.auth
 			.set_setting(STOP_TIMEOUT_KEY, &validate_stop_timeout(secs)?.to_string())
 			.await?;
+	}
+	if let Some(days) = state.config.activity_retention_days {
+		state.auth.set_setting(RETENTION_KEY, &validate_retention(days)?.to_string()).await?;
 	}
 	Ok(())
 }
@@ -171,6 +192,9 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		state.config.backups_dir.is_some(),
 		BackupStore::saved_location(&state.db).await?.is_some(),
 	);
+	let stored_retention = state.auth.setting(RETENTION_KEY).await?;
+	let activity_retention_source = source(state.config.activity_retention_days.is_some(), stored_retention.is_some());
+	let activity_retention_days = state.activity.retention_days().await?;
 	let public_url = state.public_url.get();
 	let public_url_source = match (&state.config.public_url, &public_url) {
 		(Some(_), _) => Some("config".to_owned()),
@@ -190,6 +214,8 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		backups_dir: state.backups.location().display().to_string(),
 		default_backups_dir: state.paths.backups_dir.display().to_string(),
 		backups_dir_source,
+		activity_retention_days,
+		activity_retention_source,
 	})
 }
 
@@ -238,7 +264,11 @@ pub async fn update_settings(
 		state.scheduler.set_tz(tz).await?;
 	}
 	let stop_timeout_secs = body.stop_timeout_secs.map(validate_stop_timeout).transpose()?;
+	let retention_days = body.activity_retention_days.map(validate_retention).transpose()?;
 	store_runtime_defaults(&state, body.upnp_default, stop_timeout_secs).await?;
+	if let Some(days) = retention_days.filter(|_| state.config.activity_retention_days.is_none()) {
+		state.auth.set_setting(RETENTION_KEY, &days.to_string()).await?;
+	}
 	match body.public_url.as_deref().map(str::trim) {
 		Some("") => state.public_url.save(&state.auth, None).await?,
 		Some(url) => {

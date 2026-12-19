@@ -431,6 +431,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_TRUSTED_PROXIES`   | *empty*    | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted, for example `127.0.0.1,10.0.0.0/8`. |
 | `OBSIDIAN_UPNP_DEFAULT`      | *unset*    | `true` or `false`: whether new instances have UPnP port forwarding on. Overrides the panel setting on every boot. |
 | `OBSIDIAN_STOP_TIMEOUT_SECS` | `30`       | Seconds to wait after sending `stop` before killing a server, from 5 to 600. Overrides the panel setting on every boot. |
+| `OBSIDIAN_ACTIVITY_RETENTION_DAYS` | `90` | Days each server's activity log is kept, from 1 to 3650. Overrides the panel setting on every boot. |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |
