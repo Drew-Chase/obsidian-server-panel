@@ -52,19 +52,25 @@ impl AuthService {
 	/// The caller has already checked the signature, so a match on the registered fingerprint is a sign-in. Like API tokens, keys skip the
 	/// new-address check and the second factor, because holding the private key is itself the second factor.
 	pub async fn sftp_key_login(&self, username: &str, fingerprint: &str, client: &ClientInfo) -> Result<SftpLogin> {
-		let row: Option<(UserId, String, bool, i64, String)> = sqlx::query_as(
-			"SELECT u.id, u.username, u.is_admin, k.id, k.name FROM ssh_keys k JOIN users u ON u.id = k.user_id \
-			 WHERE k.fingerprint = ? AND u.username = ?",
-		)
+		let row: Option<(UserId, String, bool, bool, i64, String)> = sqlx::query_as(concat!(
+			"SELECT u.id, u.username, u.is_admin, ",
+			pending_sql!(),
+			", k.id, k.name FROM ssh_keys k JOIN users u ON u.id = k.user_id \
+			 WHERE k.fingerprint = ? AND u.username = ?"
+		))
 		.bind(fingerprint)
 		.bind(username)
 		.fetch_optional(self.pool())
 		.await?;
-		let Some((id, username, is_admin, key_id, name)) = row else {
+		let Some((id, username, is_admin, two_factor_pending, key_id, name)) = row else {
 			return Err(CommonError::Unauthorized("the key is not registered for this user".into()));
 		};
+		if two_factor_pending {
+			self.record_event(Some(id), "sftp_login_blocked", Some(&client.ip), Some(ENROLMENT_PENDING)).await?;
+			return Err(CommonError::Unauthorized(ENROLMENT_REQUIRED.into()));
+		}
 		sqlx::query("UPDATE ssh_keys SET last_used_at = unixepoch() WHERE id = ?").bind(key_id).execute(self.pool()).await?;
-		let user = AuthUser { id, username, is_admin };
+		let user = AuthUser { id, username, is_admin, two_factor_pending };
 		let details = format!("SSH key {name}");
 		self.record_event(Some(user.id), "sftp_login", Some(&client.ip), Some(&details)).await?;
 		Ok(SftpLogin { user, credential: SftpCredential::PublicKey { fingerprint: fingerprint.to_owned() } })
@@ -133,7 +139,11 @@ impl AuthService {
 				hash,
 			),
 			SftpCredential::PublicKey { fingerprint } => (
-				"SELECT u.id, u.username, u.is_admin FROM users u JOIN ssh_keys k ON k.user_id = u.id WHERE u.id = ? AND k.fingerprint = ?",
+				concat!(
+					"SELECT u.id, u.username, u.is_admin, ",
+					pending_sql!(),
+					" FROM users u JOIN ssh_keys k ON k.user_id = u.id WHERE u.id = ? AND k.fingerprint = ?"
+				),
 				fingerprint,
 			),
 		};
