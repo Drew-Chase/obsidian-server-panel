@@ -193,7 +193,7 @@ struct Flaky {
 
 #[async_trait]
 impl ActionExecutor for Flaky {
-	async fn execute(&self, _instance: InstanceId, step: &Step) -> Result<()> {
+	async fn execute(&self, _instance: InstanceId, _schedule: &str, step: &Step) -> Result<()> {
 		self.ran.lock().expect("ran lock").push(format!("{:?}", step.action));
 		if matches!(step.action, Action::Stop) && *self.fail.lock().expect("fail lock") {
 			return Err(obsidian_common::CommonError::Other("boom".into()));
