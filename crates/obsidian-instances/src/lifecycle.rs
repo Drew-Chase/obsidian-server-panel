@@ -18,6 +18,7 @@ use crate::manager::InstanceManager;
 use crate::model::{Instance, InstanceStats, InstanceStatus, RunnerVersion};
 use crate::monitor;
 use crate::ports;
+use crate::readiness;
 use crate::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY};
 use crate::ticks;
 
@@ -80,7 +81,8 @@ impl InstanceManager {
 		self.ensure_rcon_port(id).await?;
 		let instance = self.get(id).await?;
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
-		self.reserve(id, instance.port, ports::bindable(instance.port))?;
+		let ping_readiness = readiness::ping_proves_readiness(instance.loader) && ports::bindable(instance.port);
+		self.reserve(id, instance.port, ping_readiness)?;
 		if let Err(error) = self.ensure_startable(id) {
 			self.set_status(id, InstanceStatus::default());
 			return Err(error);
@@ -181,7 +183,7 @@ impl InstanceManager {
 					let Ok(instance) = self.get(id).await else {
 						continue;
 					};
-					if self.reserve(id, instance.port, true).is_ok() {
+					if self.reserve(id, instance.port, readiness::ping_proves_readiness(instance.loader)).is_ok() {
 						self.watch(id, events);
 						self.resume_interrupted_saves(id).await;
 						self.map_upnp(&instance).await;

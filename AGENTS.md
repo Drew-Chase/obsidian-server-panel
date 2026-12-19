@@ -437,8 +437,10 @@ Examples of what to record:
     `ClientMsg::Ready`. The monitor sends Ready (and updates the panel state
     itself, for runners older than the message) once a modern Server List
     Ping answers on the instance port, which covers custom jars and proxies.
-    Vanilla fills in the version and players of its status reply only after
-    the world loads, so the ping never fires early. Legacy (pre-1.7) replies
+    Paper, Purpur, Spigot and CraftBukkit answer full pings while the worlds
+    still load, so they rely on the `Done (` line only. Vanilla fills in the
+    version and players of its status reply only after the world loads, so
+    the ping never fires early for it. Legacy (pre-1.7) replies
     are ignored, and the ping is off for a run whose port was already bound
     at launch.
   - `saves/reply.rs` matches the message after the log prefix, from its
