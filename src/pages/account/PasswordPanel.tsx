@@ -60,9 +60,9 @@ export function PasswordPanel() {
         isSelected={keepTokens}
         onChange={setKeepTokens}
       >
-        Keep my API tokens
+        Keep my API tokens and SSH keys
         <span className="block text-xs text-ink-3">
-          Leave this off if someone else may know your password. Tools that use a token then need a new one.
+          Leave this off if someone else may know your password. Tools then need a new token, and SSH keys must be added again.
         </span>
       </CheckboxRow>
       <Feedback

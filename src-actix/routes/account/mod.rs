@@ -18,7 +18,7 @@ use crate::state::AppState;
 pub struct PasswordChangeRequest {
 	pub current_password: String,
 	pub new_password: String,
-	/// API tokens are revoked unless this is true.
+	/// API tokens and SSH keys are removed unless this is true.
 	#[serde(default)]
 	pub keep_api_tokens: bool,
 }

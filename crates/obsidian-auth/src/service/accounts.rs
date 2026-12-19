@@ -22,7 +22,7 @@ impl AuthService {
 		let hash = self.hash_new_password(new).await?;
 		let keep_hash = keep_token.map(hash_token).unwrap_or_default();
 		let mut tx = self.pool().begin().await?;
-		let keep = Keep { session_hash: Some(&keep_hash), ip: Some(&client.ip), api_tokens: keep_api_tokens };
+		let keep = Keep { session_hash: Some(&keep_hash), ip: Some(&client.ip), tokens_and_keys: keep_api_tokens };
 		self.replace_password(&mut tx, user_id, &hash, keep).await?;
 		tx.commit().await?;
 		self.record_event(Some(user_id), "password_changed", Some(&client.ip), None)

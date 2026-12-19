@@ -8,7 +8,7 @@ use super::AuthService;
 pub(crate) struct Keep<'a> {
 	pub session_hash: Option<&'a str>,
 	pub ip: Option<&'a str>,
-	pub api_tokens: bool,
+	pub tokens_and_keys: bool,
 }
 
 impl AuthService {
@@ -38,8 +38,11 @@ impl AuthService {
 			.bind(keep.ip.unwrap_or_default())
 			.execute(&mut *conn)
 			.await?;
-		if !keep.api_tokens {
-			sqlx::query("DELETE FROM api_tokens WHERE user_id = ?").bind(user_id).execute(&mut *conn).await?;
+		if !keep.tokens_and_keys {
+			for table in ["api_tokens", "ssh_keys"] {
+				let sql = format!("DELETE FROM {table} WHERE user_id = ?");
+				sqlx::query(sqlx::AssertSqlSafe(sql)).bind(user_id).execute(&mut *conn).await?;
+			}
 		}
 		for table in ["password_resets", "email_verification_codes"] {
 			let sql = format!("UPDATE {table} SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL");
