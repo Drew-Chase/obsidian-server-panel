@@ -17,6 +17,9 @@ const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl InstanceManager {
 	pub async fn pause_saves(&self, id: InstanceId) -> Result<()> {
+		if self.get(id).await?.loader.is_proxy() {
+			return Ok(());
+		}
 		let mut console = self.console_lines();
 		tokio::fs::write(self.paused_saves_marker(id), b"").await?;
 		self.send_command(id, "save-off").await?;
@@ -35,7 +38,7 @@ impl InstanceManager {
 	}
 
 	pub async fn resume_saves(&self, id: InstanceId) -> Result<()> {
-		if self.is_active_instance(id) {
+		if self.is_active_instance(id) && !self.get(id).await?.loader.is_proxy() {
 			self.send_command(id, "save-on").await?;
 		}
 		self.clear_paused_saves(id).await;

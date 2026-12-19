@@ -53,6 +53,7 @@ async fn runner_round_trip() {
 		args: vec!["--exact".into(), "echo_child".into(), "--nocapture".into()],
 		cwd: dir.clone(),
 		env: BTreeMap::from([(CHILD_FLAG.to_owned(), "1".to_owned())]),
+		console: Default::default(),
 	};
 	config.save(&paths, INSTANCE).await.expect("save config");
 	std::fs::write(paths.runners_dir.join(format!("{INSTANCE}.sock")), b"").expect("stale socket");

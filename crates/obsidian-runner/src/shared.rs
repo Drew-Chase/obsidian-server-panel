@@ -8,12 +8,11 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
 use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
 
+use crate::config::ConsoleProfile;
 use crate::protocol::{RunState, RunnerInfo, RunnerMsg};
 
 pub const BACKLOG_LINES: usize = 1000;
 const EVENT_CAPACITY: usize = 1024;
-const READY_MARKER: &str = "Done (";
-const STOP_COMMAND: &str = "stop";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Control {
@@ -35,6 +34,7 @@ pub struct Shared {
 	control: mpsc::Sender<Control>,
 	stop_requested: AtomicBool,
 	info: RunnerInfo,
+	profile: ConsoleProfile,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -42,7 +42,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-	pub fn new(control: mpsc::Sender<Control>, info: RunnerInfo) -> Self {
+	pub fn new(control: mpsc::Sender<Control>, info: RunnerInfo, profile: ConsoleProfile) -> Self {
 		let (events, _) = broadcast::channel(EVENT_CAPACITY);
 		Self {
 			lines: Mutex::new(VecDeque::with_capacity(BACKLOG_LINES)),
@@ -52,6 +52,7 @@ impl Shared {
 			control,
 			stop_requested: AtomicBool::new(false),
 			info,
+			profile,
 		}
 	}
 
@@ -61,7 +62,7 @@ impl Shared {
 			lines.pop_front();
 		}
 		lines.push_back(text.clone());
-		if text.contains(READY_MARKER) {
+		if self.profile.ready_markers.iter().any(|marker| text.contains(marker.as_str())) {
 			self.mark_ready();
 		}
 		let _ = self.events.send(RunnerMsg::Line { text });
@@ -120,7 +121,7 @@ impl Shared {
 		}
 		self.stop_requested.store(true, Ordering::Release);
 		self.set_state(RunState::Stopping);
-		self.send_line(STOP_COMMAND).await;
+		self.send_line(&self.profile.stop_command).await;
 		let control = self.control.clone();
 		tokio::spawn(async move {
 			tokio::time::sleep(timeout).await;
@@ -157,7 +158,11 @@ mod tests {
 	use crate::protocol::ClientMsg;
 
 	fn shared() -> Shared {
-		Shared::new(mpsc::channel(1).0, RunnerInfo { protocol: crate::protocol::PROTOCOL_VERSION, build: "test".into() })
+		shared_with(ConsoleProfile::default())
+	}
+
+	fn shared_with(profile: ConsoleProfile) -> Shared {
+		Shared::new(mpsc::channel(1).0, RunnerInfo { protocol: crate::protocol::PROTOCOL_VERSION, build: "test".into() }, profile)
 	}
 
 	#[test]
@@ -166,6 +171,15 @@ mod tests {
 		shared.push_line("[12:00:00] [Server thread/INFO]: Starting minecraft server version 1.21.4".into());
 		assert_eq!(shared.status().state, RunState::Starting);
 		shared.push_line("[12:00:05] [Server thread/INFO]: Done (4.2s)! For help, type \"help\"".into());
+		assert_eq!(shared.status().state, RunState::Running);
+	}
+
+	#[test]
+	fn a_proxy_is_ready_on_its_own_marker() {
+		let shared = shared_with(ConsoleProfile { ready_markers: vec!["Listening on /".into()], stop_command: "end".into() });
+		shared.push_line("[12:00:05 INFO]: Done (4.2s)!".into());
+		assert_eq!(shared.status().state, RunState::Starting);
+		shared.push_line("[12:00:06 INFO]: Listening on /0.0.0.0:25577".into());
 		assert_eq!(shared.status().state, RunState::Running);
 	}
 

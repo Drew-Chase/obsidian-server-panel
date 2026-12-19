@@ -157,7 +157,8 @@ pub(crate) fn candidates(loader: Loader) -> Vec<TickSource> {
 		Loader::Spigot | Loader::CraftBukkit => vec![BukkitTps, TickQuery],
 		Loader::Forge => vec![ForgeTps, TickQuery],
 		Loader::NeoForge => vec![NeoForgeTps, TickQuery],
-		Loader::Vanilla | Loader::Fabric | Loader::Quilt | Loader::Custom => vec![TickQuery],
+		Loader::Folia | Loader::Vanilla | Loader::Fabric | Loader::Quilt | Loader::Custom => vec![TickQuery],
+		Loader::Velocity | Loader::Waterfall | Loader::BungeeCord => Vec::new(),
 	}
 }
 

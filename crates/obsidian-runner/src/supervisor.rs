@@ -29,7 +29,8 @@ pub async fn supervise(paths: &Paths, id: InstanceId, config: RunnerConfig, buil
 	tokio::fs::write(&pid_file, std::process::id().to_string()).await?;
 
 	let (control_tx, mut control_rx) = mpsc::channel(CONTROL_QUEUE);
-	let shared = Arc::new(Shared::new(control_tx, RunnerInfo { protocol: PROTOCOL_VERSION, build: build.to_owned() }));
+	let info = RunnerInfo { protocol: PROTOCOL_VERSION, build: build.to_owned() };
+	let shared = Arc::new(Shared::new(control_tx, info, config.console.clone()));
 	let server = tokio::spawn(server::accept_loop(listener, Arc::clone(&shared)));
 
 	let outcome = run_server(&config, Arc::clone(&shared), &mut control_rx).await;

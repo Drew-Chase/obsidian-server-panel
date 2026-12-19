@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use obsidian_common::{InstanceId, Paths, Result};
 
 pub use client::RunnerClient;
-pub use config::RunnerConfig;
+pub use config::{ConsoleProfile, RunnerConfig};
 pub use protocol::{ClientMsg, LEGACY_PROTOCOL, PROTOCOL_VERSION, RunState, RunnerInfo, RunnerMsg};
 pub use spawn::{DATA_DIR_ENV, spawn_detached};
 

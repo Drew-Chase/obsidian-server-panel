@@ -11,6 +11,21 @@ pub struct RunnerConfig {
 	pub args: Vec<String>,
 	pub cwd: PathBuf,
 	pub env: BTreeMap<String, String>,
+	#[serde(default)]
+	pub console: ConsoleProfile,
+}
+
+/// How the server says it is ready and how it is asked to stop. Game servers print "Done (" and take `stop`; proxies differ.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsoleProfile {
+	pub ready_markers: Vec<String>,
+	pub stop_command: String,
+}
+
+impl Default for ConsoleProfile {
+	fn default() -> Self {
+		Self { ready_markers: vec!["Done (".into()], stop_command: "stop".into() }
+	}
 }
 
 impl RunnerConfig {
