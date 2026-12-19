@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { visibility, type Visibility } from "../components/hosting/visibility";
 import { api } from "./client";
-import { instanceKey, instancesKey } from "./instances";
+import { instanceKey, instanceSlugKey, instancesKey } from "./instances";
 import { useHealth } from "./session";
 import type { HostingInfo } from "./types";
 
@@ -47,7 +47,7 @@ export function useSlugCheck(slug: string, instanceId: number | undefined, enabl
 
 export function useInstanceSlug(id: number, enabled: boolean) {
   return useQuery({
-    queryKey: ["instances", id, "slug"],
+    queryKey: instanceSlugKey(id),
     queryFn: () => api.get<SlugView>(`/instances/${id}/slug`),
     enabled,
   });

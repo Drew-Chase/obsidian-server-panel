@@ -100,7 +100,7 @@ export interface InstanceView extends Instance {
   suspension: Suspension | null;
   /** What players type to join. `null` for a server linked behind a proxy, which players join through the proxy. */
   join_address: string | null;
-  /** How the host agent routes the address, on a hosted panel once the agent has answered. */
+  /** How the host agent routes the address, on a hosted panel once the agent has answered. `null` for Bedrock. */
   route: RouteState | null;
 }
 
@@ -252,6 +252,7 @@ export const playersKey = (id: number) => ["instances", id, "players"] as const;
 export const ipBansKey = (id: number) => ["instances", id, "ip-bans"] as const;
 export const propertiesKey = (id: number) => ["instances", id, "properties"] as const;
 export const upnpKey = (id: number) => ["instances", id, "upnp"] as const;
+export const instanceSlugKey = (id: number) => ["instances", id, "slug"] as const;
 
 export const CONSOLE_BACKLOG_LINES = 500;
 
@@ -331,9 +332,10 @@ export function useUpdateInstance(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (patch: UpdateInstanceInput) => api.patch<InstanceView>(`/instances/${id}`, patch),
-    onSuccess: (view) => {
+    onSuccess: (view, patch) => {
       putInstance(queryClient, view);
       void queryClient.invalidateQueries({ queryKey: portsKey });
+      if (patch.slug !== undefined) void queryClient.invalidateQueries({ queryKey: instanceSlugKey(id), exact: true });
     },
   });
 }

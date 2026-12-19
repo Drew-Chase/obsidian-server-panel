@@ -121,7 +121,7 @@ export function DetailsSection({ draft, patch, slug }: SectionProps & { slug: Sl
   const nextPort = useNextPort(withPort);
   const ports = useMyPorts();
   const suggested = nextPort.data?.port;
-  const outside = draft.port === "" ? null : rangeError(Number(draft.port), ports.data);
+  const outside = !withPort || draft.port === "" ? null : rangeError(Number(draft.port), ports.data);
   const bedrock = isBedrock(draft.loader);
   const published = hosting && bedrock ? publishedPorts(hosting.published_ports, "udp") : null;
   const bedrockAddress =
@@ -160,7 +160,7 @@ export function DetailsSection({ draft, patch, slug }: SectionProps & { slug: Sl
             hint={bedrockAddress ? `Players join at ${bedrockAddress}.` : portHint(draft, suggested, published)}
           />
         )}
-        {ports.data?.range && (
+        {withPort && ports.data?.range && (
           <PortUsage overview={ports.data} onPick={(port) => patch({ port: String(port) })} className="md:col-span-2" />
         )}
         {!bedrock && <JavaFields draft={draft} patch={patch} />}

@@ -103,6 +103,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const visibility = useVisibility();
   const hosting = useHostingInfo();
   const withSlug = hosting !== null && showsSlug(visibility, view.loader);
+  const withPort = showsGamePort(visibility, view.loader);
   const slug = useSlugStatus(form.slug, form.name, { instanceId: view.id, current: view.slug, enabled: withSlug });
   const aliases = useInstanceSlug(view.id, withSlug).data;
   const slugOk = !withSlug || (slug.error === null && !slug.checking);
@@ -137,7 +138,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           />
         )}
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {showsGamePort(visibility, view.loader) && (
+          {withPort && (
             <FormField
               label="Port"
               type="number"
@@ -157,7 +158,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
               isDisabled={update.isPending}
             />
           )}
-          {ports.data?.range && (
+          {withPort && ports.data?.range && (
             <PortUsage overview={ports.data} onPick={(port) => set("port", String(port))} showUsed className="md:col-span-2" />
           )}
           {!bedrock && (
