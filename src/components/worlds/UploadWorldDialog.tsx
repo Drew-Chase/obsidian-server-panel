@@ -1,6 +1,7 @@
 import { Modal } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { cancelUpload } from "../../api/files";
 import { useWorldAction, worldNameFromFile, worldNameProblem } from "../../api/worlds";
 import { formatBytes } from "../backups/format";
 import { errorMessage } from "../files/fileUtils";
@@ -62,17 +63,13 @@ export function UploadWorldDialog({
     event.preventDefault();
     if (!file || problem || busy) return;
     const controller = new AbortController();
+    const scope = { worldsOf: instanceId };
     abort.current = controller;
     setError(null);
     setProgress(0);
+    let uploadId: string | null = null;
     try {
-      const uploadId = await uploadFile({
-        scope: { worldsOf: instanceId },
-        path: "world.zip",
-        file,
-        onProgress: setProgress,
-        signal: controller.signal,
-      });
+      uploadId = await uploadFile({ scope, path: "world.zip", file, onProgress: setProgress, signal: controller.signal });
       const started = await importWorld.mutateAsync({
         kind: "import",
         uploadId,
@@ -83,6 +80,7 @@ export function UploadWorldDialog({
       });
       onStarted(started.task_id);
     } catch (failure) {
+      if (uploadId) void cancelUpload(scope, uploadId).catch(() => undefined);
       if (!controller.signal.aborted) setError(errorMessage(failure));
       setProgress(null);
     }
