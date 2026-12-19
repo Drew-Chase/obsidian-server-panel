@@ -17,12 +17,11 @@ const MIB: u64 = 1024 * 1024;
 
 pub(crate) type InstallOutcome = oneshot::Receiver<Result<()>>;
 
-/// What an install writes beyond the jars it downloads, and where. Installers unpack libraries and BuildTools compiles a whole checkout.
-fn install_footprint<'a>(loader: Loader, directory: &'a Path, cache_dir: &'a Path) -> (&'a Path, u64) {
+/// What an install writes into the server folder beyond the jars it downloads. Forge installers unpack their libraries there.
+fn install_footprint(loader: Loader) -> u64 {
 	match loader {
-		Loader::Spigot | Loader::CraftBukkit => (cache_dir, 2048 * MIB),
-		Loader::Forge | Loader::NeoForge => (directory, 512 * MIB),
-		_ => (directory, 64 * MIB),
+		Loader::Forge | Loader::NeoForge => 512 * MIB,
+		_ => 64 * MIB,
 	}
 }
 
@@ -115,8 +114,7 @@ impl InstanceManager {
 	}
 
 	async fn install(&self, instance: &Instance, task: &TaskHandle) -> Result<()> {
-		let (folder, needed) = install_footprint(instance.loader, &instance.directory, &self.paths.cache_dir);
-		ensure_room(folder, needed, "installing this server")?;
+		ensure_room(&instance.directory, install_footprint(instance.loader), "installing this server")?;
 		task.progress(0.02, "Resolving Java runtime");
 		let runtime = self.resolve_java(instance).await?;
 		if instance.java_runtime_id != Some(runtime.id) {

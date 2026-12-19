@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use obsidian_common::{InstanceId, Result, TaskHandle};
+use obsidian_common::{InstanceId, Result, TaskHandle, ensure_room};
 
 use super::{BackupStore, CHUNKS_DIR, SNAPSHOTS_DIR, blocking, read_guard, write_guard};
 use crate::chunks::ChunkStore;
@@ -72,6 +72,7 @@ impl BackupStore {
 			let _root = root;
 			let _guard = read_guard(&lock);
 			let built = manifest::read(&dir.join(SNAPSHOTS_DIR), &id)?;
+			ensure_room(&target, restore::space_needed(&built, &target, None), "this restore")?;
 			restore::restore(&built, &ChunkStore::new(dir.join(CHUNKS_DIR)), &target, None, &task)
 		})
 		.await

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use async_trait::async_trait;
-use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished};
+use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished, ensure_room};
 use serde::Deserialize;
 use tokio::process::Command;
 
@@ -15,6 +15,7 @@ use crate::{InstallRequest, LaunchSpec, LoaderBuild, SERVER_JAR, ServerLoader, c
 const BUILD_TOOLS_RELEASE: &str = "https://api.github.com/repos/SpigotMC/BuildTools/releases/latest";
 const VERSIONS_URL: &str = "https://hub.spigotmc.org/versions/";
 const BUILD_TOOLS_JAR: &str = "BuildTools.jar";
+const BUILD_FOOTPRINT: u64 = 2048 * 1024 * 1024;
 
 pub const SPIGOT: BuildTools = BuildTools { kind: Loader::Spigot, compile: None };
 pub const CRAFTBUKKIT: BuildTools = BuildTools { kind: Loader::CraftBukkit, compile: Some("craftbukkit") };
@@ -116,6 +117,7 @@ impl ServerLoader for BuildTools {
 		let built = request.cache_dir.join("builds").join(&artifact);
 
 		if !is_file(&built).await {
+			ensure_room(&request.cache_dir, BUILD_FOOTPRINT, "compiling this server with BuildTools")?;
 			ensure_git().await?;
 			let tool = ensure_build_tools(&request.cache_dir, stage.part(0.0, 0.05)).await?;
 			let work = request.cache_dir.join("buildtools").join("work").join(format!("{}-{mc}-{}", self.prefix(), stage.task_id()));
