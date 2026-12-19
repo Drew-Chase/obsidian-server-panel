@@ -4,6 +4,7 @@ mod bans;
 mod copies;
 mod crash;
 mod entries;
+mod extra_upnp;
 pub mod file_search;
 mod history;
 mod hooks;
@@ -45,7 +46,10 @@ pub use roster::{PlayerChange, player_change};
 pub use manager::InstanceManager;
 pub use memory_commitment::MemoryCommitment;
 pub use operation::{Operation, OperationLock};
-pub use ports::{PortMove, PortOverview, PortRange, PortUse, UsedPort, UserPortRange, parse_assignments as parse_port_ranges};
+pub use ports::{
+	ExtraPort, ExtraPortUpdate, NewExtraPort, PortMove, PortOverview, PortRange, PortUse, UsedPort, UserPortRange,
+	parse_assignments as parse_port_ranges,
+};
 pub use power::PowerAction;
 pub use usage::DirSizes;
 pub use properties::{read as read_server_properties, write as write_server_properties};

@@ -264,7 +264,7 @@ impl InstanceManager {
 	pub async fn upnp_status(&self, id: InstanceId) -> Result<UpnpStatus> {
 		let port = self.live().get(&id).and_then(|live| live.upnp_port);
 		match port {
-			Some(port) => self.upnp.status(port).await,
+			Some(port) => self.upnp.status(port, Protocol::Tcp).await,
 			None => Ok(UpnpStatus { mapped: false, external_ip: None, external_port: None }),
 		}
 	}
@@ -536,15 +536,17 @@ impl InstanceManager {
 			}
 		}
 		self.sync_map_upnp(instance.id).await;
+		self.sync_extra_upnp(instance.id).await;
 	}
 
 	async fn unmap_upnp(&self, id: InstanceId) {
 		self.unmap_map_upnp(id).await;
+		self.unmap_extra_upnp(id).await;
 		let port = self.live().get_mut(&id).and_then(|live| live.upnp_port.take());
 		let Some(port) = port else {
 			return;
 		};
-		if let Err(error) = self.upnp.unmap(port).await {
+		if let Err(error) = self.upnp.unmap(port, Protocol::Tcp).await {
 			tracing::warn!(%error, instance = id, "failed to remove UPnP port mapping");
 		}
 	}

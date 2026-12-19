@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use obsidian_common::{InstanceId, Result};
@@ -12,11 +13,13 @@ pub enum PortUse {
 	Map(MapKind),
 	Panel,
 	Sftp,
+	/// A named port the server's owner reserved for a mod or plugin, by its row in `instance_ports`.
+	Extra(i64),
 }
 
 impl PortUse {
-	pub(crate) fn key(self) -> &'static str {
-		match self {
+	pub(crate) fn key(self) -> Cow<'static, str> {
+		Cow::Borrowed(match self {
 			Self::Game => "game",
 			Self::Rcon => "rcon",
 			Self::Map(MapKind::Bluemap) => "map:bluemap",
@@ -25,10 +28,14 @@ impl PortUse {
 			Self::Map(MapKind::Pl3xmap) => "map:pl3xmap",
 			Self::Panel => "panel",
 			Self::Sftp => "sftp",
-		}
+			Self::Extra(id) => return Cow::Owned(format!("{EXTRA_PREFIX}{id}")),
+		})
 	}
 
 	pub(crate) fn parse(key: &str) -> Option<Self> {
+		if let Some(id) = key.strip_prefix(EXTRA_PREFIX) {
+			return id.parse().ok().map(Self::Extra);
+		}
 		[Self::Game, Self::Rcon, Self::Panel, Self::Sftp]
 			.into_iter()
 			.chain(MapKind::ALL.map(Self::Map))
@@ -42,20 +49,16 @@ impl PortUse {
 			Self::Map(kind) => format!("{} web server", kind.label()),
 			Self::Panel => "panel".into(),
 			Self::Sftp => "SFTP server".into(),
+			Self::Extra(_) => "extra port".into(),
 		}
 	}
 }
 
+pub(crate) const EXTRA_PREFIX: &str = "extra:";
+
 /// Every write to the table reads first; an immediate transaction takes the write lock up front, so a second
 /// writer waits for it instead of failing to upgrade.
 pub(crate) const BEGIN_WRITE: &str = "BEGIN IMMEDIATE";
-
-pub(crate) fn protocol_key(protocol: Protocol) -> &'static str {
-	match protocol {
-		Protocol::Tcp => "tcp",
-		Protocol::Udp => "udp",
-	}
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Owner {
@@ -87,7 +90,7 @@ impl Owner {
 pub(crate) async fn holder(conn: &mut SqliteConnection, port: u16, protocol: Protocol) -> Result<Option<Owner>> {
 	let row: Option<(Option<i64>, String)> = sqlx::query_as("SELECT instance_id, purpose FROM port_allocations WHERE port = ? AND protocol = ?")
 		.bind(i64::from(port))
-		.bind(protocol_key(protocol))
+		.bind(protocol.as_str())
 		.fetch_optional(&mut *conn)
 		.await?;
 	Ok(row.and_then(|(instance, purpose)| PortUse::parse(&purpose).map(|purpose| Owner { instance, purpose })))
@@ -104,16 +107,16 @@ pub(crate) async fn claim(conn: &mut SqliteConnection, owner: Owner, port: u16, 
 	}
 	sqlx::query("DELETE FROM port_allocations WHERE instance_id IS ? AND purpose = ? AND protocol = ? AND port <> ?")
 		.bind(owner.instance)
-		.bind(owner.purpose.key())
-		.bind(protocol_key(protocol))
+		.bind(owner.purpose.key().into_owned())
+		.bind(protocol.as_str())
 		.bind(i64::from(port))
 		.execute(&mut *conn)
 		.await?;
 	let inserted = sqlx::query("INSERT OR IGNORE INTO port_allocations (port, protocol, instance_id, purpose) VALUES (?, ?, ?, ?)")
 		.bind(i64::from(port))
-		.bind(protocol_key(protocol))
+		.bind(protocol.as_str())
 		.bind(owner.instance)
-		.bind(owner.purpose.key())
+		.bind(owner.purpose.key().into_owned())
 		.execute(&mut *conn)
 		.await?
 		.rows_affected();
@@ -129,7 +132,7 @@ pub(crate) async fn claim(conn: &mut SqliteConnection, owner: Owner, port: u16, 
 pub(crate) async fn release(conn: &mut SqliteConnection, owner: Owner) -> Result<()> {
 	let held: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM port_allocations WHERE instance_id IS ? AND purpose = ?)")
 		.bind(owner.instance)
-		.bind(owner.purpose.key())
+		.bind(owner.purpose.key().into_owned())
 		.fetch_one(&mut *conn)
 		.await?;
 	if !held {
@@ -137,18 +140,23 @@ pub(crate) async fn release(conn: &mut SqliteConnection, owner: Owner) -> Result
 	}
 	sqlx::query("DELETE FROM port_allocations WHERE instance_id IS ? AND purpose = ?")
 		.bind(owner.instance)
-		.bind(owner.purpose.key())
+		.bind(owner.purpose.key().into_owned())
 		.execute(&mut *conn)
 		.await?;
 	Ok(())
 }
 
+/// Every port held in `protocol`, including configured ports whose allocation is missing, so a pick never lands on
+/// a port that a server will claim when it starts. Game and RCON ports are TCP.
 pub(crate) async fn taken(conn: &mut SqliteConnection, protocol: Protocol) -> Result<HashSet<u16>> {
 	let rows: Vec<i64> = sqlx::query_scalar(
-		"SELECT port FROM port_allocations WHERE protocol = ? UNION SELECT port FROM instances UNION \
-		 SELECT rcon_port FROM instances WHERE rcon_port IS NOT NULL",
+		"SELECT port FROM port_allocations WHERE protocol = ? UNION SELECT port FROM instance_ports WHERE protocol = ? UNION \
+		 SELECT port FROM instances WHERE ? = 'tcp' UNION SELECT rcon_port FROM instances WHERE ? = 'tcp' AND rcon_port IS NOT NULL",
 	)
-	.bind(protocol_key(protocol))
+	.bind(protocol.as_str())
+	.bind(protocol.as_str())
+	.bind(protocol.as_str())
+	.bind(protocol.as_str())
 	.fetch_all(&mut *conn)
 	.await?;
 	Ok(rows.into_iter().filter_map(|port| u16::try_from(port).ok()).collect())

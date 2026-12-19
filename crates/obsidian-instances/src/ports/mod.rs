@@ -2,6 +2,7 @@
 //! protocol: game, RCON and web map ports of each server, plus the panel and SFTP listeners. RCON ports sit in their
 //! own range, which UPnP refuses to forward, and game and map ports stay out of it.
 
+mod extra;
 mod host;
 mod maps;
 mod moves;
@@ -19,6 +20,7 @@ use sqlx::SqliteConnection;
 
 use crate::manager::InstanceManager;
 pub(crate) use table::{BEGIN_WRITE, Owner};
+pub use extra::{ExtraPort, ExtraPortUpdate, NewExtraPort};
 pub use moves::PortMove;
 pub use overview::{PortOverview, UsedPort};
 pub use range::{PortRange, parse_assignments};
@@ -70,21 +72,34 @@ pub(crate) async fn claim_game(conn: &mut SqliteConnection, id: InstanceId, port
 }
 
 fn free_ports<'a>(candidates: impl IntoIterator<Item = u16> + 'a, taken: &'a HashSet<u16>) -> impl Iterator<Item = u16> + 'a {
+	free_ports_on(candidates, taken, Protocol::Tcp)
+}
+
+fn free_ports_on<'a>(
+	candidates: impl IntoIterator<Item = u16> + 'a,
+	taken: &'a HashSet<u16>,
+	protocol: Protocol,
+) -> impl Iterator<Item = u16> + 'a {
 	candidates
 		.into_iter()
-		.filter(|port| !taken.contains(port) && host::free(*port, Protocol::Tcp))
+		.filter(move |port| !taken.contains(port) && host::free(*port, protocol))
 }
 
 impl InstanceManager {
 	/// Checks a port someone typed in: outside the RCON range, not allocated to anyone but `owner`, and free on the
 	/// host unless `owner` already holds it, since its own running server may be the one listening.
 	pub(crate) async fn check_requested_port(&self, port: u16, owner: Option<Owner>) -> Result<()> {
+		self.check_requested_port_on(port, Protocol::Tcp, owner, true).await
+	}
+
+	pub(crate) async fn check_requested_port_on(&self, port: u16, protocol: Protocol, owner: Option<Owner>, on_host: bool) -> Result<()> {
 		validate(port)?;
 		let mut conn = self.db.pool().acquire().await?;
-		match table::holder(&mut conn, port, Protocol::Tcp).await? {
+		match table::holder(&mut conn, port, protocol).await? {
 			Some(holder) if Some(holder) == owner => Ok(()),
 			Some(holder) => Err(conflict(port, holder, owner.and_then(|owner| owner.instance))),
-			None => host::check(port, Protocol::Tcp),
+			None if on_host => host::check(port, protocol),
+			None => Ok(()),
 		}
 	}
 
@@ -98,6 +113,25 @@ impl InstanceManager {
 				None => "no free server ports are left".into(),
 			})
 		})
+	}
+
+	/// Like [`Self::next_free_port`] for `protocol`. Ports free in both protocols come first, so a pick rarely shares its
+	/// number with a port of the other protocol.
+	pub(crate) async fn next_free_port_on(&self, owner: UserId, protocol: Protocol) -> Result<u16> {
+		let ranges = self.port_ranges().await?;
+		let mut conn = self.db.pool().acquire().await?;
+		let taken = table::taken(&mut conn, protocol).await?;
+		let mut either = table::taken(&mut conn, Protocol::Tcp).await?;
+		either.extend(table::taken(&mut conn, Protocol::Udp).await?);
+		free_ports_on(ranges::candidates(&ranges, owner), &either, protocol)
+			.next()
+			.or_else(|| free_ports_on(ranges::candidates(&ranges, owner), &taken, protocol).next())
+			.ok_or_else(|| {
+				CommonError::Conflict(match ranges::own(&ranges, owner) {
+					Some(own) => format!("every {} port in the range {} is taken", protocol.label(), own.range),
+					None => format!("no free {} ports are left", protocol.label()),
+				})
+			})
 	}
 
 	pub(crate) async fn next_rcon_port(&self) -> Result<u16> {
@@ -174,7 +208,7 @@ impl InstanceManager {
 		sqlx::query("DELETE FROM port_allocations WHERE instance_id IS NULL").execute(&mut *tx).await?;
 		for &(purpose, port) in ports.iter().filter(|(_, port)| *port != 0) {
 			if let Some(Owner { instance: Some(instance), purpose: held }) = table::holder(&mut tx, port, Protocol::Tcp).await? {
-				tracing::warn!(instance, port, purpose = held.key(), "a server holds a port the panel listens on; it cannot start until it is moved");
+				tracing::warn!(instance, port, purpose = %held.key(), "a server holds a port the panel listens on; it cannot start until it is moved");
 				table::release(&mut tx, Owner::instance(instance, held)).await?;
 			}
 			if let Err(holder) = table::claim(&mut tx, Owner::system(purpose), port, Protocol::Tcp).await? {
@@ -198,7 +232,7 @@ impl InstanceManager {
 			let wanted = [(PortUse::Game, Some(port)), (PortUse::Rcon, rcon_port)];
 			for (purpose, port) in wanted.into_iter().filter_map(|(purpose, port)| Some((purpose, u16::try_from(port?).ok()?))) {
 				if let Err(error) = self.claim_port(Owner::instance(id, purpose), port).await {
-					tracing::warn!(%error, instance = id, port, purpose = purpose.key(), "port clash");
+					tracing::warn!(%error, instance = id, port, purpose = %purpose.key(), "port clash");
 				}
 			}
 			match self.maps(id).await {
@@ -210,5 +244,6 @@ impl InstanceManager {
 				Err(error) => tracing::warn!(%error, instance = id, "could not record the web map ports"),
 			}
 		}
+		self.reconcile_extra_ports().await;
 	}
 }

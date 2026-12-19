@@ -1,6 +1,7 @@
 pub mod crud;
 pub mod history;
 pub mod dto;
+pub mod extra_ports;
 pub mod launch;
 pub mod media;
 pub mod players;
@@ -34,6 +35,10 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(media::upload_banner)
 		.service(media::delete_banner)
 		.service(upnp::upnp_status)
+		.service(extra_ports::list_extra_ports)
+		.service(extra_ports::add_extra_port)
+		.service(extra_ports::update_extra_port)
+		.service(extra_ports::remove_extra_port)
 		.service(launch::launch_preview)
 		.service(players::list_players)
 		.service(players::player_lookup)

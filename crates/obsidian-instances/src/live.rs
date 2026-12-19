@@ -52,6 +52,7 @@ pub struct Live {
 	pub roster: Roster,
 	pub upnp_port: Option<u16>,
 	pub map_upnp_ports: Vec<u16>,
+	pub extra_upnp: Vec<(u16, obsidian_net::Protocol)>,
 	pub probe: Option<tokio::task::AbortHandle>,
 	pub spark: SparkConsole,
 	pub crashes: CrashHistory,

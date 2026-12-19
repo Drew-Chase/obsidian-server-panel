@@ -26,7 +26,7 @@ impl InstanceManager {
 		let ports = self.live().get(&id).map(|live| live.map_upnp_ports.clone()).unwrap_or_default();
 		let mut statuses = Vec::with_capacity(ports.len());
 		for port in ports {
-			statuses.push((port, self.upnp.status(port).await?));
+			statuses.push((port, self.upnp.status(port, Protocol::Tcp).await?));
 		}
 		Ok(statuses)
 	}
@@ -53,7 +53,7 @@ impl InstanceManager {
 	pub(crate) async fn unmap_map_upnp(&self, id: InstanceId) {
 		let ports = self.live().get_mut(&id).map(|live| std::mem::take(&mut live.map_upnp_ports)).unwrap_or_default();
 		for port in ports {
-			if let Err(error) = self.upnp.unmap(port).await {
+			if let Err(error) = self.upnp.unmap(port, Protocol::Tcp).await {
 				tracing::warn!(%error, instance = id, port, "failed to remove map UPnP mapping");
 			}
 		}

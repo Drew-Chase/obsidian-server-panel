@@ -14,7 +14,7 @@ use crate::model::UpdateInstance;
 pub struct PortMove {
 	pub instance_id: InstanceId,
 	pub instance_name: String,
-	/// `game`, or `map:<kind>` for a web map.
+	/// `game`, `map:<kind>` for a web map, or `extra:<id>` for an extra port.
 	pub purpose: String,
 	pub from: u16,
 	/// None when the port could not be moved; `error` says why.
@@ -72,6 +72,14 @@ impl InstanceManager {
 				let outcome = self.move_map_port(id, user, map).await;
 				moves.push(PortMove::new(id, &name, PortUse::Map(map.kind), map.settings.port, outcome));
 			}
+			let extras = self.stored_extra_ports(id).await.unwrap_or_default();
+			for extra in extras.iter().filter(|extra| !range.contains(extra.port)) {
+				let outcome = Err(CommonError::Conflict(format!(
+					"{} stays on its port, because the panel cannot edit the config of the mod that uses it; pick a port in the range in the server's settings and in that config",
+					extra.name
+				)));
+				moves.push(PortMove::new(id, &name, PortUse::Extra(extra.id), extra.port, outcome));
+			}
 		}
 		moves
 	}
@@ -111,6 +119,6 @@ impl PortMove {
 			Err(CommonError::Invalid(reason) | CommonError::Conflict(reason) | CommonError::NotFound(reason)) => (None, Some(reason)),
 			Err(error) => (None, Some(error.to_string())),
 		};
-		Self { instance_id, instance_name: name.to_owned(), purpose: purpose.key().to_owned(), from, to, error }
+		Self { instance_id, instance_name: name.to_owned(), purpose: purpose.key().into_owned(), from, to, error }
 	}
 }

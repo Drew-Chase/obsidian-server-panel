@@ -15,11 +15,31 @@ use utoipa::ToSchema;
 const LEASE_SECS: u32 = 7200;
 const RENEW_EVERY: Duration = Duration::from_secs(3600);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
 	Tcp,
 	Udp,
+}
+
+impl Protocol {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Tcp => "tcp",
+			Self::Udp => "udp",
+		}
+	}
+
+	pub fn label(self) -> &'static str {
+		match self {
+			Self::Tcp => "TCP",
+			Self::Udp => "UDP",
+		}
+	}
+
+	pub fn parse(key: &str) -> Option<Self> {
+		[Self::Tcp, Self::Udp].into_iter().find(|protocol| protocol.as_str() == key)
+	}
 }
 
 impl From<Protocol> for PortMappingProtocol {
@@ -40,14 +60,13 @@ pub struct UpnpStatus {
 }
 
 struct Lease {
-	protocol: Protocol,
 	renewal: JoinHandle<()>,
 }
 
 #[derive(Default)]
 pub struct UpnpManager {
 	gateway: AsyncMutex<Option<Arc<Gateway<Tokio>>>>,
-	leases: Mutex<HashMap<u16, Lease>>,
+	leases: Mutex<HashMap<(u16, Protocol), Lease>>,
 }
 
 fn other(error: impl std::fmt::Display) -> CommonError {
@@ -70,26 +89,26 @@ impl UpnpManager {
 			.await
 			.map_err(other)?;
 		let renewal = tokio::spawn(renew(Arc::clone(&gateway), protocol, port, local, description.to_owned()));
-		if let Some(previous) = self.leases().insert(port, Lease { protocol, renewal }) {
+		if let Some(previous) = self.leases().insert((port, protocol), Lease { renewal }) {
 			previous.renewal.abort();
 		}
 		Ok(())
 	}
 
-	pub async fn unmap(&self, port: u16) -> Result<()> {
-		let Some(lease) = self.leases().remove(&port) else {
+	pub async fn unmap(&self, port: u16, protocol: Protocol) -> Result<()> {
+		let Some(lease) = self.leases().remove(&(port, protocol)) else {
 			return Ok(());
 		};
 		lease.renewal.abort();
-		self.gateway().await?.remove_port(lease.protocol.into(), port).await.map_err(other)
+		self.gateway().await?.remove_port(protocol.into(), port).await.map_err(other)
 	}
 
 	pub async fn external_ip(&self) -> Result<IpAddr> {
 		self.gateway().await?.get_external_ip().await.map_err(other)
 	}
 
-	pub async fn status(&self, port: u16) -> Result<UpnpStatus> {
-		let mapped = self.leases().contains_key(&port);
+	pub async fn status(&self, port: u16, protocol: Protocol) -> Result<UpnpStatus> {
+		let mapped = self.leases().contains_key(&(port, protocol));
 		let external_ip = if mapped { self.external_ip().await.ok() } else { None };
 		Ok(UpnpStatus { mapped, external_ip, external_port: mapped.then_some(port) })
 	}
@@ -104,7 +123,7 @@ impl UpnpManager {
 		Ok(gateway)
 	}
 
-	fn leases(&self) -> MutexGuard<'_, HashMap<u16, Lease>> {
+	fn leases(&self) -> MutexGuard<'_, HashMap<(u16, Protocol), Lease>> {
 		self.leases.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 }
@@ -115,7 +134,7 @@ async fn renew(gateway: Arc<Gateway<Tokio>>, protocol: Protocol, port: u16, loca
 	loop {
 		ticker.tick().await;
 		if let Err(error) = gateway.add_port(protocol.into(), port, local, LEASE_SECS, &description).await {
-			tracing::warn!(%error, port, "failed to renew UPnP mapping");
+			tracing::warn!(%error, port, protocol = protocol.as_str(), "failed to renew UPnP mapping");
 		}
 	}
 }

@@ -10,15 +10,17 @@ use crate::manager::InstanceManager;
 
 const FREE_LISTED: usize = 64;
 
-type AllocationRow = (i64, String, String, Option<InstanceId>, Option<String>, Option<UserId>);
+type AllocationRow = (i64, String, String, Option<InstanceId>, Option<String>, Option<UserId>, Option<String>);
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct UsedPort {
 	pub port: u16,
 	/// `tcp` or `udp`.
 	pub protocol: String,
-	/// `game`, `map:<kind>`, `panel` or `sftp`.
+	/// `game`, `map:<kind>`, `extra:<id>`, `panel` or `sftp`.
 	pub purpose: String,
+	/// The name of an extra port, hidden with the server.
+	pub name: Option<String>,
 	/// None for the panel's own listeners and for servers the viewer cannot see.
 	pub instance_id: Option<InstanceId>,
 	pub instance_name: Option<String>,
@@ -51,6 +53,7 @@ impl PortOverview {
 			if !visible(used) {
 				used.instance_id = None;
 				used.instance_name = None;
+				used.name = None;
 			}
 		}
 		self
@@ -64,8 +67,9 @@ impl InstanceManager {
 		let range = own.map(|own| own.range);
 		let (start, end) = range.map_or((1, 0), |range| (range.start, range.end));
 		let rows: Vec<AllocationRow> = sqlx::query_as(
-			"SELECT a.port, a.protocol, a.purpose, a.instance_id, i.name, i.owner_id FROM port_allocations a \
+			"SELECT a.port, a.protocol, a.purpose, a.instance_id, i.name, i.owner_id, p.name FROM port_allocations a \
 			 LEFT JOIN instances i ON i.id = a.instance_id \
+			 LEFT JOIN instance_ports p ON a.purpose = 'extra:' || p.id AND p.instance_id = a.instance_id \
 			 WHERE a.port BETWEEN ? AND ? OR (i.owner_id = ? AND a.purpose <> 'rcon') ORDER BY a.port, a.protocol",
 		)
 		.bind(i64::from(start))
@@ -75,12 +79,13 @@ impl InstanceManager {
 		.await?;
 		let used = rows
 			.into_iter()
-			.filter_map(|(port, protocol, purpose, instance_id, instance_name, owner)| {
+			.filter_map(|(port, protocol, purpose, instance_id, instance_name, owner, name)| {
 				let port = u16::try_from(port).ok()?;
 				Some(UsedPort {
 					port,
 					protocol,
 					purpose,
+					name,
 					instance_id,
 					instance_name,
 					owned: owner == Some(user),
