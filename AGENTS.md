@@ -231,6 +231,19 @@ Examples of what to record:
     so only admins see them and restoring asks for the type and version.
   - `src-actix/deleted_recovery.rs` restores a snapshot into a new server and
     runs the loader install only when the snapshot has no `launch.json`.
+- **Two-factor policy and sessions:**
+  - The `security.two_factor` setting (`optional`, `required`, `every_login`)
+    comes from Settings → Security, or `OBSIDIAN_TWO_FACTOR`, which pins it.
+  - `AuthUser.two_factor_pending` is computed in the same query as the
+    credential lookup (`policy::pending_sql!`). The `AuthUser` and
+    `AdminUser` extractors refuse a pending user with a 403 carrying
+    `code: two_factor_setup_required`. Only routes that take `EnrollingUser`
+    let them through: `/auth/me`, `GET /account`, TOTP setup and confirm, and
+    the session list.
+  - Code that builds an `AuthUser` outside the extractors must check the flag
+    itself, as WebSocket revalidation, the map proxy and SFTP do.
+  - `AuthGate` shows `TwoFactorSetupPage` instead of the app for a pending
+    user. `sessions.last_seen_at` is refreshed at most once a minute.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
