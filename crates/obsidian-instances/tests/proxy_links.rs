@@ -35,6 +35,7 @@ async fn create(manager: &InstanceManager, db: &Db, name: &str, loader: Loader, 
 	let owner: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'owner'").fetch_one(db.pool()).await.expect("owner");
 	let request = CreateInstance {
 		name: name.into(),
+		slug: None,
 		loader,
 		mc_version: version.into(),
 		loader_version: None,

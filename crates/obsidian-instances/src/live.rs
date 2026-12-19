@@ -53,6 +53,8 @@ pub struct Live {
 	pub upnp_port: Option<(u16, obsidian_net::Protocol)>,
 	/// Bedrock servers answer a RakNet ping over UDP instead of a Server List Ping.
 	pub bedrock: bool,
+	/// The server expects a PROXY protocol header, so the panel's own pings send one.
+	pub proxy_protocol: bool,
 	pub map_upnp_ports: Vec<u16>,
 	pub extra_upnp: Vec<(u16, obsidian_net::Protocol)>,
 	pub probe: Option<tokio::task::AbortHandle>,

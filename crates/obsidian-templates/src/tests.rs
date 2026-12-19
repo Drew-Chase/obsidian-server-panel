@@ -80,6 +80,7 @@ fn jar_record() -> PortableContent {
 async fn source_server(setup: &Setup, owner: i64) -> i64 {
 	let create = CreateInstance {
 		name: "Survival".into(),
+		slug: None,
 		loader: Loader::Custom,
 		mc_version: "1.21.4".into(),
 		loader_version: None,

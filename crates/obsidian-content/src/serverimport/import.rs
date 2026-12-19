@@ -106,6 +106,7 @@ impl ContentManager {
 				instances,
 				CreateInstance {
 					name,
+					slug: None,
 					loader,
 					mc_version,
 					loader_version: text_or(request.loader_version.as_deref(), None),

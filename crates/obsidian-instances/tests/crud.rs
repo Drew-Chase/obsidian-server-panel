@@ -12,6 +12,7 @@ use obsidian_net::UpnpManager;
 fn request(name: &str, port: Option<u16>) -> CreateInstance {
 	CreateInstance {
 		name: name.into(),
+		slug: None,
 		loader: Loader::Vanilla,
 		mc_version: "1.21.4".into(),
 		loader_version: None,

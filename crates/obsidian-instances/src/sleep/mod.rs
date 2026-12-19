@@ -4,6 +4,7 @@
 mod gate;
 mod listener;
 mod protocol;
+mod proxy_header;
 mod status;
 mod wake;
 
@@ -177,6 +178,7 @@ impl InstanceManager {
 			entry.status.clone()
 		};
 		self.publish_status(id, &status);
+		self.request_route_sync();
 	}
 
 	pub fn is_sleeping(&self, id: InstanceId) -> bool {

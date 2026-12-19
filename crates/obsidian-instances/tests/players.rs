@@ -35,6 +35,7 @@ async fn offline_instance(dir_name: &str) -> (InstanceManager, Db, i64, PathBuf)
 		.create(
 			CreateInstance {
 				name: "Players".into(),
+				slug: None,
 				loader: Loader::Vanilla,
 				mc_version: "1.21.4".into(),
 				loader_version: None,

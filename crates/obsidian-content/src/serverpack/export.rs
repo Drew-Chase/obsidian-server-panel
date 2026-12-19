@@ -62,6 +62,7 @@ impl ContentManager {
 				instances,
 				CreateInstance {
 					name,
+					slug: None,
 					accept_eula: request.accept_eula,
 					loader: draft.result.loader,
 					mc_version: draft.result.mc_version.clone(),

@@ -4,6 +4,8 @@
 use std::time::Duration;
 
 use serde_json::Value;
+use ppp::v2::{Builder, Command, Protocol, Version};
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
 use crate::roster::ANONYMOUS_UUID;
@@ -23,9 +25,12 @@ pub(crate) struct Probe {
 	pub raw: Vec<u8>,
 }
 
-pub(crate) async fn probe_server(port: u16) -> Option<Probe> {
+pub(crate) async fn probe_server(port: u16, proxy_protocol: bool) -> Option<Probe> {
 	let attempt = async {
 		let mut stream = TcpStream::connect((LOCALHOST, port)).await.ok()?;
+		if proxy_protocol {
+			stream.write_all(&proxy_header(&stream)?).await.ok()?;
+		}
 		let response =
 			craftping::tokio::ping(&mut stream, LOCALHOST, port, craftping::PROTOCOL_VERSION_NOT_SET).await.ok()?;
 		Some(Probe {
@@ -44,6 +49,12 @@ pub(crate) async fn probe_server(port: u16) -> Option<Probe> {
 		})
 	};
 	tokio::time::timeout(PROBE_TIMEOUT, attempt).await.ok().flatten()
+}
+
+/// A server that expects PROXY protocol drops connections without the header, the panel's own included.
+fn proxy_header(stream: &TcpStream) -> Option<Vec<u8>> {
+	let addresses = (stream.local_addr().ok()?, stream.peer_addr().ok()?);
+	Builder::with_addresses(Version::Two | Command::Proxy, Protocol::Stream, addresses).build().ok()
 }
 
 fn plain_text(value: &Value) -> String {
@@ -116,7 +127,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_loaded_server_is_ready() {
 		let json = r#"{"version":{"name":"1.21.4","protocol":769},"players":{"max":20,"online":1,"sample":[{"name":"Steve","id":"8667ba71-b85a-4004-af54-457a9734eed7"}]},"description":{"text":"A ","extra":["Server"]}}"#;
-		let probe = probe_server(serve(vec![status_packet(json)]).await).await.expect("probe");
+		let probe = probe_server(serve(vec![status_packet(json)]).await, false).await.expect("probe");
 		assert!(probe.modern);
 		assert_eq!((probe.online, probe.max), (1, 20));
 		assert_eq!(probe.motd, "A Server");
@@ -126,7 +137,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_server_still_loading_its_world_is_not_ready() {
 		let json = r#"{"description":{"text":"A Minecraft Server"}}"#;
-		assert!(probe_server(serve(vec![status_packet(json)]).await).await.is_none());
+		assert!(probe_server(serve(vec![status_packet(json)]).await, false).await.is_none());
 	}
 
 	#[tokio::test]
@@ -135,13 +146,13 @@ mod tests {
 			let listener = TcpListener::bind((LOCALHOST, 0)).await.unwrap();
 			listener.local_addr().unwrap().port()
 		};
-		assert!(probe_server(port).await.is_none());
+		assert!(probe_server(port, false).await.is_none());
 	}
 
 	#[tokio::test]
 	async fn a_legacy_reply_is_not_modern() {
 		let reply = legacy_packet(&["\u{a7}1", "78", "1.6.4", "A Minecraft Server", "0", "20"]);
-		let probe = probe_server(serve(vec![vec![0x02, 0x05, 0x00], reply]).await).await.expect("probe");
+		let probe = probe_server(serve(vec![vec![0x02, 0x05, 0x00], reply]).await, false).await.expect("probe");
 		assert!(!probe.modern);
 		assert_eq!(probe.max, 20);
 	}

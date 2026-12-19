@@ -72,6 +72,9 @@ impl InstanceManager {
 	}
 
 	pub async fn port_ranges(&self) -> Result<Vec<UserPortRange>> {
+		if self.is_hosted() {
+			return Ok(Vec::new());
+		}
 		let rows: Vec<(UserId, String, Option<i64>, Option<i64>)> =
 			sqlx::query_as("SELECT id, username, port_range_start, port_range_end FROM users ORDER BY id")
 				.fetch_all(self.db.pool())
@@ -98,12 +101,13 @@ impl InstanceManager {
 	}
 
 	pub(crate) async fn check_owner_port(&self, owner: UserId, port: u16) -> Result<()> {
-		check(&self.port_ranges().await?, owner, port)
+		self.check_port_reach(owner, port, obsidian_net::Protocol::Tcp, super::Reach::Routed).await
 	}
 
 	/// Stores a user's range, or clears it with `None`, then moves their servers and maps into it. Refused when the
 	/// range overlaps another user's or has fewer free ports than their servers need.
 	pub async fn set_port_range(&self, user: UserId, range: Option<PortRange>) -> Result<Vec<super::moves::PortMove>> {
+		self.refuse_when_hosted("port ranges")?;
 		let username: String = sqlx::query_scalar("SELECT username FROM users WHERE id = ?")
 			.bind(user)
 			.fetch_optional(self.db.pool())

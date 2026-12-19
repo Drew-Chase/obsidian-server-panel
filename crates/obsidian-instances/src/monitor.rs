@@ -24,6 +24,7 @@ pub(crate) struct Target {
 	running: bool,
 	awaiting_ready: bool,
 	bedrock: bool,
+	proxy_protocol: bool,
 }
 
 pub fn spawn(manager: InstanceManager) {
@@ -67,8 +68,8 @@ pub fn spawn(manager: InstanceManager) {
 			let probe = tick.is_multiple_of(PROBE_EVERY_TICKS);
 			let mut probes = JoinSet::new();
 			for target in targets.iter().filter(|target| (probe && target.running) || target.awaiting_ready) {
-				let (id, port, bedrock) = (target.id, target.port, target.bedrock);
-				probes.spawn(async move { (id, if bedrock { probe_bedrock(port).await } else { probe_server(port).await }) });
+				let (id, port, bedrock, proxy_protocol) = (target.id, target.port, target.bedrock, target.proxy_protocol);
+				probes.spawn(async move { (id, if bedrock { probe_bedrock(port).await } else { probe_server(port, proxy_protocol).await }) });
 			}
 			let mut results: HashMap<InstanceId, Option<Probe>> = probes.join_all().await.into_iter().collect();
 			for target in targets.iter().filter(|target| target.awaiting_ready) {
@@ -126,6 +127,7 @@ impl InstanceManager {
 					running: live.status.state == RunState::Running,
 					awaiting_ready: live.status.state == RunState::Starting && live.ping_readiness,
 					bedrock: live.bedrock,
+					proxy_protocol: live.proxy_protocol,
 				})
 			})
 			.collect()

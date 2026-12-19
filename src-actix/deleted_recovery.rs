@@ -56,6 +56,7 @@ pub fn plan(archived: &ArchivedServer, snapshot: &str, request: RecoverRequest) 
 		snapshot: snapshot.to_owned(),
 		create: CreateInstance {
 			name,
+			slug: None,
 			loader,
 			mc_version,
 			loader_version,

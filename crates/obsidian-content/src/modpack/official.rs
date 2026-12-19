@@ -182,6 +182,7 @@ impl ContentManager {
 				instances,
 				CreateInstance {
 					name,
+					slug: None,
 					accept_eula: request.accept_eula,
 					loader,
 					mc_version,
@@ -238,6 +239,7 @@ impl ContentManager {
 				instances,
 				CreateInstance {
 					name,
+					slug: None,
 					accept_eula: request.accept_eula,
 					loader: pack.loader,
 					mc_version: pack.mc_version,

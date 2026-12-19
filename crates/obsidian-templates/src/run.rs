@@ -60,6 +60,7 @@ impl TemplateManager {
 		let blueprint = Blueprint {
 			create: CreateInstance {
 				name,
+				slug: None,
 				loader: source.loader,
 				mc_version: source.mc_version.clone(),
 				loader_version: source.loader_version.clone(),
@@ -104,6 +105,7 @@ impl TemplateManager {
 		let blueprint = Blueprint {
 			create: CreateInstance {
 				name,
+				slug: None,
 				loader,
 				mc_version: template.mc_version.clone(),
 				loader_version: template.loader_version.clone(),

@@ -16,7 +16,7 @@ use obsidian_net::Protocol;
 
 use crate::manager::InstanceManager;
 use crate::model::Instance;
-use crate::ports::{ALLOCATION_ATTEMPTS, BEGIN_WRITE, Owner, PortUse, host, table};
+use crate::ports::{ALLOCATION_ATTEMPTS, BEGIN_WRITE, Owner, PortUse, Reach, host, table};
 
 pub(crate) const DEFAULT_PORT: u16 = 19132;
 pub(crate) const READY_LINE: &str = "Server started.";
@@ -87,11 +87,12 @@ impl InstanceManager {
 			return Ok(port);
 		}
 		let owner = Owner::instance(id, PortUse::BedrockV6);
-		let beside = instance.port.checked_add(1).filter(|port| host::free(*port, Protocol::Udp));
+		let published = |port: u16| self.hosting().is_some_and(|hosting| hosting.is_published(port));
+		let beside = instance.port.checked_add(1).filter(|port| !published(*port) && host::free(*port, Protocol::Udp));
 		for attempt in 0..ALLOCATION_ATTEMPTS {
 			let port = match beside.filter(|_| attempt == 0) {
 				Some(port) => port,
-				None => self.next_free_port_on(instance.owner_id, Protocol::Udp).await?,
+				None => self.next_free_port_on(instance.owner_id, Protocol::Udp, Reach::Routed).await?,
 			};
 			if port == instance.port {
 				continue;
@@ -130,13 +131,13 @@ impl InstanceManager {
 
 	/// The first free port for a new Bedrock server: 19132 when the owner may use it, otherwise one free in both protocols.
 	pub(crate) async fn next_bedrock_port(&self, owner: obsidian_common::UserId) -> Result<u16> {
-		let default_allowed = self.check_owner_port(owner, DEFAULT_PORT).await.is_ok()
+		let default_allowed = self.check_port_reach(owner, DEFAULT_PORT, Protocol::Udp, Reach::Direct).await.is_ok()
 			&& self.check_requested_port_on(DEFAULT_PORT, Protocol::Udp, None, true).await.is_ok()
 			&& self.check_requested_port(DEFAULT_PORT, None).await.is_ok();
 		if default_allowed {
 			return Ok(DEFAULT_PORT);
 		}
-		self.next_free_port_on(owner, Protocol::Udp).await
+		self.next_free_port_on(owner, Protocol::Udp, Reach::Direct).await
 	}
 }
 

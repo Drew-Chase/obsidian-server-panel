@@ -12,6 +12,8 @@ use obsidian_net::{Protocol, UpnpManager};
 use tokio::sync::broadcast;
 
 use crate::hooks::{CrashHook, DeleteHook, PreStartHook, WakeHook};
+use crate::hosting::{Hosting, RouteSync};
+use crate::limits::{Counted, HeapRequest};
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
 use crate::operation::{Operation, OperationLock, Operations};
@@ -19,6 +21,7 @@ use crate::ports::{self, Owner, PortPins, PortUse};
 use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::sleep::Sleepers;
+use crate::slugs;
 use crate::software::software_change;
 use crate::mojang::Mojang;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
@@ -57,6 +60,9 @@ pub struct InstanceManager {
 	pub(crate) mojang: Arc<Mojang>,
 	pub(crate) port_pins: Arc<PortPins>,
 	pub(crate) sleepers: Sleepers,
+	pub(crate) hosting: Arc<OnceLock<Hosting>>,
+	pub(crate) memory_limit: Arc<OnceLock<u32>>,
+	pub(crate) route_sync: RouteSync,
 }
 
 impl InstanceManager {
@@ -92,6 +98,9 @@ impl InstanceManager {
 			mojang: Arc::default(),
 			port_pins: Arc::default(),
 			sleepers: Sleepers::default(),
+			hosting: Arc::default(),
+			memory_limit: Arc::default(),
+			route_sync: RouteSync::default(),
 		}
 	}
 
@@ -138,14 +147,20 @@ impl InstanceManager {
 			return Err(CommonError::NotImplemented(obsidian_loaders::BEDROCK_UNSUPPORTED_HOST.into()));
 		}
 		self.ensure_quota(owner).await?;
+		self.refuse_upnp(request.upnp_enabled)?;
 		if let Some(port) = request.port {
 			ports::validate(port)?;
-			self.check_owner_port(owner, port).await?;
+			self.check_game_port(owner, port, bedrock).await?;
 			self.check_requested_port(port, None).await?;
 			if bedrock {
 				self.check_requested_port_on(port, Protocol::Udp, None, true).await?;
 			}
 		}
+		if let Some(slug) = request.slug.as_deref().filter(|slug| !slug.trim().is_empty()) {
+			self.check_slug(slug, None).await?;
+		}
+		let memory_max = self.heap_ceiling(owner).await?.map_or(DEFAULT_MEMORY_MAX_MB, |ceiling| ceiling.min(DEFAULT_MEMORY_MAX_MB));
+		let memory_min = DEFAULT_MEMORY_MIN_MB.min(memory_max);
 		if let Some(runtime) = request.java_runtime_id {
 			self.ensure_java(runtime).await?;
 		}
@@ -154,6 +169,7 @@ impl InstanceManager {
 			return Err(CommonError::Invalid(format!("unknown java component '{component}'")));
 		}
 		let upnp_enabled = match request.upnp_enabled {
+			_ if self.is_hosted() => false,
 			Some(enabled) => enabled,
 			None => self.upnp_default().await?,
 		};
@@ -168,20 +184,22 @@ impl InstanceManager {
 			};
 			let rcon_port = if bedrock { None } else { Some(self.next_rcon_port().await?) };
 			let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
+			let slug = slugs::for_new(&mut tx, request.slug.as_deref(), &name).await?;
 			let id: i64 = sqlx::query_scalar(
-				"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
-				 memory_min, memory_max, port, upnp_enabled, imported, crash_restart, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '') RETURNING id",
+				"INSERT INTO instances (owner_id, name, slug, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
+				 memory_min, memory_max, port, upnp_enabled, imported, crash_restart, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '') RETURNING id",
 			)
 			.bind(owner)
 			.bind(&name)
+			.bind(slug.as_str())
 			.bind(request.loader.to_string())
 			.bind(request.mc_version.trim())
 			.bind(request.loader_version.as_deref().filter(|v| !v.is_empty()))
 			.bind(request.java_runtime_id.filter(|_| !bedrock))
 			.bind(java_component.filter(|_| request.java_runtime_id.is_none() && !bedrock))
 			.bind(String::new())
-			.bind(i64::from(DEFAULT_MEMORY_MIN_MB))
-			.bind(i64::from(DEFAULT_MEMORY_MAX_MB))
+			.bind(i64::from(memory_min))
+			.bind(i64::from(memory_max))
 			.bind(i64::from(port))
 			.bind(upnp_enabled)
 			.bind(request.imported)
@@ -213,6 +231,7 @@ impl InstanceManager {
 		if request.loader != Loader::Custom && !request.imported && !request.defer_install {
 			self.spawn_install(instance.clone())?;
 		}
+		self.request_route_sync();
 		Ok(instance)
 	}
 
@@ -274,6 +293,7 @@ impl InstanceManager {
 	async fn apply_update(&self, id: InstanceId, patch: UpdateInstance) -> Result<(Instance, Option<InstallOutcome>)> {
 		let current = self.get(id).await?;
 		let software = software_change(&current, &patch)?;
+		self.refuse_upnp(patch.upnp_enabled)?;
 		if patch.wake_on_join == Some(true) && current.loader.is_bedrock() {
 			return Err(CommonError::Invalid("wake on join answers Java Edition players only, so a Bedrock server cannot sleep".into()));
 		}
@@ -286,7 +306,7 @@ impl InstanceManager {
 		let port = patch.port.unwrap_or(current.port);
 		if port != current.port {
 			ports::validate(port)?;
-			self.check_owner_port(current.owner_id, port).await?;
+			self.check_game_port(current.owner_id, port, current.loader.is_bedrock()).await?;
 			self.check_requested_port(port, Some(Owner::instance(id, PortUse::Game))).await?;
 			if current.loader.is_bedrock() {
 				self.check_requested_port_on(port, Protocol::Udp, Some(Owner::instance(id, PortUse::Game)), true).await?;
@@ -295,6 +315,17 @@ impl InstanceManager {
 		let memory_min = patch.memory_min_mb.unwrap_or(current.memory_min_mb);
 		let memory_max = patch.memory_max_mb.unwrap_or(current.memory_max_mb);
 		validate_memory(memory_min, memory_max)?;
+		let auto_start = patch.auto_start.unwrap_or(current.auto_start);
+		if !current.loader.is_bedrock() && (memory_max > current.memory_max_mb || (auto_start && !current.auto_start)) {
+			let request = HeapRequest {
+				instance: Some(id),
+				owner: current.owner_id,
+				memory_max_mb: memory_max,
+				server_limit_mb: current.memory_limit_mb,
+				committed: auto_start || self.is_active_instance(id),
+			};
+			self.check_heap(request, Counted::Committed).await?;
+		}
 		crate::args::validate(patch.jvm_args.as_deref().unwrap_or_default(), patch.minecraft_args.as_deref().unwrap_or_default())?;
 		let reset_java = software
 			.as_ref()
@@ -313,6 +344,13 @@ impl InstanceManager {
 			None => current.name.clone(),
 		};
 		let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
+		let slug = match patch.slug.as_deref().map(str::trim) {
+			Some(slug) if !slug.is_empty() && !slug.eq_ignore_ascii_case(&current.slug) => Some(slugs::requested(&mut tx, slug, Some(id)).await?),
+			_ => None,
+		};
+		if let Some(slug) = &slug {
+			slugs::rename(&mut tx, id, &current.slug, slug).await?;
+		}
 		if port != current.port {
 			ports::claim_game(&mut tx, id, port, current.loader.is_bedrock()).await?;
 		}
@@ -330,7 +368,7 @@ impl InstanceManager {
 		.bind(i64::from(port))
 		.bind(patch.upnp_enabled.unwrap_or(current.upnp_enabled))
 		.bind(patch.rcon_enabled.unwrap_or(current.rcon_enabled))
-		.bind(patch.auto_start.unwrap_or(current.auto_start))
+		.bind(auto_start)
 		.bind(patch.crash_restart.unwrap_or(current.crash_restart))
 		.bind(patch.wake_on_join.unwrap_or(current.wake_on_join))
 		.bind(software.as_ref().map_or(current.loader, |change| change.loader).to_string())
@@ -348,6 +386,9 @@ impl InstanceManager {
 		}
 		self.refresh_upnp(&current, &updated).await;
 		self.rest(id).await;
+		if slug.is_some() || port != current.port || software.is_some() {
+			self.request_route_sync();
+		}
 		let install = match software {
 			Some(_) => Some(self.spawn_install(updated.clone())?),
 			None => None,
@@ -383,6 +424,7 @@ impl InstanceManager {
 			self.release_proxy_links(id).await;
 		}
 		sqlx::query("DELETE FROM instances WHERE id = ?").bind(id).execute(self.db.pool()).await?;
+		self.request_route_sync();
 		self.retire_sleeper(id).await;
 		self.live().remove(&id);
 		if let Err(error) = self.metrics.forget(id).await {

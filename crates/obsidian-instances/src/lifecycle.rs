@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use crate::bedrock;
 use crate::crash;
 use crate::install::load_launch;
+use crate::limits::{Counted, HeapRequest};
 use crate::live::{self, ConsoleLine, console_topic, status_topic};
 use crate::manager::InstanceManager;
 use crate::model::{Instance, InstanceStats, InstanceStatus, RunnerVersion};
@@ -101,6 +102,16 @@ impl InstanceManager {
 		}
 		let instance = self.get(id).await?;
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
+		if !loader.is_bedrock() {
+			let heap = HeapRequest {
+				instance: Some(id),
+				owner: instance.owner_id,
+				memory_max_mb: instance.memory_max_mb,
+				server_limit_mb: instance.memory_limit_mb,
+				committed: true,
+			};
+			self.check_heap(heap, Counted::Running).await?;
+		}
 		if loader.is_bedrock() {
 			self.ensure_bedrock_ports(&instance).await?;
 		}
@@ -228,6 +239,8 @@ impl InstanceManager {
 						continue;
 					};
 					if self.reserve(id, &instance, readiness::ping_proves_readiness(instance.loader)).is_ok() {
+						let proxy_protocol = self.wants_proxy_protocol(&instance).await.unwrap_or(false);
+						self.set_proxy_protocol(id, proxy_protocol);
 						self.watch(id, events);
 						self.resume_interrupted_saves(id).await;
 						self.map_upnp(&instance).await;
@@ -364,6 +377,8 @@ impl InstanceManager {
 			self.write_managed_properties(instance).await?;
 			self.write_link_config(instance).await?;
 		}
+		let proxy_protocol = self.write_proxy_protocol(instance).await?;
+		self.set_proxy_protocol(instance.id, proxy_protocol);
 		let launch = load_launch(&instance.directory).await?;
 		let console = readiness::console_profile(instance.loader);
 		let java = launch.program.is_none();

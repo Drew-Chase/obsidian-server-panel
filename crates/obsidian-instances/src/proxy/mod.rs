@@ -2,12 +2,12 @@
 //! proxy's server list, its forwarding mode and each server's side of the forwarding are written from them whenever the
 //! links change and again before every launch, so ports and software changes are picked up.
 
-mod backend;
+pub(crate) mod backend;
 mod bungee;
-mod forwarding;
+pub(crate) mod forwarding;
 pub(crate) mod store;
-mod velocity;
-mod yaml;
+pub(crate) mod velocity;
+pub(crate) mod yaml;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -174,6 +174,7 @@ impl InstanceManager {
 		let mut tx = self.db.pool().begin_with(BEGIN_WRITE).await?;
 		store::replace(&mut tx, proxy_id, &rows).await?;
 		tx.commit().await?;
+		self.request_route_sync();
 		for removed in current.iter().filter(|link| !seen.contains(&link.server_id)) {
 			self.release_link(removed).await;
 		}

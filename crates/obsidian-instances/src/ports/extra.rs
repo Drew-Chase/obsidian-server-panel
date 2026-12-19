@@ -117,6 +117,8 @@ impl InstanceManager {
 				Some(format!("port {} cannot be used: {reason}", port.port))
 			} else if let Err(holder) = table::claim(&mut conn, owner(id, port.id), port.port, port.protocol).await? {
 				Some(format!("{} port {} is also used by {}", port.protocol.label(), port.port, holder.describe(Some(id))))
+			} else if let Some(reason) = self.unreachable_extra_port(port.port, port.protocol) {
+				Some(reason)
 			} else {
 				range
 					.filter(|range| !range.contains(port.port))
@@ -154,6 +156,7 @@ impl InstanceManager {
 
 	/// Reserves a named port for the server. Without a port it gets the first free one the owner may use.
 	pub async fn add_extra_port(&self, id: InstanceId, new: NewExtraPort) -> Result<ExtraPort> {
+		self.refuse_upnp(new.upnp)?;
 		let instance = self.get(id).await?;
 		let name = validate_name(&new.name)?;
 		let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM instance_ports WHERE instance_id = ?")
@@ -179,7 +182,7 @@ impl InstanceManager {
 
 	async fn insert_free_extra_port(&self, instance: &Instance, name: &str, protocol: Protocol, upnp: bool) -> Result<i64> {
 		for _ in 0..super::ALLOCATION_ATTEMPTS {
-			let port = self.next_free_port_on(instance.owner_id, protocol).await?;
+			let port = self.next_free_port_on(instance.owner_id, protocol, super::Reach::Direct).await?;
 			if protocol == Protocol::Tcp && port == instance.port {
 				continue;
 			}
@@ -219,6 +222,7 @@ impl InstanceManager {
 	/// Renames, moves or toggles forwarding of an extra port. A move is one transaction, so a refused one keeps the
 	/// port it had.
 	pub async fn update_extra_port(&self, id: InstanceId, port_id: i64, update: ExtraPortUpdate) -> Result<ExtraPort> {
+		self.refuse_upnp(update.upnp)?;
 		let instance = self.get(id).await?;
 		let current = self
 			.stored_extra_ports(id)
@@ -279,7 +283,7 @@ impl InstanceManager {
 		if protocol == Protocol::Tcp && port == instance.port {
 			return Err(CommonError::Conflict(format!("port {port} is this server's game port")));
 		}
-		self.check_owner_port(instance.owner_id, port).await?;
+		self.check_port_reach(instance.owner_id, port, protocol, super::Reach::Direct).await?;
 		let on_host = !self.is_active_instance(instance.id);
 		self.check_requested_port_on(port, protocol, holder, on_host).await
 	}

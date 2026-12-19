@@ -15,6 +15,7 @@ static HOST_PORTS: Mutex<()> = Mutex::const_new(());
 fn custom(name: &str, port: Option<u16>) -> CreateInstance {
 	CreateInstance {
 		name: name.into(),
+		slug: None,
 		loader: Loader::Custom,
 		mc_version: "1.21.4".into(),
 		loader_version: None,

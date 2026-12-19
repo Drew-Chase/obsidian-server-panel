@@ -13,6 +13,7 @@ use crate::manager::InstanceManager;
 use crate::model::Instance;
 use crate::properties;
 use crate::sleep::protocol::{self, Intent, LEGACY_PING, PING};
+use crate::sleep::proxy_header;
 use crate::sleep::status::Presence;
 
 const MAX_CONNECTIONS: usize = 32;
@@ -133,8 +134,12 @@ fn listen(address: SocketAddr) -> io::Result<TcpListener> {
 
 async fn answer(mut stream: TcpStream, peer: SocketAddr, context: &Context) -> io::Result<()> {
 	let _ = stream.set_nodelay(true);
-	let (read, mut write) = stream.split();
-	let mut reader = BufReader::new(read);
+	let (mut read, mut write) = stream.split();
+	let (replay, peer) = match context.manager.is_hosted() {
+		true => proxy_header::read(&mut read, peer).await?,
+		false => (Vec::new(), peer),
+	};
+	let mut reader = BufReader::new(std::io::Cursor::new(replay).chain(read));
 	let first = reader.read_u8().await?;
 	if first == LEGACY_PING {
 		write.write_all(&context.presence.legacy_reply()).await?;

@@ -59,6 +59,7 @@ async fn suspended_servers_and_accounts_cannot_start_or_grow() {
 	assert!(matches!(manager.start(1).await, Err(CommonError::Forbidden(_))));
 	let request = CreateInstance {
 		name: "Second".into(),
+		slug: None,
 		loader: Loader::Vanilla,
 		mc_version: "1.21.4".into(),
 		loader_version: None,

@@ -15,6 +15,7 @@ flate2 = { workspace = true }
 futures-util = { workspace = true }
 governor = { workspace = true }
 md-5 = { workspace = true }
+ppp = { workspace = true }
 moka = { workspace = true }
 reqwest = { workspace = true }
 image = { workspace = true }
@@ -23,6 +24,7 @@ java-properties = { workspace = true }
 obsidian-auth = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
+obsidian-hosting-api = { workspace = true }
 obsidian-java = { workspace = true }
 obsidian-loaders = { workspace = true }
 obsidian-metrics = { workspace = true }
@@ -48,5 +50,6 @@ utoipa = { workspace = true }
 walkdir = { workspace = true }
 
 [dev-dependencies]
+wiremock = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 tempfile = "3"

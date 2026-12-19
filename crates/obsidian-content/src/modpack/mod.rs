@@ -98,6 +98,7 @@ impl ContentManager {
 				instances,
 				CreateInstance {
 					name: request.name.unwrap_or(name),
+					slug: None,
 					accept_eula: request.accept_eula,
 					loader,
 					mc_version,

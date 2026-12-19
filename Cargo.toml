@@ -130,6 +130,8 @@ tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 utoipa = { version = "6", features = ["chrono"] }
 utoipa-scalar = { version = "0.4", features = ["actix-web"] }
 walkdir = "2.5"
+wiremock = "0.6"
+ppp = "2.3"
 xz2 = "0.1"
 vite-actix = "0.2"
 self_update = { version = "1.3", default-features = false, features = ["reqwest", "rustls", "github", "archive-zip", "compression-zip-deflate", "compression-tar-gz"] }
@@ -179,6 +181,7 @@ obsidian-worlds = { workspace = true }
 obsidian-webhooks = { workspace = true }
 obsidian-templates = { workspace = true }
 obsidian-sandbox = { workspace = true }
+obsidian-hosting-api = { workspace = true }
 actix-web = { workspace = true }
 actix-files = { workspace = true }
 actix-governor = { workspace = true }

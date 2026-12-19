@@ -5,6 +5,7 @@ use crate::manager::InstanceManager;
 
 impl InstanceManager {
 	pub async fn set_map_upnp(&self, id: InstanceId, enabled: bool) -> Result<()> {
+		self.refuse_upnp(Some(enabled))?;
 		sqlx::query("UPDATE instances SET map_upnp_enabled = ? WHERE id = ?")
 			.bind(enabled)
 			.bind(id)

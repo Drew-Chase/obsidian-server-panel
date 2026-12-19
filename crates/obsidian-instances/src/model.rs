@@ -14,6 +14,8 @@ pub struct Instance {
 	pub id: InstanceId,
 	pub owner_id: UserId,
 	pub name: String,
+	/// The DNS label a hosted panel routes players by: `{slug}.{account}.{domain}`. Unique across the panel.
+	pub slug: String,
 	#[schema(value_type = String)]
 	pub loader: Loader,
 	pub mc_version: String,
@@ -31,6 +33,10 @@ pub struct Instance {
 	pub crash_restart: bool,
 	/// Whether a light listener holds the port while the server is stopped and starts it when a player joins.
 	pub wake_on_join: bool,
+	/// The largest maximum heap an administrator lets this server have.
+	pub memory_limit_mb: Option<u32>,
+	/// Gigabytes an administrator lets this server's folder and backups hold.
+	pub disk_limit_gb: Option<u32>,
 	pub imported: bool,
 	pub script_ack_digest: Option<String>,
 	#[schema(value_type = Option<String>)]
@@ -66,6 +72,9 @@ impl From<&Instance> for SoftwareState {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct CreateInstance {
 	pub name: String,
+	/// The server's address label. Made from the name when omitted.
+	#[serde(default)]
+	pub slug: Option<String>,
 	#[schema(value_type = String)]
 	pub loader: Loader,
 	pub mc_version: String,
@@ -86,6 +95,8 @@ pub struct CreateInstance {
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct UpdateInstance {
 	pub name: Option<String>,
+	/// A new address label. The old one keeps working for 7 days.
+	pub slug: Option<String>,
 	pub jvm_args: Option<String>,
 	pub minecraft_args: Option<String>,
 	pub memory_min_mb: Option<u32>,

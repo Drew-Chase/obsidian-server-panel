@@ -10,8 +10,8 @@ use crate::model::Instance;
 macro_rules! instance_select {
 	($tail:literal) => {
 		concat!(
-			"SELECT id, owner_id, name, loader, mc_version, loader_version, java_runtime_id, jvm_args, minecraft_args, ",
-			"memory_min, memory_max, port, upnp_enabled, rcon_enabled, rcon_port, auto_start, crash_restart, wake_on_join, imported, script_ack_digest, icon_path, banner_path, directory, created_at, updated_at ",
+			"SELECT id, owner_id, name, slug, loader, mc_version, loader_version, java_runtime_id, jvm_args, minecraft_args, ",
+			"memory_min, memory_max, port, upnp_enabled, rcon_enabled, rcon_port, auto_start, crash_restart, wake_on_join, memory_limit_mb, disk_limit_gb, imported, script_ack_digest, icon_path, banner_path, directory, created_at, updated_at ",
 			"FROM instances ",
 			$tail
 		)
@@ -24,6 +24,7 @@ pub struct InstanceRow {
 	id: i64,
 	owner_id: i64,
 	name: String,
+	slug: Option<String>,
 	loader: String,
 	mc_version: String,
 	loader_version: Option<String>,
@@ -39,6 +40,8 @@ minecraft_args: String,
 	auto_start: bool,
 	crash_restart: bool,
 	wake_on_join: bool,
+	memory_limit_mb: Option<i64>,
+	disk_limit_gb: Option<i64>,
 	imported: bool,
 	script_ack_digest: Option<String>,
 	icon_path: Option<String>,
@@ -57,6 +60,7 @@ impl TryFrom<InstanceRow> for Instance {
 		Ok(Self {
 			id: row.id,
 			owner_id: row.owner_id,
+			slug: row.slug.unwrap_or_else(|| format!("server-{}", row.id)),
 			name: row.name,
 			loader,
 			mc_version: row.mc_version,
@@ -73,6 +77,8 @@ minecraft_args: row.minecraft_args,
 			auto_start: row.auto_start,
 			crash_restart: row.crash_restart,
 			wake_on_join: row.wake_on_join,
+			memory_limit_mb: row.memory_limit_mb.and_then(|mb| u32::try_from(mb).ok()),
+			disk_limit_gb: row.disk_limit_gb.and_then(|gb| u32::try_from(gb).ok()),
 			imported: row.imported,
 			script_ack_digest: row.script_ack_digest,
 			icon_path: row.icon_path.map(PathBuf::from),

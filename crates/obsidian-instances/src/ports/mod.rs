@@ -9,6 +9,7 @@ mod moves;
 mod overview;
 mod range;
 mod ranges;
+mod reach;
 pub(crate) mod table;
 
 use std::collections::HashSet;
@@ -25,6 +26,7 @@ pub use moves::PortMove;
 pub use overview::{PortOverview, UsedPort};
 pub use range::{PortRange, parse_assignments};
 pub(crate) use ranges::PortPins;
+pub(crate) use reach::Reach;
 pub use ranges::UserPortRange;
 pub use table::PortUse;
 
@@ -119,7 +121,7 @@ impl InstanceManager {
 	pub async fn next_free_port(&self, owner: UserId) -> Result<u16> {
 		let ranges = self.port_ranges().await?;
 		let taken = table::taken(&mut *self.db.pool().acquire().await?, Protocol::Tcp).await?;
-		free_ports(ranges::candidates(&ranges, owner), &taken).next().ok_or_else(|| {
+		free_ports(self.port_candidates(&ranges, owner, Reach::Routed, Protocol::Tcp), &taken).next().ok_or_else(|| {
 			CommonError::Conflict(match ranges::own(&ranges, owner) {
 				Some(own) => format!("every port in the range {} is taken", own.range),
 				None => "no free server ports are left".into(),
@@ -129,16 +131,19 @@ impl InstanceManager {
 
 	/// Like [`Self::next_free_port`] for `protocol`. Ports free in both protocols come first, so a pick rarely shares its
 	/// number with a port of the other protocol.
-	pub(crate) async fn next_free_port_on(&self, owner: UserId, protocol: Protocol) -> Result<u16> {
+	pub(crate) async fn next_free_port_on(&self, owner: UserId, protocol: Protocol, reach: Reach) -> Result<u16> {
 		let ranges = self.port_ranges().await?;
 		let mut conn = self.db.pool().acquire().await?;
 		let taken = table::taken(&mut conn, protocol).await?;
 		let mut either = table::taken(&mut conn, Protocol::Tcp).await?;
 		either.extend(table::taken(&mut conn, Protocol::Udp).await?);
-		free_ports_on(ranges::candidates(&ranges, owner), &either, protocol)
+		free_ports_on(self.port_candidates(&ranges, owner, reach, protocol), &either, protocol)
 			.next()
-			.or_else(|| free_ports_on(ranges::candidates(&ranges, owner), &taken, protocol).next())
+			.or_else(|| free_ports_on(self.port_candidates(&ranges, owner, reach, protocol), &taken, protocol).next())
 			.ok_or_else(|| {
+				if self.is_hosted() && reach == Reach::Direct {
+					return CommonError::Conflict(format!("every published {} port is taken", protocol.label()));
+				}
 				CommonError::Conflict(match ranges::own(&ranges, owner) {
 					Some(own) => format!("every {} port in the range {} is taken", protocol.label(), own.range),
 					None => format!("no free {} ports are left", protocol.label()),
