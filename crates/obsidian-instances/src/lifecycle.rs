@@ -224,18 +224,19 @@ impl InstanceManager {
 				.into_iter()
 				.find(|runtime| runtime.id == id)
 				.ok_or_else(|| CommonError::NotFound(format!("java runtime {id}"))),
-			None => {
-				let component: Option<String> = sqlx::query_scalar("SELECT java_component FROM instances WHERE id = ?")
-					.bind(instance.id)
-					.fetch_optional(self.db.pool())
-					.await?
-					.flatten();
-				match component {
-					Some(component) => self.java.runtime_for_component(&component).await,
-					None => self.java.runtime_for_mc(&instance.mc_version).await,
-				}
-			}
+			None => match self.java_component(instance.id).await? {
+				Some(component) => self.java.runtime_for_component(&component).await,
+				None => self.java.runtime_for_mc(&instance.mc_version).await,
+			},
 		}
+	}
+
+	pub(crate) async fn java_component(&self, id: InstanceId) -> Result<Option<String>> {
+		Ok(sqlx::query_scalar("SELECT java_component FROM instances WHERE id = ?")
+			.bind(id)
+			.fetch_optional(self.db.pool())
+			.await?
+			.flatten())
 	}
 
 	pub(crate) fn ensure_monitor(&self) {
