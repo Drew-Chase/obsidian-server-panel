@@ -311,6 +311,18 @@ Examples of what to record:
   - IP bans are `banned-ips.json` edits, or `ban-ip` and `pardon-ip` while running, under `/instances/{id}/ip-bans`.
   - `tests/reattach.rs` fails in a checkout whose path makes the runner socket longer than 108 bytes, for example
     a deep worktree.
+- **Content updates:** `crates/obsidian-content/src/manager/update/`.
+  - While a server is active (`ServerActivity`, set from `InstanceManager` in
+    `state.rs`), an update or undo is only staged. The new jar waits in
+    `<instance>/.obsidian/content/staged/<mod id>/`, and `src-actix/start_hook.rs`
+    applies it before every start. A stopped server takes it at once.
+  - Each applied update keeps the replaced jar in `.obsidian/content/previous/<mod
+    id>/` for one-click undo. Only one step back is kept.
+  - Pinned items and builds less stable than both the instance channel and the
+    installed build are skipped, and so are builds older than the installed
+    one. Explicit version switches and migration plans ignore pins.
+  - Migrations discard staged changes first, and `ContentRecord` carries the
+    pin, staged and previous columns so a rollback restores them.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
