@@ -59,6 +59,7 @@ obsidian-databases = { path = "crates/obsidian-databases" }
 obsidian-metrics = { path = "crates/obsidian-metrics" }
 obsidian-templates = { path = "crates/obsidian-templates" }
 obsidian-hosting-api = { path = "crates/obsidian-hosting-api" }
+obsidian-router = { path = "crates/obsidian-router" }
 
 actix-web = "4.20"
 actix-files = "0.7"

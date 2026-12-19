@@ -1,0 +1,16 @@
+[package]
+name = "obsidian-router"
+version = "0.0.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+obsidian-hosting-api = { workspace = true }
+arc-swap = "1"
+ppp = "2"
+serde_json = { workspace = true }
+socket2 = "0.6"
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
