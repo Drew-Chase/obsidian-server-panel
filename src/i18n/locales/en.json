@@ -47,7 +47,7 @@
     "title": "Something went wrong",
     "body": "This page failed to load. Reloading usually fixes it.",
     "staleTitle": "Obsidian was updated",
-    "staleBody": "A newer version of the panel is available. Reloading to pick it up.",
+    "staleBody": "A newer version of the panel is available. Reload to pick it up.",
     "reload": "Reload",
     "home": "Go to dashboard"
   },

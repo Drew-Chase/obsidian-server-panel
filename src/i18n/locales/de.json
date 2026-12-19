@@ -47,7 +47,7 @@
     "title": "Etwas ist schiefgelaufen",
     "body": "Diese Seite konnte nicht geladen werden. Meist hilft ein Neuladen.",
     "staleTitle": "Obsidian wurde aktualisiert",
-    "staleBody": "Eine neuere Version des Panels ist verfügbar. Die Seite wird neu geladen.",
+    "staleBody": "Eine neuere Version des Panels ist verfügbar. Lade die Seite neu, um sie zu verwenden.",
     "reload": "Neu laden",
     "home": "Zum Dashboard"
   },

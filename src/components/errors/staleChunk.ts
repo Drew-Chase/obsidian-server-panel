@@ -9,20 +9,17 @@ export function isChunkError(error: unknown): boolean {
   return CHUNK_FAILURE.test(message);
 }
 
-export function reloadOnceForStaleChunk(): boolean {
+export function reloadOnceForStaleChunk() {
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0);
-    if (Date.now() - last < RELOAD_WINDOW_MS) return false;
+    if (Date.now() - last < RELOAD_WINDOW_MS) return;
     sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
   } catch {
-    return false;
+    return;
   }
   window.location.reload();
-  return true;
 }
 
 export function installStaleChunkReload() {
-  window.addEventListener("vite:preloadError", (event) => {
-    if (reloadOnceForStaleChunk()) event.preventDefault();
-  });
+  window.addEventListener("vite:preloadError", reloadOnceForStaleChunk);
 }

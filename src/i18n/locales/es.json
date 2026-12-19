@@ -47,7 +47,7 @@
     "title": "Algo salió mal",
     "body": "No se pudo cargar esta página. Recargar suele solucionarlo.",
     "staleTitle": "Obsidian se actualizó",
-    "staleBody": "Hay una versión más reciente del panel. Recargando para usarla.",
+    "staleBody": "Hay una versión más reciente del panel. Recarga para usarla.",
     "reload": "Recargar",
     "home": "Ir al panel"
   },
