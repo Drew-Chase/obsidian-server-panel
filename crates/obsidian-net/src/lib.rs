@@ -116,8 +116,8 @@ impl UpnpManager {
 			return Ok(());
 		};
 		lease.task.abort();
-		let active = lease.state.lock().unwrap_or_else(PoisonError::into_inner).active;
-		if !active {
+		let placed = lease.state.lock().unwrap_or_else(PoisonError::into_inner).placed;
+		if !placed {
 			return Ok(());
 		}
 		self.router

@@ -22,6 +22,7 @@ pub(crate) enum LeaseKind {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct LeaseState {
 	pub active: bool,
+	pub placed: bool,
 	pub permanent: bool,
 	pub error: Option<String>,
 }
@@ -53,14 +54,15 @@ async fn add_mapping(found: &Found, target: &Target, local: SocketAddr, descript
 	if !found.permanent_only() {
 		match found.gateway.add_port(target.protocol.into(), target.port, local, LEASE_SECS, description).await {
 			Ok(()) => return Ok(LeaseKind::Timed),
-			Err(error) if needs_permanent_lease(&error) => {
-				tracing::info!(port = target.port, "the router only accepts permanent UPnP leases, using those");
-				found.require_permanent_leases();
-			}
+			Err(error) if needs_permanent_lease(&error) => {}
 			Err(error) => return Err(error),
 		}
 	}
 	found.gateway.add_port(target.protocol.into(), target.port, local, 0, description).await?;
+	if !found.permanent_only() {
+		tracing::info!(port = target.port, "the router only accepts permanent UPnP leases, using those");
+		found.require_permanent_leases();
+	}
 	Ok(LeaseKind::Permanent)
 }
 
@@ -96,7 +98,7 @@ pub(crate) async fn attempt(router: &Router, target: &Target, state: &Mutex<Leas
 	match result {
 		Ok(kind) => {
 			let before = record(state, |state| {
-				*state = LeaseState { active: true, permanent: kind == LeaseKind::Permanent, error: None };
+				*state = LeaseState { active: true, placed: true, permanent: kind == LeaseKind::Permanent, error: None };
 			});
 			if before.error.is_some() {
 				tracing::info!(port = target.port, protocol = target.protocol.as_str(), "UPnP mapping restored");
