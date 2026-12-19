@@ -143,6 +143,7 @@ prometheus-client = "0.26"
 
 [dependencies]
 sysinfo = { workspace = true }
+bytesize = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
 obsidian-auth = { workspace = true }

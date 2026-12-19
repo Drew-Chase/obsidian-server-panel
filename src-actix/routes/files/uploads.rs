@@ -7,7 +7,7 @@ use actix_web::{HttpResponse, delete, get, post, put, web};
 use futures_util::StreamExt;
 use obsidian_activity::Action;
 use obsidian_auth::{Permission, generate_token};
-use obsidian_common::{CommonError, InstanceId, Unfinished};
+use obsidian_common::{CommonError, InstanceId, Unfinished, ensure_room, volume_id};
 use serde::{Deserialize, Serialize};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
@@ -97,6 +97,9 @@ pub async fn create_upload(
 	let root = authorize(&state, &user, *id, Permission::FILES_WRITE).await?;
 	let target = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &target)?;
+	if volume_id(&state.paths.uploads_dir) != volume_id(&root) {
+		ensure_room(&root, body.size, "this upload")?;
+	}
 	let meta = UploadMeta {
 		instance: Some(*id),
 		draft: None,
@@ -197,7 +200,7 @@ pub async fn cancel_upload(
 }
 
 pub(crate) async fn begin_upload(state: &AppState, meta: UploadMeta) -> ApiResult<UploadStatus> {
-	obsidian_common::disk::ensure_space(&state.paths.uploads_dir, meta.size)?;
+	ensure_room(&state.paths.uploads_dir, meta.size, "this upload")?;
 	tokio::spawn(sweep_stale(state.paths.uploads_dir.clone()));
 	let upload_id = generate_token();
 	fs::write(part_path(state, &upload_id), b"").await.map_err(io_err)?;
@@ -263,7 +266,7 @@ pub(crate) async fn place_upload(
 /// leaves a cut-off file under the real name.
 async fn copy_across(part: &Path, target: &Path, size: u64) -> ApiResult<()> {
 	let parent = target.parent().unwrap_or(target);
-	obsidian_common::disk::ensure_space(parent, size)?;
+	ensure_room(parent, size, "this upload")?;
 	let mut name = target.file_name().unwrap_or_default().to_os_string();
 	name.push(".uploading");
 	let staged = Unfinished::new(target.with_file_name(name));

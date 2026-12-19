@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::{StreamExt, stream};
-use obsidian_common::{CommonError, Loader, Result, TaskHandle, UserId};
+use obsidian_common::{CommonError, Loader, Result, TaskHandle, UserId, ensure_room};
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
@@ -26,6 +26,7 @@ use crate::model::{ModpackRequest, PackSource};
 use crate::platform::{Kind, Platform};
 
 const FILE_CONCURRENCY: usize = 6;
+const AVERAGE_MOD_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) struct Pack {
 	name: String,
@@ -93,7 +94,6 @@ impl ContentManager {
 		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
 		http::download_to(&self.http, url, staged.path(), checksums).await?;
 		let pack = parse_pack(request.platform, staged.path().to_owned()).await?;
-		task.progress(0.1, "Creating instance");
 		let Pack {
 			name,
 			mc_version,
@@ -102,6 +102,9 @@ impl ContentManager {
 			files,
 			overrides,
 		} = pack;
+		let estimate = tokio::fs::metadata(staged.path()).await.map_or(0, |meta| meta.len()).saturating_add(files.len() as u64 * AVERAGE_MOD_BYTES);
+		ensure_room(&self.paths.instances_dir, estimate, "this modpack")?;
+		task.progress(0.1, "Creating instance");
 		let instance = self
 			.create_instance(
 				instances,

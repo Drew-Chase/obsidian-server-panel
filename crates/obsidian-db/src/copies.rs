@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use chrono::{DateTime, NaiveDateTime, Utc};
-use obsidian_common::{CommonError, Paths, Result, Unfinished};
+use obsidian_common::{CommonError, Paths, Result, Unfinished, ensure_room_above};
 use serde::Serialize;
 use sqlx::ConnectOptions;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -13,6 +13,8 @@ const COPIES_DIR: &str = "database-copies";
 const STAGED_EXT: &str = "db.restore";
 const NAME_TIME: &str = "%Y%m%d-%H%M%S";
 const NAME_EXT: &str = ".db";
+/// The database matters more than the world-saving reserve, but it must not take the last bytes either.
+const WRITE_FLOOR: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, strum::Display, strum::EnumString)]
 #[serde(rename_all = "kebab-case")]
@@ -149,6 +151,7 @@ async fn inspect(file: &Path) -> sqlx::Result<String> {
 
 /// Replaces `target` in one step with a file that only the panel's user can read.
 pub(crate) async fn write_private(target: &Path, bytes: &[u8]) -> Result<()> {
+	ensure_room_above(target, bytes.len() as u64, WRITE_FLOOR, "saving the database")?;
 	let mut name = target.as_os_str().to_owned();
 	name.push(".tmp");
 	let (target, bytes) = (target.to_path_buf(), bytes.to_vec());

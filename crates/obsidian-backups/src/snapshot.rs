@@ -7,7 +7,7 @@ use chrono::Utc;
 use fastcdc::v2020::StreamCDC;
 use ignore::WalkBuilder;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{CommonError, Result, SpaceGuard, TaskHandle, ensure_room};
 use rayon::prelude::*;
 
 use crate::chunks::ChunkStore;
@@ -24,6 +24,7 @@ struct Scanned {
 	path: String,
 	source: PathBuf,
 	dir: bool,
+	size: u64,
 }
 
 pub(crate) fn build(
@@ -35,6 +36,9 @@ pub(crate) fn build(
 	task: &TaskHandle,
 ) -> Result<Manifest> {
 	let scanned = scan(source, &excludes)?;
+	let source_bytes: u64 = scanned.iter().map(|item| item.size).sum();
+	ensure_room(chunks.dir(), expected_new_bytes(source_bytes, chunks.is_empty()), "this backup")?;
+	let guard = SpaceGuard::new(chunks.dir(), "backing up");
 	let total = scanned.iter().filter(|item| !item.dir).count();
 	let done = AtomicUsize::new(0);
 	let allowed_before = task.allow_cancel(true);
@@ -45,7 +49,7 @@ pub(crate) fn build(
 			if item.dir {
 				return Ok(Some(Entry { path: item.path, dir: true, size: 0, chunks: Vec::new() }));
 			}
-			let stored = store_file(&item.source, chunks)?;
+			let stored = store_file(&item.source, chunks, &guard)?;
 			let finished = done.fetch_add(1, Ordering::Relaxed) + 1;
 			if finished.is_multiple_of(PROGRESS_STEP) || finished == total {
 				task.progress(finished as f32 / total as f32, format!("{finished}/{total} files"));
@@ -60,6 +64,12 @@ pub(crate) fn build(
 	let file_count = entries.iter().filter(|entry| !entry.dir).count() as u64;
 	let size_bytes = entries.iter().map(|entry| entry.size).sum();
 	Ok(Manifest { id, label: label.to_owned(), created_at: Utc::now(), file_count, size_bytes, excludes, entries })
+}
+
+/// Chunks the store already holds are not written again, so only the first backup of a server needs room for all of it.
+/// Later ones are assumed to add a tenth of the source, and the guard stops a run that adds more than the disk can take.
+fn expected_new_bytes(source_bytes: u64, first_backup: bool) -> u64 {
+	if first_backup { source_bytes } else { source_bytes / 10 }
 }
 
 fn scan(source: &Path, excludes: &[String]) -> Result<Vec<Scanned>> {
@@ -79,9 +89,10 @@ fn scan(source: &Path, excludes: &[String]) -> Result<Vec<Scanned>> {
 			continue;
 		}
 		let dir = kind.is_dir();
+		let size = if dir { 0 } else { entry.metadata().map_or(0, |metadata| metadata.len()) };
 		let relative = entry.path().strip_prefix(source).map_err(|error| CommonError::Other(error.to_string()))?;
 		let path = portable(relative);
-		scanned.push(Scanned { path, source: entry.into_path(), dir });
+		scanned.push(Scanned { path, source: entry.into_path(), dir, size });
 	}
 	Ok(scanned)
 }
@@ -96,7 +107,7 @@ pub(crate) fn excludes_matcher(root: &Path, patterns: &[String]) -> Result<Gitig
 	rules.build().map_err(|error| CommonError::Invalid(error.to_string()))
 }
 
-fn store_file(path: &Path, chunks: &ChunkStore) -> Result<Option<(Vec<String>, u64)>> {
+fn store_file(path: &Path, chunks: &ChunkStore, guard: &SpaceGuard) -> Result<Option<(Vec<String>, u64)>> {
 	let file = match File::open(path) {
 		Ok(file) => file,
 		Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -107,6 +118,7 @@ fn store_file(path: &Path, chunks: &ChunkStore) -> Result<Option<(Vec<String>, u
 	for chunk in StreamCDC::new(file, MIN_CHUNK, AVG_CHUNK, MAX_CHUNK) {
 		let chunk = chunk.map_err(|error| CommonError::Other(error.to_string()))?;
 		hashes.push(chunks.put(&chunk.data)?);
+		guard.wrote(chunk.length as u64)?;
 		size += chunk.length as u64;
 	}
 	Ok(Some((hashes, size)))
@@ -121,4 +133,15 @@ fn portable(relative: &Path) -> String {
 		})
 		.collect::<Vec<_>>()
 		.join("/")
+}
+
+#[cfg(test)]
+mod tests {
+	use super::expected_new_bytes;
+
+	#[test]
+	fn only_a_first_backup_needs_room_for_the_whole_source() {
+		assert_eq!(expected_new_bytes(1000, true), 1000);
+		assert_eq!(expected_new_bytes(1000, false), 100);
+	}
 }

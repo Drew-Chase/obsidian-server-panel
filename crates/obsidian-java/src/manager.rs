@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use moka::future::Cache;
-use obsidian_common::{CommonError, Paths, Result, TaskHandle};
+use obsidian_common::{CommonError, Paths, Result, TaskHandle, ensure_room};
 use obsidian_db::Db;
 use tokio::sync::Mutex;
 
@@ -19,6 +19,7 @@ const REQUIREMENT_CAPACITY: u64 = 256;
 const FALLBACK_COMPONENT: &str = "jre-legacy";
 const FALLBACK_MAJOR: u8 = 8;
 const AVAILABLE_TTL: Duration = Duration::from_secs(60 * 60);
+const RUNTIME_ESTIMATE: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct JavaManager {
@@ -142,6 +143,7 @@ impl JavaManager {
 		if let Some(runtime) = self.usable(component).await? {
 			return Ok(runtime);
 		}
+		ensure_room(&self.paths.java_dir, RUNTIME_ESTIMATE, "this Java runtime")?;
 		let root = self.paths.java_dir.join(component);
 		let executable = piston::install(component, &root, task).await?;
 		let probe = probe(&executable).await?;

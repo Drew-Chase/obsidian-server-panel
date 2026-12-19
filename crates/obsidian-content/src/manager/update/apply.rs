@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use obsidian_common::{CommonError, Result};
+use obsidian_common::{CommonError, Result, ensure_room};
 use serde::Serialize;
 use tracing::warn;
 use utoipa::ToSchema;
@@ -45,12 +45,14 @@ impl ContentManager {
 		let base = content_filename(item.kind, fetched.file_name)?;
 		if self.is_server_active(instance_id) {
 			let dir = self.slot(instance_id, Slot::Staged, mod_id);
+			ensure_room(&dir, fetched.bytes.len() as u64, "this update")?;
 			fresh_dir(&dir).await?;
 			tokio::fs::write(dir.join(base), fetched.bytes).await?;
 			history::set_staged(self.db.pool(), mod_id, base, fetched.version_id).await?;
 			return self.get(instance_id, mod_id).await;
 		}
 		let staging = self.file_path(instance_id, item.kind, &format!("{base}.part")).await?;
+		ensure_room(&staging, fetched.bytes.len() as u64, "this update")?;
 		tokio::fs::write(&staging, fetched.bytes).await?;
 		let replacement = Replacement {
 			base,

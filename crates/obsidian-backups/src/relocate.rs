@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
+use obsidian_common::{CommonError, InstanceId, Result, TaskHandle, ensure_room, volume_id};
 use walkdir::WalkDir;
 
 use crate::archive::DELETED_DIR;
@@ -76,7 +76,11 @@ enum Moved {
 /// and a failure puts back what was already moved.
 pub(crate) fn move_all(from: &Path, to: &Path, task: &TaskHandle) -> Result<()> {
 	let dirs = movable_dirs(from)?;
-	let mut progress = Progress::new(task, dirs.iter().map(|dir| dir_size(&from.join(dir))).sum());
+	let total: u64 = dirs.iter().map(|dir| dir_size(&from.join(dir))).sum();
+	if volume_id(from) != volume_id(to) {
+		ensure_room(to, total, "moving the backups")?;
+	}
+	let mut progress = Progress::new(task, total);
 	let mut moved: Vec<(PathBuf, PathBuf, Moved)> = Vec::with_capacity(dirs.len());
 	for relative in dirs {
 		let (source, dest) = (from.join(&relative), to.join(&relative));

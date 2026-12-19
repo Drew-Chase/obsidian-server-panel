@@ -21,6 +21,14 @@ impl ChunkStore {
 		Self { dir }
 	}
 
+	pub fn dir(&self) -> &Path {
+		&self.dir
+	}
+
+	pub fn is_empty(&self) -> bool {
+		fs::read_dir(&self.dir).ok().is_none_or(|mut entries| entries.next().is_none())
+	}
+
 	pub fn put(&self, data: &[u8]) -> io::Result<String> {
 		let hash = blake3::hash(data).to_hex().to_string();
 		let path = self.path(&hash);

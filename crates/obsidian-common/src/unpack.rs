@@ -7,7 +7,7 @@ use bytesize::ByteSize;
 use flate2::read::GzDecoder;
 use zip::ZipArchive;
 
-use crate::disk::{DISK_RESERVE, available_space, no_space};
+use crate::disk::{DiskSpace, no_space, reserve, space};
 use crate::progress::ByteProgress;
 use crate::{CommonError, Result, Unfinished};
 
@@ -19,12 +19,13 @@ const BUFFER: usize = 64 << 10;
 pub struct Limits {
 	pub max_entries: usize,
 	pub max_bytes: u64,
-	pub reserve: u64,
+	/// Free space to leave. `None` keeps back what the disk needs to keep servers running, see [`reserve`].
+	pub reserve: Option<u64>,
 }
 
 impl Default for Limits {
 	fn default() -> Self {
-		Self { max_entries: MAX_ENTRIES, max_bytes: MAX_BYTES, reserve: DISK_RESERVE }
+		Self { max_entries: MAX_ENTRIES, max_bytes: MAX_BYTES, reserve: None }
 	}
 }
 
@@ -33,7 +34,7 @@ impl Default for Limits {
 /// the files and folders it created.
 pub struct Unpacker<'a> {
 	limits: Limits,
-	free: u64,
+	space: Option<DiskSpace>,
 	entries: usize,
 	written: u64,
 	progress: Option<ByteProgress<'a>>,
@@ -47,7 +48,7 @@ impl<'a> Unpacker<'a> {
 	pub fn new(destination: &Path, limits: Limits) -> Result<Self> {
 		Ok(Self {
 			limits,
-			free: available_space(destination)?,
+			space: space(destination).ok(),
 			entries: 0,
 			written: 0,
 			progress: None,
@@ -142,8 +143,11 @@ impl<'a> Unpacker<'a> {
 				ByteSize(self.limits.max_bytes)
 			)));
 		}
-		if total.saturating_add(self.limits.reserve) > self.free {
-			return Err(no_space(total, self.free, self.limits.reserve));
+		if let Some(space) = self.space {
+			let floor = self.limits.reserve.unwrap_or_else(|| reserve(space.total));
+			if total.saturating_add(floor) > space.available {
+				return Err(no_space("unpacking this archive", total, space.available, floor));
+			}
 		}
 		Ok(())
 	}
@@ -303,7 +307,7 @@ mod tests {
 	use crate::{EventBus, TaskRegistry};
 
 	fn unpacker(dir: &Path) -> Unpacker<'static> {
-		Unpacker::new(dir, Limits { reserve: 0, ..Limits::default() }).unwrap()
+		Unpacker::new(dir, Limits { reserve: Some(0), ..Limits::default() }).unwrap()
 	}
 
 	#[test]
@@ -343,13 +347,13 @@ mod tests {
 	#[test]
 	fn plan_enforces_the_limits() {
 		let dir = tempfile::tempdir().unwrap();
-		let limits = Limits { max_entries: 2, max_bytes: 100, reserve: 0 };
+		let limits = Limits { max_entries: 2, max_bytes: 100, reserve: Some(0) };
 		let mut unpacker = Unpacker::new(dir.path(), limits).unwrap();
 		assert!(matches!(unpacker.plan(3, 1), Err(CommonError::Invalid(_))));
 		assert!(matches!(unpacker.plan(1, 101), Err(CommonError::Invalid(_))));
 		assert!(unpacker.plan(2, 100).is_ok());
-		let mut starved = Unpacker::new(dir.path(), Limits { reserve: u64::MAX / 2, ..Limits::default() }).unwrap();
-		assert!(matches!(starved.plan(1, 1), Err(CommonError::Conflict(_))));
+		let mut starved = Unpacker::new(dir.path(), Limits { reserve: Some(u64::MAX / 2), ..Limits::default() }).unwrap();
+		assert!(matches!(starved.plan(1, 1), Err(CommonError::InsufficientStorage(_))));
 	}
 
 	#[test]

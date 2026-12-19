@@ -4524,6 +4524,7 @@ dependencies = [
  "actix-web",
  "actix-ws",
  "async-trait",
+ "bytesize",
  "chrono",
  "chrono-tz",
  "clap",

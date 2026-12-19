@@ -1,7 +1,7 @@
 use std::collections::hash_map::Entry;
 use std::path::Path;
 
-use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
+use obsidian_common::{CommonError, InstanceId, Loader, Result, TaskHandle, ensure_room};
 use obsidian_loaders::{InstallRequest, LaunchSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -13,8 +13,18 @@ use crate::properties;
 
 const LAUNCH_FILE: &str = "launch.json";
 const LEGACY_NOGUI: &str = "nogui";
+const MIB: u64 = 1024 * 1024;
 
 pub(crate) type InstallOutcome = oneshot::Receiver<Result<()>>;
+
+/// What an install writes beyond the jars it downloads, and where. Installers unpack libraries and BuildTools compiles a whole checkout.
+fn install_footprint<'a>(loader: Loader, directory: &'a Path, cache_dir: &'a Path) -> (&'a Path, u64) {
+	match loader {
+		Loader::Spigot | Loader::CraftBukkit => (cache_dir, 2048 * MIB),
+		Loader::Forge | Loader::NeoForge => (directory, 512 * MIB),
+		_ => (directory, 64 * MIB),
+	}
+}
 
 #[derive(Serialize, Deserialize)]
 struct LaunchFile {
@@ -105,6 +115,8 @@ impl InstanceManager {
 	}
 
 	async fn install(&self, instance: &Instance, task: &TaskHandle) -> Result<()> {
+		let (folder, needed) = install_footprint(instance.loader, &instance.directory, &self.paths.cache_dir);
+		ensure_room(folder, needed, "installing this server")?;
 		task.progress(0.02, "Resolving Java runtime");
 		let runtime = self.resolve_java(instance).await?;
 		if instance.java_runtime_id != Some(runtime.id) {

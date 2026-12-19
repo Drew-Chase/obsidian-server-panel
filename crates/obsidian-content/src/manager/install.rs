@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use obsidian_common::{CommonError, Result, TaskHandle, Unfinished};
+use obsidian_common::{CommonError, Result, TaskHandle, Unfinished, ensure_room};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
@@ -191,6 +191,7 @@ pub(crate) fn verify_checksums(bytes: &[u8], sha1: Option<&str>, sha256: Option<
 
 async fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
 	if let Some(parent) = path.parent() {
+		ensure_room(parent, bytes.len() as u64, "this file")?;
 		tokio::fs::create_dir_all(parent).await?;
 	}
 	let mut file = tokio::fs::OpenOptions::new()

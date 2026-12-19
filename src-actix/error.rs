@@ -44,6 +44,8 @@ impl ResponseError for ApiError {
 			Self::Common(CommonError::Conflict(_) | CommonError::Cancelled) => StatusCode::CONFLICT,
 			Self::Common(CommonError::NotImplemented(_)) => StatusCode::NOT_IMPLEMENTED,
 			Self::Common(CommonError::Unavailable(_)) => StatusCode::BAD_GATEWAY,
+			Self::Common(CommonError::InsufficientStorage(_)) => StatusCode::INSUFFICIENT_STORAGE,
+			Self::Common(CommonError::Io(error)) if error.kind() == std::io::ErrorKind::StorageFull => StatusCode::INSUFFICIENT_STORAGE,
 			Self::Common(_) => StatusCode::INTERNAL_SERVER_ERROR,
 		}
 	}

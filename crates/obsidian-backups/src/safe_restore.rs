@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{CommonError, Result, TaskHandle, ensure_room};
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
@@ -43,6 +43,7 @@ impl Files<'_> {
 		let wanted = manifest::read(self.snapshots, id)?;
 		restore::ensure_contains(&wanted, subpath.as_deref())?;
 		fs::create_dir_all(self.target)?;
+		ensure_room(self.target, restore::space_needed(&wanted, self.target, subpath.as_deref()), "this restore")?;
 		task.progress(0.0, "Saving the current files first");
 		// The restore leaves whatever `wanted` excludes alone, so that is also all the safety snapshot may leave out.
 		let safety = snapshot::build(self.target, self.chunks, wanted.excludes.clone(), safety_id, SAFETY_LABEL, task)?;

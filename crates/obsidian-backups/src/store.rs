@@ -314,6 +314,10 @@ impl BackupStore {
 		index::load_location(db.pool()).await
 	}
 
+	pub fn instance_dir(&self, instance: InstanceId) -> PathBuf {
+		self.location().join(instance.to_string())
+	}
+
 	pub fn location(&self) -> PathBuf {
 		self.location.lock().unwrap_or_else(PoisonError::into_inner).clone()
 	}

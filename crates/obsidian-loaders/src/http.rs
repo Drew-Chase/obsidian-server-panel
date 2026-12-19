@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use obsidian_common::{Result, Unfinished};
+use obsidian_common::{Result, SpaceGuard, Unfinished, ensure_room};
 use serde::de::DeserializeOwned;
 use tokio::io::AsyncWriteExt;
 
@@ -82,6 +82,13 @@ async fn transfer(
 	on_progress: &impl Fn(f32),
 ) -> reqwest::Result<Result<()>> {
 	let total = response.content_length().filter(|total| *total > 0);
+	let folder = partial.parent().unwrap_or(partial);
+	if let Some(total) = total
+		&& let Err(error) = ensure_room(folder, total, "this download")
+	{
+		return Ok(Err(error));
+	}
+	let guard = SpaceGuard::new(folder, "downloading");
 	let mut file = match tokio::fs::File::create(partial).await {
 		Ok(file) => file,
 		Err(error) => return Ok(Err(error.into())),
@@ -97,6 +104,9 @@ async fn transfer(
 			hasher.update(&chunk);
 		}
 		received += chunk.len() as u64;
+		if let Err(error) = guard.wrote(chunk.len() as u64) {
+			return Ok(Err(error));
+		}
 		if let Some(total) = total {
 			let fraction = received as f32 / total as f32;
 			if fraction - reported >= REPORT_STEP {

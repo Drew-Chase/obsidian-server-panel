@@ -12,6 +12,8 @@ pub enum CommonError {
 	Conflict(String),
 	#[error("cancelled")]
 	Cancelled,
+	#[error("{0}")]
+	InsufficientStorage(String),
 	#[error("not implemented: {0}")]
 	NotImplemented(String),
 	/// A service the panel depends on, such as a database host, failed or could not be reached.

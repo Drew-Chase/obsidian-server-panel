@@ -40,6 +40,15 @@ pub(crate) fn ensure_contains(manifest: &Manifest, subpath: Option<&str>) -> Res
 	Err(CommonError::NotFound(format!("`{}` is not in this snapshot", subpath.unwrap_or_default())))
 }
 
+/// Every file is written beside its target and then swapped in, so a restore needs room for what it adds and for the biggest file.
+pub(crate) fn space_needed(manifest: &Manifest, target: &Path, subpath: Option<&str>) -> u64 {
+	let subpath = subpath.map(|path| path.trim_matches('/')).filter(|path| !path.is_empty());
+	let files = manifest.entries.iter().filter(|entry| !entry.dir && within(&entry.path, subpath));
+	let (restored, largest) = files.fold((0u64, 0u64), |(sum, largest), entry| (sum + entry.size, largest.max(entry.size)));
+	let current = crate::chunks::dir_size(&subpath.map_or_else(|| target.to_path_buf(), |sub| target.join(sub)));
+	restored.saturating_sub(current).saturating_add(largest)
+}
+
 pub(crate) fn restore(
 	manifest: &Manifest,
 	chunks: &ChunkStore,

@@ -12,10 +12,12 @@ mod paths;
 mod progress;
 mod tasks;
 pub mod unpack;
+mod volumes;
 
 pub use child_env::{installer_env, server_env};
 pub use demand::{DemandLease, TopicDemand};
 pub use discard::Unfinished;
+pub use disk::{DiskSpace, SpaceGuard, ensure_room, ensure_room_above, reserve, space, volume_id};
 pub use error::{CommonError, Result};
 pub use events::{Event, EventBus};
 pub use instance_events::{EventTracker, InstanceEvent};
@@ -24,3 +26,4 @@ pub use loader::Loader;
 pub use paths::Paths;
 pub use progress::ByteProgress;
 pub use tasks::{TaskHandle, TaskRecord, TaskRegistry, TaskStatus};
+pub use volumes::{Alerts, DiskLevel, Volume, level as disk_level, volumes};

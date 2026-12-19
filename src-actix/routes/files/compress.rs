@@ -3,7 +3,7 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-use obsidian_common::{ByteProgress, CommonError, Result, TaskHandle};
+use obsidian_common::{ByteProgress, CommonError, Result, TaskHandle, ensure_room};
 use serde_json::json;
 
 use super::stored_zip::{self, Plan};
@@ -59,7 +59,7 @@ pub fn spawn(task: TaskHandle, job: ArchiveJob) {
 fn run(task: &TaskHandle, sources: &[PathBuf], folder: &Path, dest: &Path) -> Result<usize> {
 	let excluded = [dest.to_path_buf(), part_path(dest)];
 	let plan = stored_zip::collect(sources, folder, &excluded)?;
-	obsidian_common::disk::ensure_space(folder, plan.bytes)?;
+	ensure_room(folder, plan.bytes, "this archive")?;
 	write_archive(task, &plan, dest)
 }
 

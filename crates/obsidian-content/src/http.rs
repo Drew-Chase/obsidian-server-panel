@@ -110,10 +110,7 @@ async fn transfer(mut response: reqwest::Response, partial: &Path, checksums: Ch
 		Ok(file) => file,
 		Err(error) => return Ok(Err(error.into())),
 	};
-	let budget = match SpaceBudget::new(partial) {
-		Ok(budget) => budget,
-		Err(error) => return Ok(Err(error)),
-	};
+	let budget = SpaceBudget::new(partial, "this download");
 	if let Err(error) = budget.check(response.content_length().unwrap_or(0)) {
 		return Ok(Err(error));
 	}
