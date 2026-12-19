@@ -56,6 +56,9 @@ impl Mojang {
 	}
 
 	pub async fn lookup(&self, name: &str) -> Result<Profile> {
+		if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
+			return Err(unknown(name));
+		}
 		let key = name.to_ascii_lowercase();
 		if let Some(profile) = self.found.get(&key).await {
 			return Ok(profile);
@@ -182,5 +185,14 @@ mod tests {
 	fn rejects_malformed_uuids() {
 		assert!(dashed("nothex").is_err());
 		assert!(dashed("069a79f444e94726a5befca90e38aaf5").is_ok());
+	}
+
+	#[tokio::test]
+	async fn never_sends_names_java_accounts_cannot_have() {
+		let (base, hits) = serve("200 OK", r#"{"id":"069a79f444e94726a5befca90e38aaf5","name":"Notch"}"#).await;
+		let mojang = Mojang::with_base(&base);
+		assert!(matches!(mojang.lookup("..").await, Err(CommonError::NotFound(_))));
+		assert!(matches!(mojang.lookup(".BedrockSteve").await, Err(CommonError::NotFound(_))));
+		assert_eq!(hits.load(Ordering::SeqCst), 0);
 	}
 }
