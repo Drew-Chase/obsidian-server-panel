@@ -6,9 +6,13 @@ import { CheckboxRow } from "../../ui/CheckboxRow";
 import { LOADER_META } from "../../runtime/loaderMeta";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { missingField, type CreateDraft } from "./draft";
+import { useHostingInfo } from "../../../api/hosting";
+import type { SlugStatus } from "../../hosting/SlugField";
 
 interface CreateSummaryProps {
   draft: CreateDraft;
+  /** The address a hosted panel routes players by, when the server gets one. */
+  slug: SlugStatus | null;
   onEula: (accepted: boolean) => void;
   onCreate: () => void;
   isPending: boolean;
@@ -39,12 +43,20 @@ function formatMemory(mb: number): string {
   return mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
 }
 
-export function CreateSummary({ draft, onEula, onCreate, isPending, error }: CreateSummaryProps) {
+export function CreateSummary({ draft, slug, onEula, onCreate, isPending, error }: CreateSummaryProps) {
   const java = useJavaLabel(draft);
-  const nextPort = useNextPort(true).data?.port;
+  const hosting = useHostingInfo();
+  const nextPort = useNextPort(slug === null).data?.port;
   const meta = draft.loader ? LOADER_META[draft.loader] : null;
   const buildChoiceRequired = useBuildChoiceRequired(draft.loader, draft.mcVersion, draft.loaderVersion);
-  const missing = missingField(draft) ?? (buildChoiceRequired ? "Choose a loader build. None is stable for this version." : null);
+  const missing =
+    missingField(draft) ??
+    (slug?.error ? `Address: ${slug.error}` : null) ??
+    (buildChoiceRequired ? "Choose a loader build. None is stable for this version." : null);
+  const address: [string, string] =
+    slug && hosting
+      ? ["Address", `${slug.slug}.${hosting.account_host}`]
+      : ["Port", draft.port || (nextPort ? String(nextPort) : "…")];
   const bedrock = isBedrock(draft.loader);
   const rows: [string, string][] = bedrock
     ? [
@@ -57,7 +69,7 @@ export function CreateSummary({ draft, onEula, onCreate, isPending, error }: Cre
         ["Loader", draft.loaderVersion ?? (draft.loader === "vanilla" ? "None" : "Latest stable")],
         ["Java", java],
         ["Memory", `${formatMemory(draft.memoryMinMb)} – ${formatMemory(draft.memoryMaxMb)}`],
-        ["Port", draft.port || (nextPort ? String(nextPort) : "…")],
+        address,
       ];
 
   return (

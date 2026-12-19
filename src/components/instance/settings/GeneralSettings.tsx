@@ -16,9 +16,14 @@ import { StartupPresetSelect } from "../startup/StartupPresetSelect";
 import { MemoryAdviceList } from "../startup/MemoryAdviceList";
 import { rangeError, useInstancePorts } from "../../../api/ports";
 import { PortUsage } from "../../ports/PortUsage";
+import { useHostingInfo, useInstanceSlug, useVisibility } from "../../../api/hosting";
+import { normalizeSlug, publishedPorts } from "../../hosting/address";
+import { SlugField, useSlugStatus } from "../../hosting/SlugField";
+import { showsGamePort, showsSlug } from "../../hosting/visibility";
 
 interface Form {
   name: string;
+  slug: string;
   port: string;
   jvmArgs: string;
   minecraftArgs: string;
@@ -32,6 +37,7 @@ interface Form {
 function initialForm(view: InstanceView): Form {
   return {
     name: view.name,
+    slug: view.slug,
     port: String(view.port),
     jvmArgs: view.jvm_args,
     minecraftArgs: view.minecraft_args,
@@ -50,6 +56,8 @@ function changes(view: InstanceView, form: Form): UpdateInstanceInput {
   const memoryMin = Number(form.memoryMinMb);
   const memoryMax = Number(form.memoryMaxMb);
   if (name !== view.name) patch.name = name;
+  const slug = normalizeSlug(form.slug);
+  if (slug && slug !== view.slug) patch.slug = slug;
   if (port !== view.port) patch.port = port;
   if (form.jvmArgs !== view.jvm_args) patch.jvm_args = form.jvmArgs;
   if (form.minecraftArgs !== view.minecraft_args) patch.minecraft_args = form.minecraftArgs;
@@ -87,12 +95,20 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const jvmArgsError = quotesError(form.jvmArgs);
   const minecraftArgsError = quotesError(form.minecraftArgs);
   const argsError = jvmArgsError ?? minecraftArgsError;
-  const valid = form.name.trim().length > 0 && portOk && !(outside && patch.port !== undefined) && memoryOk && !argsError;
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
   const memory = useMemoryLimits();
   const memoryMin = Number(form.memoryMinMb);
   const memoryMax = Number(form.memoryMaxMb);
   const bedrock = isBedrock(view.loader);
+  const visibility = useVisibility();
+  const hosting = useHostingInfo();
+  const withSlug = hosting !== null && showsSlug(visibility, view.loader);
+  const slug = useSlugStatus(form.slug, form.name, { instanceId: view.id, current: view.slug, enabled: withSlug });
+  const aliases = useInstanceSlug(view.id, withSlug).data;
+  const slugOk = !withSlug || (slug.error === null && !slug.checking);
+  const published = hosting && bedrock ? publishedPorts(hosting.published_ports, "udp") : null;
+  const valid =
+    form.name.trim().length > 0 && portOk && !(outside && patch.port !== undefined) && memoryOk && !argsError && slugOk;
 
   const applyPreset = (args: string, pinMemory: boolean) =>
     setForm((current) => ({
@@ -110,15 +126,27 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
     <Panel title="General">
       <form onSubmit={submit} className="space-y-5">
         <FormField label="Name" value={form.name} onChange={(value) => set("name", value)} />
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          <FormField
-            label="Port"
-            type="number"
-            value={form.port}
-            onChange={(value) => set("port", value)}
-            error={outside}
-            hint={portOk ? (bedrock ? "Bedrock players join on this UDP port. Applies the next time the server starts." : "Applies the next time the server starts.") : "Enter a port between 1 and 65535."}
+        {hosting && withSlug && (
+          <SlugField
+            value={form.slug}
+            onChange={(value) => set("slug", value)}
+            status={slug}
+            accountHost={hosting.account_host}
+            isDisabled={update.isPending}
+            extraHint={aliasHint(aliases?.aliases ?? [], aliases?.alias_days ?? 7, hosting.account_host)}
           />
+        )}
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          {showsGamePort(visibility, view.loader) && (
+            <FormField
+              label="Port"
+              type="number"
+              value={form.port}
+              onChange={(value) => set("port", value)}
+              error={outside}
+              hint={portHint(portOk, bedrock, published)}
+            />
+          )}
           {!bedrock && (
             <JavaSelect
               value={form.javaRuntimeId === null ? { kind: "auto" } : { kind: "runtime", id: form.javaRuntimeId }}
@@ -206,4 +234,17 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
       </form>
     </Panel>
   );
+}
+
+function portHint(portOk: boolean, bedrock: boolean, published: number[] | null): string {
+  if (!portOk) return "Enter a port between 1 and 65535.";
+  if (published) return `Bedrock players join on this UDP port, which must be published to this account: ${published.join(", ") || "none"}.`;
+  if (bedrock) return "Bedrock players join on this UDP port. Applies the next time the server starts.";
+  return "Applies the next time the server starts.";
+}
+
+function aliasHint(aliases: string[], days: number, accountHost: string): string {
+  const renamed = `A new address takes effect at once, and the old one keeps working for ${days} days.`;
+  if (aliases.length === 0) return renamed;
+  return `${renamed} Still answering: ${aliases.map((alias) => `${alias}.${accountHost}`).join(", ")}.`;
 }

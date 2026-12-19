@@ -16,6 +16,9 @@ import { INITIAL_DRAFT, withDependentResets, type CreateDraft } from "../../comp
 import { useCreateInstance } from "../../components/instance/create/useCreateInstance";
 import { ImportServerModal } from "../../components/instance/create/ImportServerModal";
 import { TemplatesPanel } from "../../components/templates/TemplatesPanel";
+import { useVisibility } from "../../api/hosting";
+import { useSlugStatus } from "../../components/hosting/SlugField";
+import { showsSlug } from "../../components/hosting/visibility";
 
 type Mode = "new" | "restore" | "template";
 
@@ -28,6 +31,8 @@ export function CreateInstancePage() {
   const [mode, setMode] = useState<Mode>("new");
   const deleted = useDeletedServers();
   const hasDeleted = (deleted.data?.length ?? 0) > 0;
+  const view = useVisibility();
+  const slug = useSlugStatus(draft.slug, draft.name, { enabled: showsSlug(view, draft.loader) });
 
   const patch = (next: Partial<CreateDraft>) => setDraft((current) => withDependentResets(current, next));
 
@@ -66,11 +71,12 @@ export function CreateInstancePage() {
             <div className="min-w-0 space-y-6">
               <ServerTypeSection draft={draft} patch={patch} />
               <VersionSection draft={draft} patch={patch} />
-              <DetailsSection draft={draft} patch={patch} />
+              <DetailsSection draft={draft} patch={patch} slug={slug} />
               <OptionsSection draft={draft} patch={patch} />
             </div>
             <CreateSummary
               draft={draft}
+              slug={showsSlug(view, draft.loader) ? slug : null}
               onEula={(acceptEula) => patch({ acceptEula })}
               onCreate={() => create.mutate(draft)}
               isPending={create.isPending}

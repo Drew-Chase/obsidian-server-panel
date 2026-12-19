@@ -88,3 +88,29 @@ describe("Bedrock drafts", () => {
     expect(settingsPatch({ ...bedrock, autoStart: true })).toEqual({ auto_start: true });
   });
 });
+
+describe("hosted drafts", () => {
+  it("send the typed address and let the panel pick the internal port", () => {
+    const body = createBody({ ...ready, slug: " Survival-SMP ", port: "25570", upnpEnabled: true }, true);
+    expect(body).toMatchObject({ slug: "survival-smp", port: null, upnp_enabled: null });
+  });
+
+  it("leave the address to the name when it is blank", () => {
+    expect(createBody({ ...ready, slug: "  " }, true)).not.toHaveProperty("slug");
+  });
+
+  it("keep Bedrock's port, which must be a published one", () => {
+    const body = createBody({ ...ready, loader: "bedrock", slug: "pocket", port: "30001" }, true);
+    expect(body).toMatchObject({ port: 30001 });
+    expect(body).not.toHaveProperty("slug");
+  });
+
+  it("refuse an address that is not a DNS label", () => {
+    expect(missingField({ ...ready, slug: "my_server" })).toMatch(/^Address: /);
+    expect(missingField({ ...ready, slug: "my-server" })).toBeNull();
+  });
+
+  it("send UPnP and the port as chosen on a self-hosted panel", () => {
+    expect(createBody({ ...ready, port: "25570", upnpEnabled: true })).toMatchObject({ port: 25570, upnp_enabled: true });
+  });
+});

@@ -15,6 +15,10 @@ import { StartupPresetSelect } from "../startup/StartupPresetSelect";
 import { MemoryAdviceList } from "../startup/MemoryAdviceList";
 import { quotesError } from "../settings/quotes";
 import { isCustom, isMemoryRange, isPortValid, type CreateDraft } from "./draft";
+import { useHostingInfo, useVisibility } from "../../../api/hosting";
+import { hostedAddress, publishedPorts } from "../../hosting/address";
+import { SlugField, type SlugStatus } from "../../hosting/SlugField";
+import { showsGamePort, showsSlug } from "../../hosting/visibility";
 
 export interface SectionProps {
   draft: CreateDraft;
@@ -97,20 +101,31 @@ export function VersionSection({ draft, patch }: SectionProps) {
   );
 }
 
-function portHint(draft: CreateDraft, suggested: number | undefined): string {
+function portHint(draft: CreateDraft, suggested: number | undefined, published: number[] | null): string {
   if (!isPortValid(draft.port)) return "Enter a port between 1 and 65535.";
+  if (published) {
+    return published.length > 0
+      ? `Bedrock players join over UDP on a port published to this account: ${published.join(", ")}.`
+      : "No UDP port is published to this account, so Bedrock players could not reach this server.";
+  }
   if (isBedrock(draft.loader)) {
     return draft.port === "" ? "Empty uses 19132, Bedrock's default, when it is free. Bedrock players join over UDP." : "Bedrock players join on this UDP port.";
   }
   return draft.port === "" && suggested ? `Empty uses port ${suggested}, the next free port.` : "Leave empty to use the next free port.";
 }
 
-export function DetailsSection({ draft, patch }: SectionProps) {
-  const nextPort = useNextPort(true);
+export function DetailsSection({ draft, patch, slug }: SectionProps & { slug: SlugStatus }) {
+  const view = useVisibility();
+  const hosting = useHostingInfo();
+  const withPort = showsGamePort(view, draft.loader);
+  const nextPort = useNextPort(withPort);
   const ports = useMyPorts();
   const suggested = nextPort.data?.port;
   const outside = draft.port === "" ? null : rangeError(Number(draft.port), ports.data);
   const bedrock = isBedrock(draft.loader);
+  const published = hosting && bedrock ? publishedPorts(hosting.published_ports, "udp") : null;
+  const bedrockAddress =
+    hosting && bedrock && draft.port !== "" ? hostedAddress(hosting, { slug: slug.slug, bedrock, port: Number(draft.port) }) : null;
   return (
     <FormSection index={3} title="Details">
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -122,15 +137,29 @@ export function DetailsSection({ draft, patch }: SectionProps) {
           placeholder="Survival SMP"
           className="md:col-span-3"
         />
-        <FormField
-          label="Port"
-          type="number"
-          value={draft.port}
-          onChange={(port) => patch({ port })}
-          placeholder={bedrock ? "19132" : suggested ? String(suggested) : "Loading…"}
-          error={outside}
-          hint={portHint(draft, suggested)}
-        />
+        {hosting && showsSlug(view, draft.loader) && (
+          <div className="md:col-span-3">
+            <SlugField
+              value={draft.slug}
+              onChange={(value) => patch({ slug: value })}
+              status={slug}
+              accountHost={hosting.account_host}
+              placeholder={slug.slug}
+              extraHint="Leave it blank to make one from the name. Use lower-case letters, digits and hyphens."
+            />
+          </div>
+        )}
+        {withPort && (
+          <FormField
+            label="Port"
+            type="number"
+            value={draft.port}
+            onChange={(port) => patch({ port })}
+            placeholder={bedrock ? String(published?.[0] ?? 19132) : suggested ? String(suggested) : "Loading…"}
+            error={outside}
+            hint={bedrockAddress ? `Players join at ${bedrockAddress}.` : portHint(draft, suggested, published)}
+          />
+        )}
         {ports.data?.range && (
           <PortUsage overview={ports.data} onPick={(port) => patch({ port: String(port) })} className="md:col-span-2" />
         )}
@@ -189,15 +218,18 @@ function JavaFields({ draft, patch }: SectionProps) {
 }
 
 export function OptionsSection({ draft, patch }: SectionProps) {
+  const { upnp } = useVisibility();
   return (
     <FormSection index={4} title="Options">
       <SwitchGroup>
-        <SwitchRow
-          label="Forward the port with UPnP"
-          description="Opens the port on your router while the server runs."
-          isSelected={draft.upnpEnabled}
-          onChange={(upnpEnabled) => patch({ upnpEnabled })}
-        />
+        {upnp && (
+          <SwitchRow
+            label="Forward the port with UPnP"
+            description="Opens the port on your router while the server runs."
+            isSelected={draft.upnpEnabled}
+            onChange={(upnpEnabled) => patch({ upnpEnabled })}
+          />
+        )}
         <SwitchRow
           label="Start with the panel"
           description="Starts automatically when the panel boots, for example after a reboot."

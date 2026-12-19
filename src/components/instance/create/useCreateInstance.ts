@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiError } from "../../../api/client";
+import { useVisibility } from "../../../api/hosting";
 import { putInstance, type InstanceView } from "../../../api/instances";
 import { uploadFile } from "../../files/uploadFile";
 import { createBody, isCustom, settingsPatch, type CreateDraft } from "./draft";
@@ -30,9 +31,10 @@ async function installCustomJar(instanceId: number, jar: File | null): Promise<I
 
 export function useCreateInstance() {
   const queryClient = useQueryClient();
+  const { hosted } = useVisibility();
   return useMutation<CreatedInstance, ApiError, CreateDraft>({
     mutationFn: async (draft) => {
-      let view = await api.post<InstanceView>("/instances", createBody(draft));
+      let view = await api.post<InstanceView>("/instances", createBody(draft, hosted));
       putInstance(queryClient, view);
       const errors: string[] = [];
       try {

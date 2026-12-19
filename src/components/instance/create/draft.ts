@@ -3,6 +3,7 @@ import { isBedrock, type LoaderKind } from "../../../api/loaders";
 import type { JavaChoice } from "../../runtime/JavaSelect";
 import { quotesError } from "../settings/quotes";
 import { versionLabel } from "../../runtime/loaderMeta";
+import { normalizeSlug, slugError } from "../../hosting/address";
 
 export interface CreateDraft {
   loader: LoaderKind | null;
@@ -11,6 +12,8 @@ export interface CreateDraft {
   customJar: File | null;
   java: JavaChoice;
   name: string;
+  /** A hosted panel's address label. Blank takes one made from the name. */
+  slug: string;
   port: string;
   memoryMinMb: number;
   memoryMaxMb: number;
@@ -27,6 +30,7 @@ export const INITIAL_DRAFT: CreateDraft = {
   customJar: null,
   java: { kind: "auto" },
   name: "",
+  slug: "",
   port: "",
   memoryMinMb: 1024,
   memoryMaxMb: 4096,
@@ -65,6 +69,8 @@ export function missingField(draft: CreateDraft): string | null {
   if (!(draft.mcVersion ?? "").trim()) return `Choose a ${versionLabel(draft.loader).toLowerCase()}.`;
   if (isCustom(draft) && !draft.customJar) return "Pick the server jar to upload.";
   if (!draft.name.trim()) return "Give the server a name.";
+  const slug = normalizeSlug(draft.slug);
+  if (slug && !isBedrock(draft.loader) && slugError(slug)) return `Address: ${slugError(slug)}`;
   if (!isPortValid(draft.port)) return "Enter a port between 1 and 65535.";
   if (!isBedrock(draft.loader)) {
     if (!isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb)) return "Minimum memory must be positive and not above the maximum.";
@@ -75,16 +81,20 @@ export function missingField(draft: CreateDraft): string | null {
   return null;
 }
 
-export function createBody(draft: CreateDraft): CreateInstanceInput {
+/** On a hosted panel Java servers get an internal port and no UPnP, since players join them by name. */
+export function createBody(draft: CreateDraft, hosted = false): CreateInstanceInput {
+  const slug = normalizeSlug(draft.slug);
+  const routed = hosted && !isBedrock(draft.loader);
   return {
     name: draft.name.trim(),
+    ...(slug && !isBedrock(draft.loader) ? { slug } : {}),
     loader: draft.loader as LoaderKind,
     mc_version: (draft.mcVersion ?? "").trim(),
     loader_version: draft.loaderVersion,
     java_runtime_id: draft.java.kind === "runtime" && !isBedrock(draft.loader) ? draft.java.id : null,
     java_component: draft.java.kind === "download" && !isBedrock(draft.loader) ? draft.java.component : null,
-    port: draft.port === "" ? null : Number(draft.port),
-    upnp_enabled: draft.upnpEnabled,
+    port: draft.port === "" || routed ? null : Number(draft.port),
+    upnp_enabled: hosted ? null : draft.upnpEnabled,
     accept_eula: draft.acceptEula,
   };
 }
