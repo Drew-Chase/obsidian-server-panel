@@ -41,7 +41,12 @@ pub fn callback_url(state: &AppState) -> Option<String> {
 /// Only same-site paths, so the sign-in can't be turned into a redirect to another site.
 fn safe_next(next: Option<&str>) -> String {
 	match next {
-		Some(next) if next.starts_with('/') && !next.starts_with("//") && !next.contains('\\') && !next.starts_with("/api/") => {
+		Some(next)
+			if next.starts_with('/')
+				&& !next.starts_with("//")
+				&& !next.starts_with("/api/")
+				&& !next.chars().any(|c| c == '\\' || c.is_whitespace() || c.is_control()) =>
+		{
 			next.to_owned()
 		}
 		_ => "/".to_owned(),
@@ -157,7 +162,16 @@ mod tests {
 	#[test]
 	fn next_stays_on_the_panel() {
 		assert_eq!(safe_next(Some("/instances/3?tab=console")), "/instances/3?tab=console");
-		for unsafe_next in ["https://evil.example", "//evil.example", "/\\evil.example", "/api/v1/auth/logout", "instances"] {
+		for unsafe_next in [
+			"https://evil.example",
+			"//evil.example",
+			"/\\evil.example",
+			"/\t/evil.example",
+			"/\n/evil.example",
+			"/ /evil.example",
+			"/api/v1/auth/logout",
+			"instances",
+		] {
 			assert_eq!(safe_next(Some(unsafe_next)), "/", "{unsafe_next}");
 		}
 		assert_eq!(safe_next(None), "/");
