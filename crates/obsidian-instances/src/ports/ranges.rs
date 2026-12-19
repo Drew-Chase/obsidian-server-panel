@@ -85,6 +85,9 @@ impl InstanceManager {
 				}
 				let range = PortRange { start: u16::try_from(start?).ok()?, end: u16::try_from(end?).ok()? };
 				range.validate().ok()?;
+				if pins.values().any(|pinned| pinned.overlaps(range)) {
+					return None;
+				}
 				Some(UserPortRange { user_id, username, range, pinned: false })
 			})
 			.collect())
@@ -136,16 +139,32 @@ impl InstanceManager {
 			Ok(ranges) => ranges,
 			Err(error) => return tracing::warn!(%error, "could not read the port ranges"),
 		};
+		self.warn_about_shadowed_ranges(&ranges).await;
 		for pinned in ranges.iter().filter(|range| range.pinned) {
-			for clash in ranges.iter().filter(|other| other.user_id != pinned.user_id && other.range.overlaps(pinned.range)) {
-				tracing::warn!(user = %clash.username, range = %clash.range, pinned = %pinned.range, "a stored port range overlaps a pinned one");
-			}
 			for moved in self.move_into_range(pinned.user_id, pinned.range).await {
 				match (moved.to, &moved.error) {
 					(Some(to), _) => tracing::info!(instance = moved.instance_id, from = moved.from, to, purpose = %moved.purpose, "moved into the pinned port range"),
 					(None, error) => tracing::warn!(instance = moved.instance_id, port = moved.from, purpose = %moved.purpose, error = ?error, "left outside the pinned port range"),
 				}
 			}
+		}
+	}
+
+	async fn warn_about_shadowed_ranges(&self, ranges: &[UserPortRange]) {
+		let stored: Vec<(UserId, String, i64, i64)> = match sqlx::query_as(
+			"SELECT id, username, port_range_start, port_range_end FROM users WHERE port_range_start IS NOT NULL AND port_range_end IS NOT NULL",
+		)
+		.fetch_all(self.db.pool())
+		.await
+		{
+			Ok(stored) => stored,
+			Err(error) => return tracing::warn!(%error, "could not read the stored port ranges"),
+		};
+		for (user_id, username, start, end) in stored {
+			if own(ranges, user_id).is_some() {
+				continue;
+			}
+			tracing::warn!(user = %username, start, end, "a stored port range overlaps one pinned by OBSIDIAN_PORT_RANGES and is ignored");
 		}
 	}
 }

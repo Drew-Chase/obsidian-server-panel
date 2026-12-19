@@ -134,6 +134,8 @@ async fn pinned_ranges_win_and_cannot_be_changed() {
 	let _host = HOST_PORTS.lock().await;
 	let (manager, db) = open("ranges-pinned").await;
 	let carol = add_user(&db, "carol").await;
+	let dave = add_user(&db, "dave").await;
+	manager.set_port_range(dave, Some(range(41062, 41068))).await.expect("dave range");
 	let server = manager.create(custom("Server", None), carol).await.expect("server");
 	assert!(
 		manager
@@ -144,6 +146,7 @@ async fn pinned_ranges_win_and_cannot_be_changed() {
 
 	let pinned = manager.port_range(carol).await.expect("range").expect("pinned range");
 	assert!(pinned.pinned);
+	assert!(manager.port_range(dave).await.expect("range").is_none(), "a stored range overlapping a pin is ignored");
 	assert!(matches!(manager.set_port_range(carol, None).await, Err(CommonError::Conflict(message)) if message.contains("OBSIDIAN_PORT_RANGES")));
 
 	manager.apply_pinned_port_ranges().await;
