@@ -485,7 +485,7 @@ password = "change-me"
 | `25600-25699`   | TCP      | RCON, one per instance. Local use only    | automatic            |
 
 Open `1421` (or put the panel behind a [reverse proxy](#running-behind-a-reverse-proxy)
-on `443`), `2022` if you use SFTP, and the Minecraft ports of the instances
+on `80` and `443`), `2022` if you use SFTP, and the Minecraft ports of the instances
 players join. Open nothing else.
 
 Never forward or open the RCON range `25600-25699`. The panel talks to RCON on
@@ -498,10 +498,10 @@ Some mods and plugins open extra ports, for example voice chat. Forward those
 as well. The Map tab reaches a web map through the panel, so that map's port
 needs forwarding only if players should open it directly.
 
-Example firewall rules on Linux with `ufw`:
+Example firewall rules on Linux with `ufw`, for a panel behind a reverse proxy:
 
 ```bash
-sudo ufw allow 443/tcp && sudo ufw allow 2022/tcp && sudo ufw allow 25565:25575/tcp
+sudo ufw allow 80,443/tcp && sudo ufw allow 2022/tcp && sudo ufw allow 25565:25575/tcp
 ```
 
 ```bash
@@ -609,12 +609,15 @@ Obsidian does not terminate TLS itself. Serve it over HTTPS through a
 [reverse proxy](#running-behind-a-reverse-proxy); Caddy obtains and renews a
 certificate on its own. Once the panel is reached over HTTPS:
 
-- Set `OBSIDIAN_PUBLIC_URL` to the `https://` address. The session cookie is
-  then marked `Secure`, which browsers refuse to send over plain HTTP. Open the
-  panel by its public address, not by `http://<host>:1421`.
-- Bind the panel to the proxy only with `OBSIDIAN_BIND=127.0.0.1`, and close
-  port `1421` in the firewall, so nobody can reach it without TLS. With Docker,
-  publish it as `127.0.0.1:1421:1421`.
+- Set `OBSIDIAN_PUBLIC_URL` to the `https://` address. Sessions opened over
+  HTTPS get a `Secure` cookie, which browsers never send over plain HTTP. Open
+  the panel by its public address, not by `http://<host>:1421`.
+- Close port `1421` in the firewall, so nobody can reach the panel without TLS.
+  `OBSIDIAN_BIND=127.0.0.1` also works, but it binds SFTP to the same address,
+  so use it only if nobody needs SFTP from another machine. With Docker, keep
+  the default bind and publish the panel as `127.0.0.1:1421:1421`; the proxy
+  then reaches it through the Docker network gateway, so add that network (for
+  example `172.16.0.0/12`) to `OBSIDIAN_TRUSTED_PROXIES`.
 - SFTP has its own encryption, so it needs no certificate.
 
 Without HTTPS, passwords and session cookies cross the network in clear text.
@@ -689,27 +692,33 @@ docker compose pull && docker compose up -d
 
 ## Upgrading
 
-Updating the panel never stops running Minecraft servers. Before each upgrade,
-especially to a new minor or major version:
+Desktop and service updates never stop running Minecraft servers. Recreating
+the Docker container stops them cleanly, and instances marked *auto start*
+come back when the panel boots. Before each upgrade, especially to a new minor
+or major version:
 
 1. Read the [changelog](CHANGELOG.md) and the release notes for anything marked
    as changed or removed.
-2. Back up the panel database. In **Settings → Database** press create, or run
-   `obsidian database backup ./obsidian-backup.db`. The panel also copies the
-   database by itself every day and before each update.
+2. Back up the panel database. In **Settings → Database** press **Copy now**,
+   or run `obsidian database backup ./obsidian-backup.db`. When a new version
+   first starts and has to upgrade the database, it saves a `before-update`
+   copy by itself.
 3. Copy `secret.key` and, for a full safety net, the whole
-   [data directory](#data-directory) while the panel is stopped. Instances and
-   the backup store live there too. Back up important instances from the panel
-   first.
-4. Update. Desktop builds update from the panel. Docker users run
-   `docker compose pull && docker compose up -d`. Linux service users run the
-   [install script](#install-script) again.
+   [data directory](#data-directory) while the panel is stopped. Instances live
+   there too, and so does the backup store unless you moved it. Back up
+   important instances from the panel first.
+4. Update. Desktop and standalone builds update from the panel, see
+   [Updates](#updates). Docker users run
+   `docker compose pull && docker compose up -d`. If you installed with the
+   [install script](#install-script-1), you can also run it again with the same
+   variables.
 5. Check that the panel starts and your instances come back.
 
-To roll back, install the previous release and restore the database copy with
-`obsidian database restore <name or path>`. Database migrations only move
-forward, so an older release cannot open a database that a newer one has
-upgraded. Always restore the copy made before the upgrade.
+Database migrations only move forward, so an older release cannot open a
+database that a newer one has upgraded. To roll back, stop the panel, copy the
+newest `database-copies/before-update-*.db` (or your own backup) over
+`obsidian.db` in the data directory, then install and start the previous
+release.
 
 ## Supported versions
 
