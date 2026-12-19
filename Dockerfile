@@ -10,7 +10,7 @@ WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile
-COPY index.html tsconfig.json tsconfig.node.json vite.config.ts ./
+COPY index.html tsconfig.json tsconfig.node.json vite.config.ts vite-icons.ts ./
 COPY src ./src
 COPY public ./public
 RUN pnpm run build:frontend
