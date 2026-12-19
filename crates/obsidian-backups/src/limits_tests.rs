@@ -122,10 +122,10 @@ async fn storage_limits_keep_what_fits_and_drop_what_never_can() -> Result<()> {
 
 	world(&f.source, "b", 64 * 1024);
 	assert!(is_conflict(f.backup(1, "manual", OverLimit::Refuse).await), "a manual backup over the limit is removed");
-	assert_eq!(f.ids(1).await, [first.clone()]);
+	assert_eq!(f.ids(1).await, [first.as_str()]);
 
 	let second = f.backup(1, "scheduled", OverLimit::RemoveOldest).await?;
-	assert_eq!(f.ids(1).await, [second.clone()], "the older backup made room for the new one");
+	assert_eq!(f.ids(1).await, [second.as_str()], "the older backup made room for the new one");
 	assert!(f.store.quota(1).await?.server_usage.stored_bytes <= limit);
 
 	world(&f.source, "c", 256 * 1024);
