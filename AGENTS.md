@@ -325,7 +325,7 @@ Examples of what to record:
     write logged once when its handle closes. Scheduled steps are logged in
     `ScheduleExecutor`, and servers made by a background task (modpack,
     import) when the task finishes (`record_created_by_task`).
-  - Reading needs `activity.read`. Migration 0020 granted it to existing
+  - Reading needs `activity.read`. Migration 0025 granted it to existing
     moderator, admin and co-owner members. The panel-wide log is admin-only,
     under Settings, Activity.
   - Entries keep the server and user names, so they outlive deletion.
