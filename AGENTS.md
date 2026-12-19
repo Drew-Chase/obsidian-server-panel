@@ -554,8 +554,9 @@ Examples of what to record:
   - The source holds `Operation::Copy`, which like a backup lets the server run; world saves pause only when worlds
     are copied. The new server holds `Operation::Restore` until its files are in place.
   - `InstanceManager::adopt_copied_files` drops the copied `rcon.password` (a clone owner with only `files.read`
-    must not reach the source's RCON), rewrites the managed properties and moves web map ports that clash. BlueMap
-    configs are read-only here, so their clash is returned as a note.
+    must not reach the source's RCON), rewrites the managed properties and moves web map ports that clash
+    or sit outside the owner's port range (`move_map_port`). Map configs that cannot be
+    edited here (BlueMap) keep their port, and the clash is returned as a note that the clone and create dialogs show.
   - Content rows travel as `PortableContent`, without staged or previous builds. Template metadata is in
     `server_templates`, and the save flushes the database at once because the files are already on disk.
 
