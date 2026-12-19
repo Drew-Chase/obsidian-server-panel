@@ -7,6 +7,7 @@ pub mod content;
 pub mod content_matching;
 pub mod content_targets;
 pub mod content_updates;
+pub mod datapacks;
 pub mod resource_packs;
 pub mod database;
 pub mod deleted_backups;
@@ -74,6 +75,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(content_updates::configure)
 			.configure(content::configure)
 			.configure(content_targets::configure)
+			.configure(datapacks::configure)
 			.configure(resource_packs::configure)
 			.configure(maps::configure)
 			.configure(ports::configure)
