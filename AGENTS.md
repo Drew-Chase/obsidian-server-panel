@@ -314,6 +314,14 @@ Examples of what to record:
   `server.properties` at the next start) and editable map configs via
   `save_config`. Pinned ranges are applied at boot after `reconcile_ports`; a
   server left outside is refused at start by `ensure_game_port`.
+- **Extra ports:** `obsidian-instances/src/ports/extra.rs`.
+  - Rows in `instance_ports`, each allocated in `port_allocations` as purpose
+    `extra:<id>` with its own protocol, so a UDP port may share its number with
+    a TCP game port.
+  - A range change never moves them, because the mod's config is not ours. A
+    clash or an out-of-range port shows as `conflict` and is not forwarded.
+  - `UpnpManager` keys leases by port and protocol, so `unmap` and `status`
+    take the protocol. `extra_upnp.rs` syncs only the difference.
 - **RCON and the tick probe:**
   - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
     `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites

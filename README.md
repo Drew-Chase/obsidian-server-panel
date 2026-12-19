@@ -232,6 +232,8 @@ Then mount it with `-v ./obsidian-data:/data`, or in Compose with
 - **Minecraft ports:** each new instance takes the next free port from 25565
   upwards. With published ports, publish a range that covers as many instances
   as you plan to run. You can change an instance's port in its settings.
+  Extra ports that use UDP, such as voice chat, need a UDP mapping too, for
+  example `-p 24454:24454/udp`.
 - **RCON ports:** each instance also gets an RCON port from 25600–25699. The
   panel uses it locally to read TPS and MSPT, so never publish that range.
   UPnP refuses to forward it, and game ports cannot be set inside it. On a VPS,
@@ -517,10 +519,11 @@ password = "change-me"
 | `2022`          | TCP      | SFTP                                      | `OBSIDIAN_SFTP_PORT` |
 | `25565` and up  | TCP      | Minecraft servers, one per instance       | per instance         |
 | `25600-25699`   | TCP      | RCON, one per instance. Local use only    | automatic            |
+| any free port   | TCP, UDP | Extra ports for mods and plugins          | per instance         |
 
 Open `1421` (or put the panel behind a [reverse proxy](#running-behind-a-reverse-proxy)
-on `80` and `443`), `2022` if you use SFTP, and the Minecraft ports of the instances
-players join. Open nothing else.
+on `80` and `443`), `2022` if you use SFTP, and the Minecraft and extra ports of
+the instances players join. Open nothing else.
 
 Never forward or open the RCON range `25600-25699`. The panel talks to RCON on
 the same machine, to read TPS and MSPT and, if you opt in, player positions.
@@ -528,8 +531,15 @@ Minecraft listens for RCON on every network interface unless `server-ip` is
 set, so on a VPS block the range in the firewall. The panel keeps game ports
 out of that range, and UPnP refuses to forward it.
 
-Some mods and plugins open extra ports, for example voice chat. Forward those
-as well. The Map tab reaches a web map through the panel, so that map's port
+Some mods and plugins open extra ports, for example voice chat (UDP), Geyser
+(UDP) or Votifier (TCP). Reserve each one under **Settings → Extra ports** of
+the instance, then set the same port in the mod's config. A reserved port comes
+from the owner's port range, no other server can take it, and UPnP forwards it
+with its own protocol while the server runs. The panel never edits the mod's
+config, so a port range change leaves extra ports where they are. The panel
+lists the `ufw` rules for the instance's ports.
+
+The Map tab reaches a web map through the panel, so that map's port
 needs forwarding only if players should open it directly.
 
 Example firewall rules on Linux with `ufw`, for a panel behind a reverse proxy:
