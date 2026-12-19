@@ -9,7 +9,7 @@ publish = false
 bytesize = { workspace = true }
 chrono = { workspace = true }
 governor = { workspace = true }
-minijinja = { version = "2", features = ["fuel"] }
+minijinja = { version = "2.24", features = ["fuel", "unstable_machinery"] }
 obsidian-auth = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }

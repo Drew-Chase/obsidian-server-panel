@@ -467,8 +467,11 @@ Examples of what to record:
   - Each webhook has its own queue and a 30-a-minute limit (Discord's), and
     the test button shares that limit. History keeps the newest 100
     deliveries per webhook.
-  - Templates are MiniJinja with a fuel limit, checked on save. Add a value
-    to `notice::Context` and to `WebhookEvent::variables` together.
+  - Templates are MiniJinja with a fuel limit, checked on save. Fuel counts
+    instructions, not memory, so `render.rs` uses an empty environment with a
+    short filter list, refuses `~`, `+`, `*`, `**` and every tag but `if`,
+    `for` and `raw`, and caps the output. Add a value to `notice::Context`
+    and to `WebhookEvent::variables` together.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Archives and large downloads:**
   - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
