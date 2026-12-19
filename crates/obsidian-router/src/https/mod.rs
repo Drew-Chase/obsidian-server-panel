@@ -10,12 +10,12 @@ use std::time::Duration;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
+use hyper::server::conn::{http1, http2};
 use hyper::service::service_fn;
 use hyper::{Response, StatusCode};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use hyper_util::server::conn::auto;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
@@ -59,7 +59,8 @@ pub struct HttpsProxy(Arc<Inner>);
 struct Inner {
 	routes: Routes,
 	acceptor: TlsAcceptor,
-	server: auto::Builder<TokioExecutor>,
+	http1: http1::Builder,
+	http2: http2::Builder<TokioExecutor>,
 	client: Client<HttpConnector, Incoming>,
 	config: HttpsConfig,
 	limiter: ConnectionLimiter,
@@ -68,14 +69,16 @@ struct Inner {
 impl HttpsProxy {
 	pub fn new(routes: Routes, certs: CertResolver, config: HttpsConfig) -> Result<Self, TlsError> {
 		let acceptor = TlsAcceptor::from(Arc::new(server_config(certs)?));
-		let mut server = auto::Builder::new(TokioExecutor::new());
-		server.http1().timer(TokioTimer::new()).header_read_timeout(config.header_timeout);
-		server.http2().timer(TokioTimer::new()).keep_alive_interval(H2_PING_INTERVAL);
+		let mut http1 = http1::Builder::new();
+		http1.timer(TokioTimer::new()).header_read_timeout(config.header_timeout);
+		let mut http2 = http2::Builder::new(TokioExecutor::new());
+		http2.timer(TokioTimer::new()).keep_alive_interval(H2_PING_INTERVAL);
 		let mut connector = HttpConnector::new();
 		connector.set_connect_timeout(Some(config.connect_timeout));
 		connector.set_nodelay(true);
 		let client = Client::builder(TokioExecutor::new()).pool_timer(TokioTimer::new()).build(connector);
-		Ok(Self(Arc::new(Inner { routes, acceptor, server, client, config, limiter: ConnectionLimiter::new(config.limits) })))
+		let limiter = ConnectionLimiter::new(config.limits);
+		Ok(Self(Arc::new(Inner { routes, acceptor, http1, http2, client, config, limiter })))
 	}
 
 	/// Accepts until `shutdown` fires. Connections already open keep running on their own tasks.
@@ -97,6 +100,7 @@ impl Inner {
 			}
 			Err(_) => return,
 		};
+		let h2 = tls.get_ref().1.alpn_protocol() == Some(b"h2");
 		let slot = Arc::new(slot);
 		let inner = Arc::clone(&self);
 		let service = service_fn(move |request| {
@@ -104,7 +108,11 @@ impl Inner {
 			let slot = Arc::clone(&slot);
 			async move { Ok::<_, Infallible>(inner.proxy(request, peer, slot).await) }
 		});
-		if let Err(error) = self.server.serve_connection_with_upgrades(TokioIo::new(tls), service).await {
+		let io = TokioIo::new(tls);
+		// ALPN picks the protocol, because sniffing the first bytes has no timeout and would let a
+		// silent client hold its slot forever.
+		let served = if h2 { self.http2.serve_connection(io, service).await } else { self.http1.serve_connection(io, service).with_upgrades().await };
+		if let Err(error) = served {
 			tracing::debug!(%error, %peer, "an HTTPS connection ended with an error");
 		}
 	}

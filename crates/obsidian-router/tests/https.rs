@@ -95,9 +95,13 @@ fn routes(panel: SocketAddr) -> Routes {
 }
 
 async fn start(routes: Routes, certs: CertResolver) -> (SocketAddr, CancellationToken) {
+	start_with(routes, certs, HttpsConfig::default()).await
+}
+
+async fn start_with(routes: Routes, certs: CertResolver, config: HttpsConfig) -> (SocketAddr, CancellationToken) {
 	let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 	let addr = listener.local_addr().unwrap();
-	let proxy = HttpsProxy::new(routes, certs, HttpsConfig::default()).unwrap();
+	let proxy = HttpsProxy::new(routes, certs, config).unwrap();
 	let shutdown = CancellationToken::new();
 	let token = shutdown.clone();
 	tokio::spawn(async move { proxy.serve(listener, token).await });
@@ -281,4 +285,17 @@ async fn plain_http_redirects_and_answers_challenges() {
 	let custom = start_redirect(8443).await;
 	let response = plain_get(custom, "drew.example.com", "/").await;
 	assert_eq!(response.headers()["location"], "https://drew.example.com:8443/");
+}
+
+#[tokio::test]
+async fn silent_clients_are_closed_after_the_header_timeout() {
+	let cert = self_signed();
+	let config = HttpsConfig { header_timeout: Duration::from_millis(200), ..HttpsConfig::default() };
+	let (proxy, _shutdown) = start_with(routes(panel_backend().await), resolver(&cert), config).await;
+	for alpn in [&[][..], &[&b"http/1.1"[..]][..]] {
+		let mut tls = connect(proxy, "drew.example.com", &[&cert], alpn).await.unwrap();
+		let mut byte = [0u8; 1];
+		let read = tokio::time::timeout(WAIT, tls.read(&mut byte)).await.expect("the proxy closed the silent connection in time");
+		assert!(!matches!(read, Ok(1..)), "{read:?}");
+	}
 }

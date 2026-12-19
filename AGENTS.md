@@ -766,6 +766,9 @@ Examples of what to record:
     only from `OBSIDIAN_TRUSTED_PROXIES`. HTTP/2 requests go to the panel as
     HTTP/1.1 with a `Host` header and joined `Cookie` headers. WebSockets use
     HTTP/1.1 upgrades only (no extended CONNECT), which browsers fall back to.
+  - ALPN picks HTTP/1.1 or HTTP/2. Never switch to hyper-util's `auto`
+    builder: its protocol sniff has no timeout, so a client that sends nothing
+    after the TLS handshake would hold its slot forever.
   - Limits count per IPv4 address and per IPv6 /64, and an upgraded tunnel
     keeps its slot. `splice` gives the other direction 15 s after one side
     closes, so a vanished client cannot hold a slot.
