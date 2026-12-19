@@ -15,4 +15,6 @@ ignore = [
 	# The GTK 3 bindings of the Linux tray icon are no longer updated. The unsound iterator in glib is never used.
 	"RUSTSEC-2024-0370",
 	"RUSTSEC-2024-0429",
+	# rsa 0.9 comes with openidconnect 4.1, the newest release. The timing attack needs a private-key operation, and SSO only verifies ID token signatures with the provider's public keys.
+	"RUSTSEC-2023-0071",
 ]
