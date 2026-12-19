@@ -574,6 +574,13 @@ with its own protocol while the server runs. The panel never edits the mod's
 config, so a port range change leaves extra ports where they are. The panel
 lists the `ufw` rules for the instance's ports.
 
+UPnP keeps working across network changes. When the router stops answering the
+panel searches for it again, and a mapping that failed is retried in the
+background with a growing delay. A router that refuses timed leases gets
+permanent ones, which the panel removes when the server stops. The UPnP panel
+warns when the router reports a private or shared (CGNAT) internet address,
+because a second router in front of it needs the forward too.
+
 The Map tab reaches a web map through the panel, so that map's port
 needs forwarding only if players should open it directly.
 

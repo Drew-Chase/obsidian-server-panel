@@ -35,6 +35,7 @@ function Forwarding({ port }: { port: ExtraPort }) {
       </span>
     );
   }
+  if (port.status.error) return <span className="block truncate text-amber" title={port.status.error}>Retrying: {port.status.error}</span>;
   return <span className="text-ink-3">Forwarded while running</span>;
 }
 

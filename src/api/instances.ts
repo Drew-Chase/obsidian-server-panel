@@ -160,18 +160,29 @@ export type PlayerAction = "op" | "deop" | "whitelist" | "unwhitelist" | "kick" 
 
 export type PowerAction = "start" | "stop" | "restart" | "kill";
 
-export interface MapUpnpInfo {
-  port: number;
+export interface UpnpMapping {
   mapped: boolean;
   external_ip: string | null;
   external_port: number | null;
+  permanent_lease: boolean;
+  error: string | null;
 }
 
-export interface UpnpInfo {
-  enabled: boolean;
-  mapped: boolean;
+export interface MapUpnpInfo extends UpnpMapping {
+  port: number;
+}
+
+export type NatKind = "single" | "double" | "carrier_grade" | "unknown";
+
+export interface UpnpNetwork {
+  router_found: boolean;
   external_ip: string | null;
-  external_port: number | null;
+  nat: NatKind;
+  error: string | null;
+}
+
+export interface UpnpInfo extends UpnpMapping {
+  enabled: boolean;
   map_enabled: boolean;
   maps: MapUpnpInfo[];
 }
@@ -233,6 +244,7 @@ export function consoleEntries(lines: readonly string[]): ConsoleEntry[] {
 }
 const PLAYER_REFRESH_MS = 15_000;
 const UPNP_REFRESH_MS = 15_000;
+const UPNP_NETWORK_REFRESH_MS = 60_000;
 
 export function isInstanceId(id: number): boolean {
   return Number.isInteger(id) && id > 0;
@@ -435,6 +447,15 @@ export function useUpnp(id: number, enabled = true) {
     queryKey: upnpKey(id),
     queryFn: () => api.get<UpnpInfo>(`/instances/${id}/upnp`),
     refetchInterval: UPNP_REFRESH_MS,
+    enabled: enabled && isInstanceId(id),
+  });
+}
+
+export function useUpnpNetwork(id: number, enabled = true) {
+  return useQuery({
+    queryKey: ["instances", id, "upnp-network"] as const,
+    queryFn: () => api.get<UpnpNetwork>(`/instances/${id}/upnp/network`),
+    refetchInterval: UPNP_NETWORK_REFRESH_MS,
     enabled: enabled && isInstanceId(id),
   });
 }

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
-import { isInstanceId, upnpKey } from "./instances";
+import { isInstanceId, upnpKey, type UpnpMapping } from "./instances";
 import { portsKey } from "./ports";
 
 export type PortProtocol = "tcp" | "udp";
@@ -12,11 +12,7 @@ export interface ExtraPort {
   protocol: PortProtocol;
   upnp: boolean;
   conflict: string | null;
-  status: {
-    mapped: boolean;
-    external_ip: string | null;
-    external_port: number | null;
-  };
+  status: UpnpMapping;
 }
 
 export interface NewExtraPort {

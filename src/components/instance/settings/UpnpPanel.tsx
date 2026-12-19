@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
-import { useUpdateInstance, useUpnp, type InstanceView } from "../../../api/instances";
+import { useUpdateInstance, useUpnp, useUpnpNetwork, type InstanceView } from "../../../api/instances";
 import { useMaps, useSetMapUpnp } from "../../../api/maps";
 import { Panel } from "../../ui/Panel";
 import { StatusDot } from "../../ui/StatusDot";
 import { SwitchRow } from "../../ui/SwitchRow";
+import { MappingNotice, NetworkNotice } from "./UpnpNotices";
 
 export function UpnpPanel({ view }: { view: InstanceView }) {
   const update = useUpdateInstance(view.id);
   const upnp = useUpnp(view.id);
+  const network = useUpnpNetwork(view.id);
   const maps = useMaps(view.id);
   const setMapUpnp = useSetMapUpnp(view.id);
   const info = upnp.data;
@@ -16,6 +18,7 @@ export function UpnpPanel({ view }: { view: InstanceView }) {
   return (
     <Panel title="UPnP">
       <div className="space-y-5">
+        <NetworkNotice network={network.data} upnpEnabled={view.upnp_enabled} />
         <SwitchRow
           label="Forward the server port"
           description="Maps the server port on your router while the server runs."
@@ -33,6 +36,7 @@ export function UpnpPanel({ view }: { view: InstanceView }) {
           <Stat label="External IP">{info?.external_ip ?? "—"}</Stat>
           <Stat label="External port">{info?.external_port ?? "—"}</Stat>
         </dl>
+        <MappingNotice info={info} />
         {hasMaps && (
           <div className="space-y-5">
             <SwitchRow
