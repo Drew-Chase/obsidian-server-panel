@@ -812,6 +812,14 @@ Examples of what to record:
     is stored. Admin bootstrap variables go only into the first create.
   - DNS deletes only records commented `managed by obsidian-host`. The record
     limit is `cloudflare.record_limit`, because the API does not report it.
+    A pass with no host address refuses to run, so a failed address lookup
+    cannot delete every account's records.
+  - `Host::refresh_routes` holds a lock from the registry read to the table
+    store; without it a slower rebuild could replace a newer table.
+  - A delete that keeps the volume notes it on the name's hold, so a repeated
+    delete with `remove_volume` still removes it.
+  - The port pool must miss the panel's in-container ports (1421, 2022 and
+    `RCON_PORTS`), because published ports keep their number inside.
   - instant-acme only speaks HTTPS by default, so `acme_tests.rs` passes a
     plain hyper-util client through `AcmeClient::with_http` to a wiremock CA
     that signs the CSR with rcgen.
