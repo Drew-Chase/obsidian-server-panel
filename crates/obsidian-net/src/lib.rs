@@ -88,11 +88,23 @@ pub(crate) fn other(error: impl std::fmt::Display) -> CommonError {
 pub struct UpnpManager {
 	router: Arc<Router>,
 	leases: Mutex<HashMap<(u16, Protocol), Lease>>,
+	disabled: bool,
 }
+
+const DISABLED: &str = "UPnP is off on this panel, because its host forwards the ports";
 
 impl UpnpManager {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	/// Never talks to a router: every map is a no-op and nothing is ever mapped. Hosted panels use it.
+	pub fn disabled() -> Self {
+		Self { disabled: true, ..Self::default() }
+	}
+
+	pub fn is_disabled(&self) -> bool {
+		self.disabled
 	}
 
 	/// Keeps a port forwarded. Only a refused port is an error: when the router cannot be reached or says no,
@@ -100,6 +112,9 @@ impl UpnpManager {
 	pub async fn map(&self, port: u16, protocol: Protocol, description: &str) -> Result<()> {
 		if obsidian_rcon::RCON_PORTS.contains(&port) {
 			return Err(CommonError::Invalid(format!("port {port} is reserved for RCON and is never forwarded")));
+		}
+		if self.disabled {
+			return Ok(());
 		}
 		let target = Target { port, protocol, description: description.to_owned() };
 		let state = Arc::new(Mutex::new(LeaseState::default()));
@@ -131,6 +146,9 @@ impl UpnpManager {
 	}
 
 	pub async fn external_ip(&self) -> Result<IpAddr> {
+		if self.disabled {
+			return Err(CommonError::Forbidden(DISABLED.to_owned()));
+		}
 		self.router.run(|found| async move { found.external_ip().await }).await
 	}
 
@@ -151,6 +169,9 @@ impl UpnpManager {
 
 	/// Asks the router for its own internet address, which tells whether another NAT sits in front of it.
 	pub async fn network(&self) -> UpnpNetwork {
+		if self.disabled {
+			return UpnpNetwork { router_found: false, external_ip: None, nat: NatKind::Unknown, error: Some(DISABLED.to_owned()) };
+		}
 		match self.external_ip().await {
 			Ok(ip) => UpnpNetwork { router_found: true, external_ip: Some(ip), nat: nat::classify(ip), error: None },
 			Err(error) => UpnpNetwork {
@@ -183,5 +204,13 @@ mod tests {
 	async fn a_port_that_was_never_mapped_has_no_status() {
 		let status = UpnpManager::new().status(25565, Protocol::Tcp).await.expect("status");
 		assert!(!status.mapped && status.error.is_none() && !status.permanent_lease);
+	}
+
+	#[tokio::test]
+	async fn a_disabled_manager_never_maps() {
+		let upnp = UpnpManager::disabled();
+		upnp.map(25565, Protocol::Tcp, "test").await.expect("a no-op");
+		assert!(!upnp.status(25565, Protocol::Tcp).await.expect("status").mapped);
+		assert!(upnp.network().await.error.is_some());
 	}
 }
