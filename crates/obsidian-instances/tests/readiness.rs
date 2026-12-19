@@ -8,6 +8,7 @@ use obsidian_common::{EventBus, Paths, TaskRegistry};
 use obsidian_db::Db;
 use obsidian_instances::InstanceManager;
 use obsidian_java::JavaManager;
+use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 use obsidian_runner::{DATA_DIR_ENV, RunState, RunnerClient, RunnerConfig, RunnerMsg};
 
@@ -106,7 +107,7 @@ async fn a_server_that_answers_pings_is_running_without_the_done_line() {
 	config.save(&paths, INSTANCE).await.expect("save config");
 	// SAFETY: this is the only async test in the binary and it is set before any other thread reads the variable.
 	unsafe { std::env::set_var(DATA_DIR_ENV, &dir) };
-	let runner = tokio::spawn(obsidian_runner::run(INSTANCE));
+	let runner = tokio::spawn(obsidian_runner::run(INSTANCE, "test-build"));
 	eventually("the runner", async || RunnerClient::connect(&paths, INSTANCE).await.is_ok()).await;
 	assert_eq!(runner_state(&paths).await, Some(RunState::Starting));
 
@@ -118,6 +119,7 @@ async fn a_server_that_answers_pings_is_running_without_the_done_line() {
 		TaskRegistry::new(bus),
 		Arc::new(JavaManager::new(db, paths.clone())),
 		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.expect("metrics"),
 	);
 	manager.reattach_all().await.expect("reattach");
 

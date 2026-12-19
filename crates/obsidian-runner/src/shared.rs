@@ -157,7 +157,7 @@ mod tests {
 	use crate::protocol::ClientMsg;
 
 	fn shared() -> Shared {
-		Shared::new(mpsc::channel(1).0)
+		Shared::new(mpsc::channel(1).0, RunnerInfo { protocol: crate::protocol::PROTOCOL_VERSION, build: "test".into() })
 	}
 
 	#[test]
