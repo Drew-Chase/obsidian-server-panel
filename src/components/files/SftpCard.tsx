@@ -22,7 +22,7 @@ export function SftpCard({ instanceId, instanceName }: SftpCardProps) {
   if (health && health.sftp_port === null) return null;
 
   const host = connection?.host ?? window.location.hostname;
-  const port = health?.sftp_port ?? connection?.port ?? null;
+  const port = connection?.port ?? health?.sftp_port ?? null;
 
   return (
     <Panel title="SFTP access">

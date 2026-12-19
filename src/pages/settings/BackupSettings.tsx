@@ -11,14 +11,16 @@ import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { ProgressBar } from "../../components/ui/ProgressBar";
 import { Feedback } from "../account/Feedback";
 import { FormField } from "../account/FormField";
+import { useVisibility } from "../../api/hosting";
 
 export function BackupSettings() {
   const settings = useSettings();
+  const { backupsDir } = useVisibility();
   if (settings.isPending) return <div className="h-48 animate-shimmer rounded-panel bg-raised" />;
   if (settings.isError) return <p className="text-sm text-rose">{settings.error.message}</p>;
   return (
     <div className="space-y-8">
-      <BackupLocationForm settings={settings.data} />
+      {backupsDir && <BackupLocationForm settings={settings.data} />}
       <OffsiteSettings />
       <DeletedServersPanel />
     </div>

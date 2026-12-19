@@ -8,6 +8,7 @@ import { Feedback } from "../account/Feedback";
 import { SwitchRow } from "../../components/ui/SwitchRow";
 import { errorMessage } from "../account/errorMessage";
 import { timezoneOptions } from "./timezones";
+import { useVisibility } from "../../api/hosting";
 
 export function GeneralSettings() {
   const settings = useSettings();
@@ -18,6 +19,7 @@ export function GeneralSettings() {
 
 function GeneralForm({ settings }: { settings: SettingsView }) {
   const update = useUpdateSettings();
+  const shown = useVisibility();
   const [timezone, setTimezone] = useState(settings.timezone);
   const [upnp, setUpnp] = useState(settings.upnp_default);
   const [publicUrl, setPublicUrl] = useState(settings.public_url ?? "");
@@ -26,8 +28,8 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
   const [diskWarn, setDiskWarn] = useState(String(settings.disk_warn_gb));
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const urlLocked = settings.public_url_source === "config";
-  const upnpLocked = settings.upnp_default_source === "env";
+  const urlLocked = settings.public_url_source === "config" || !shown.publicUrl;
+  const upnpLocked = settings.upnp_default_source === "env" || !shown.upnp;
   const stopLocked = settings.stop_timeout_source === "env";
   const metricsLocked = settings.metrics_enabled_source === "env";
   const diskLocked = settings.disk_warn_source === "env";
@@ -76,31 +78,35 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
           placeholder="Search timezones"
           emptyText="No timezone matches"
         />
-        <FormField
-          label="Public URL"
-          type="url"
-          inputMode="url"
-          value={publicUrl}
-          onChange={setPublicUrl}
-          isDisabled={urlLocked}
-          placeholder="https://panel.example.com"
-          description={
-            urlLocked
-              ? "Set by the environment or config file, so it is read-only here."
-              : "Used in invite and password reset links. Passkeys need it to be HTTPS on a domain name. Leave blank to clear."
-          }
-        />
-        <SwitchRow
-          label="Forward server ports with UPnP by default"
-          description={
-            upnpLocked
-              ? "Set by the environment or config file, so it is read-only here."
-              : "New instances start with UPnP port forwarding switched on."
-          }
-          isSelected={upnp}
-          onChange={setUpnp}
-          isDisabled={upnpLocked}
-        />
+        {shown.publicUrl && (
+          <FormField
+            label="Public URL"
+            type="url"
+            inputMode="url"
+            value={publicUrl}
+            onChange={setPublicUrl}
+            isDisabled={urlLocked}
+            placeholder="https://panel.example.com"
+            description={
+              urlLocked
+                ? "Set by the environment or config file, so it is read-only here."
+                : "Used in invite and password reset links. Passkeys need it to be HTTPS on a domain name. Leave blank to clear."
+            }
+          />
+        )}
+        {shown.upnp && (
+          <SwitchRow
+            label="Forward server ports with UPnP by default"
+            description={
+              upnpLocked
+                ? "Set by the environment or config file, so it is read-only here."
+                : "New instances start with UPnP port forwarding switched on."
+            }
+            isSelected={upnp}
+            onChange={setUpnp}
+            isDisabled={upnpLocked}
+          />
+        )}
         <FormField
           label="Graceful stop timeout (seconds)"
           inputMode="numeric"

@@ -11,6 +11,7 @@ import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { TransferOwnership } from "./TransferOwnership";
 import { SuspendServer } from "./SuspendServer";
+import { useVisibility } from "../../../api/hosting";
 import { ScriptRiskDialog } from "../../ui/ScriptRiskDialog";
 import { useReinstallWithReview } from "../useReinstallWithReview";
 import { isActive } from "../status";
@@ -18,6 +19,7 @@ import { isActive } from "../status";
 export function DangerZone({ view }: { view: InstanceView }) {
   const navigate = useNavigate();
   const me = useCurrentUser();
+  const { suspendServer } = useVisibility();
   const review = useReinstallWithReview(view.id);
   const remove = useDeleteInstance(view.id);
   const [confirming, setConfirming] = useState(false);
@@ -63,7 +65,7 @@ export function DangerZone({ view }: { view: InstanceView }) {
 
         {canDelete && <TransferOwnership view={view} />}
 
-        {isAdmin && <SuspendServer view={view} />}
+        {isAdmin && suspendServer && <SuspendServer view={view} />}
 
         {canDelete && (
           <div className="space-y-3 border-t border-line pt-5">

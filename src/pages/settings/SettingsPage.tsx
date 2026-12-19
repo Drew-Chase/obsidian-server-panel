@@ -20,6 +20,7 @@ import { SsoSettings } from "./SsoSettings";
 import { UpdateSettings } from "./UpdateSettings";
 import { UsersSettings } from "./UsersSettings";
 import { useSettingsScrollSpy } from "./useSettingsScrollSpy";
+import { useVisibility } from "../../api/hosting";
 
 interface Section {
   label: string;
@@ -56,6 +57,7 @@ export function SettingsPage() {
   const smoothScroll = useSmoothScroll();
   const isAdmin = currentUser.data?.is_admin === true;
   const showUpdates = health.data?.updater_enabled === true && isAdmin;
+  const { provisioning } = useVisibility();
   const sections = useMemo<Record<string, Section>>(
     () => ({
       ...SECTIONS,
@@ -66,7 +68,7 @@ export function SettingsPage() {
             security: SECURITY_SECTION,
             https: HTTPS_SECTION,
             sso: SSO_SECTION,
-            provisioning: PROVISIONING_SECTION,
+            ...(provisioning ? { provisioning: PROVISIONING_SECTION } : {}),
             activity: ACTIVITY_SECTION,
             backups: BACKUPS_SECTION,
             database: DATABASE_SECTION,
@@ -75,7 +77,7 @@ export function SettingsPage() {
         : {}),
       account: ACCOUNT_SECTION,
     }),
-    [showUpdates, isAdmin],
+    [showUpdates, isAdmin, provisioning],
   );
   const keys = Object.keys(sections);
   const keysKey = keys.join("|");

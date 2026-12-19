@@ -11,6 +11,8 @@ import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { FormField } from "../FormField";
 import { isPortValid } from "../create/draft";
+import { useHostingInfo } from "../../../api/hosting";
+import { publishedPorts } from "../../hosting/address";
 
 const SUPPORTED = "Paper, Purpur, Spigot, CraftBukkit, Fabric, NeoForge, Velocity, Waterfall and BungeeCord";
 
@@ -75,6 +77,13 @@ function SetupForm({ view, status }: { view: InstanceView; status: GeyserStatus 
   const complete = status.port !== null && status.geyser_installed && (status.floodgate_installed || !floodgate);
   const portChanged = status.port !== null && port !== "" && Number(port) !== status.port.port;
   const error = setup.error ?? remove.error;
+  const hosting = useHostingInfo();
+  const published = hosting ? publishedPorts(hosting.published_ports, "udp") : null;
+  const hint = published
+    ? `Bedrock players join at ${hosting?.account_host} on this port, which must be one published to this account: ${published.join(", ") || "none"}.`
+    : port === ""
+      ? "Empty takes 19132, Bedrock's default, or the first free port."
+      : "Bedrock players add the server with this port.";
 
   return (
     <div className="space-y-4">
@@ -84,10 +93,10 @@ function SetupForm({ view, status }: { view: InstanceView; status: GeyserStatus 
           type="number"
           value={port}
           onChange={setPort}
-          placeholder="19132"
+          placeholder={String(published?.[0] ?? 19132)}
           isDisabled={busy}
           error={portOk ? null : "Enter a port between 1 and 65535."}
-          hint={port === "" ? "Empty takes 19132, Bedrock's default, or the first free port." : "Bedrock players add the server with this port."}
+          hint={hint}
         />
       </div>
       {!status.floodgate_installed && (

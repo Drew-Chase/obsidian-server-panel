@@ -9,13 +9,14 @@ import { ExtraPortFields, draftPortError, type ExtraPortDraft } from "./ExtraPor
 interface AddExtraPortProps {
   instanceId: number;
   upnpDefault: boolean;
+  showUpnp: boolean;
   overview: PortOverview | undefined;
   takenNames: string[];
 }
 
 const EMPTY: ExtraPortDraft = { name: "", protocol: "udp", port: "" };
 
-export function AddExtraPort({ instanceId, upnpDefault, overview, takenNames }: AddExtraPortProps) {
+export function AddExtraPort({ instanceId, upnpDefault, showUpnp, overview, takenNames }: AddExtraPortProps) {
   const [draft, setDraft] = useState(EMPTY);
   const [upnp, setUpnp] = useState(upnpDefault);
   const add = useAddExtraPort(instanceId);
@@ -35,7 +36,7 @@ export function AddExtraPort({ instanceId, upnpDefault, overview, takenNames }: 
     if (!valid) return;
     const port = draft.port.trim() === "" ? undefined : Number(draft.port);
     add.mutate(
-      { name, protocol: draft.protocol, port, upnp },
+      { name, protocol: draft.protocol, port, upnp: showUpnp && upnp },
       {
         onSuccess: () => setDraft(EMPTY),
       },
@@ -69,9 +70,11 @@ export function AddExtraPort({ instanceId, upnpDefault, overview, takenNames }: 
         isDisabled={add.isPending}
       />
       {nameTaken && <p className="text-xs text-rose">This server already has a port with that name.</p>}
-      <CheckboxRow isSelected={upnp} onChange={setUpnp} isDisabled={add.isPending}>
-        Forward it with UPnP while the server runs
-      </CheckboxRow>
+      {showUpnp && (
+        <CheckboxRow isSelected={upnp} onChange={setUpnp} isDisabled={add.isPending}>
+          Forward it with UPnP while the server runs
+        </CheckboxRow>
+      )}
       <div className="flex items-center justify-between gap-3">
         {add.error ? <p className="text-sm text-rose">{add.error.message}</p> : <p className="text-xs text-ink-3">Leave the port empty to get the next free one.</p>}
         <PrimaryButton type="submit" isPending={add.isPending} isDisabled={!valid}>

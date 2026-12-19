@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Icon } from "@iconify-icon/react";
 import { hasPermission, useInstance, useUpnp } from "../../../api/instances";
 import { useMapSession, useMaps } from "../../../api/maps";
+import { useVisibility } from "../../../api/hosting";
 import { useWorldMapStatus } from "../../../api/worldmap";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 import { WorldMapPanel } from "../../../components/worldmap/WorldMapPanel";
@@ -20,7 +21,7 @@ export function MapTab() {
   const canViewPlayers = instance.data !== undefined && hasPermission(instance.data, "map.players");
   const worldMap = useWorldMapStatus(id, canViewWorldMap);
   const maps = useMaps(id);
-  const upnp = useUpnp(id);
+  const upnp = useUpnp(id, useVisibility().upnp);
   const [picked, setPicked] = useState<string | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const fullscreen = useFullscreen(frame);

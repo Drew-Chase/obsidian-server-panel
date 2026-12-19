@@ -14,11 +14,14 @@ export interface DefaultsDraft {
 interface DefaultsStepProps {
   value: DefaultsDraft;
   onChange: (value: DefaultsDraft) => void;
+  /** A hosted panel's address and port forwarding belong to the hosting provider. */
+  showPublicUrl: boolean;
+  showUpnp: boolean;
 }
 
 const TIMEZONES = timezoneOptions();
 
-export function DefaultsStep({ value, onChange }: DefaultsStepProps) {
+export function DefaultsStep({ value, onChange, showPublicUrl, showUpnp }: DefaultsStepProps) {
   const { t } = useTranslation();
   return (
     <div className="space-y-5">
@@ -28,14 +31,16 @@ export function DefaultsStep({ value, onChange }: DefaultsStepProps) {
         value={value.timezone}
         onChange={(timezone) => timezone && onChange({ ...value, timezone })}
       />
-      <FormField
-        label={t("setup.publicUrl")}
-        type="url"
-        inputMode="url"
-        value={value.publicUrl}
-        onChange={(publicUrl) => onChange({ ...value, publicUrl })}
-        description={t("setup.publicUrlHint")}
-      />
+      {showPublicUrl && (
+        <FormField
+          label={t("setup.publicUrl")}
+          type="url"
+          inputMode="url"
+          value={value.publicUrl}
+          onChange={(publicUrl) => onChange({ ...value, publicUrl })}
+          description={t("setup.publicUrlHint")}
+        />
+      )}
       <FormField
         label={t("setup.stopTimeout")}
         inputMode="numeric"
@@ -43,12 +48,14 @@ export function DefaultsStep({ value, onChange }: DefaultsStepProps) {
         onChange={(stopTimeout) => onChange({ ...value, stopTimeout })}
         description={t("setup.stopTimeoutHint")}
       />
-      <SwitchRow
-        label={t("setup.upnp")}
-        description={t("setup.upnpHint")}
-        isSelected={value.upnp}
-        onChange={(upnp) => onChange({ ...value, upnp })}
-      />
+      {showUpnp && (
+        <SwitchRow
+          label={t("setup.upnp")}
+          description={t("setup.upnpHint")}
+          isSelected={value.upnp}
+          onChange={(upnp) => onChange({ ...value, upnp })}
+        />
+      )}
     </div>
   );
 }

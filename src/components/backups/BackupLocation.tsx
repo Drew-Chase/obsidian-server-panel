@@ -1,11 +1,13 @@
 import { Link } from "react-router";
 import { useCurrentUser } from "../../api/session";
 import { useSettings } from "../../api/settings";
+import { useVisibility } from "../../api/hosting";
 
 export function BackupLocation() {
   const user = useCurrentUser();
-  const settings = useSettings(user.data?.is_admin === true);
-  if (!settings.data) return null;
+  const { backupsDir } = useVisibility();
+  const settings = useSettings(user.data?.is_admin === true && backupsDir);
+  if (!backupsDir || !settings.data) return null;
   return (
     <p className="mb-4 flex flex-wrap items-center gap-x-2 font-mono text-xs text-ink-3">
       <span>SAVED IN</span>

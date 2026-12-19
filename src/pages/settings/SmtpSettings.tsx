@@ -8,6 +8,8 @@ import { FormField } from "../account/FormField";
 import { Feedback } from "../account/Feedback";
 import { errorMessage } from "../account/errorMessage";
 import { TLS_OPTIONS } from "../setup/EmailStep";
+import { useHealth } from "../../api/session";
+import { isManaged } from "../../components/hosting/visibility";
 
 export function SmtpSettings() {
   const settings = useSettings();
@@ -19,6 +21,7 @@ export function SmtpSettings() {
 function SmtpForm({ settings }: { settings: SettingsView }) {
   const stored = settings.smtp;
   const locked = settings.smtp_source === "config";
+  const provided = isManaged(useHealth().data, "smtp");
   const update = useUpdateSettings();
   const remove = useRemoveSmtp();
   const test = useTestSmtp();
@@ -89,7 +92,9 @@ function SmtpForm({ settings }: { settings: SettingsView }) {
         </p>
         {locked && (
           <p className="rounded-control border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-amber">
-            Email is configured through environment variables or the config file, so it is read-only here.
+            {provided
+              ? "Your hosting provider supplies outgoing email, so it is read-only here."
+              : "Email is configured through environment variables or the config file, so it is read-only here."}
           </p>
         )}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">

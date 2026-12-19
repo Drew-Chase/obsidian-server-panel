@@ -17,6 +17,7 @@ import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { Feedback } from "../account/Feedback";
 import { FormField } from "../account/FormField";
 import { errorMessage } from "../account/errorMessage";
+import { useVisibility } from "../../api/hosting";
 
 type Editing = { host: DatabaseHost | null } | null;
 
@@ -28,6 +29,7 @@ export function DatabaseHostsSettings() {
   const [removing, setRemoving] = useState<DatabaseHost | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { hosted } = useVisibility();
 
   const checkHost = (host: DatabaseHost) => {
     setNotice(null);
@@ -68,7 +70,7 @@ export function DatabaseHostsSettings() {
                   {host.public_host ? ` · public ${host.public_host}` : ""}
                 </p>
               </div>
-              {host.managed && <Chip tone="secondary">Environment</Chip>}
+              {host.managed && <Chip tone="secondary">{hosted ? "Hosting provider" : "Environment"}</Chip>}
               <Chip>
                 {host.databases}
                 {host.max_databases === null ? "" : ` / ${host.max_databases}`} DBs

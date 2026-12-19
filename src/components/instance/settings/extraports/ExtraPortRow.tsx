@@ -8,6 +8,7 @@ import { GhostButton } from "../../../ui/GhostButton";
 import { PrimaryButton } from "../../../ui/PrimaryButton";
 import { StatusDot } from "../../../ui/StatusDot";
 import { ExtraPortFields, draftPortError, type ExtraPortDraft } from "./ExtraPortFields";
+import { useVisibility } from "../../../../api/hosting";
 
 interface ExtraPortRowProps {
   instanceId: number;
@@ -44,6 +45,7 @@ export function ExtraPortRow({ instanceId, port, canEdit, overview }: ExtraPortR
   const remove = useRemoveExtraPort(instanceId);
   const [editing, setEditing] = useState<ExtraPortDraft | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const { upnp } = useVisibility();
   const busy = update.isPending || remove.isPending;
   const error = update.error ?? remove.error;
 
@@ -84,22 +86,26 @@ export function ExtraPortRow({ instanceId, port, canEdit, overview }: ExtraPortR
           <Chip tone={port.protocol === "udp" ? "secondary" : "neutral"}>{protocolLabel(port.protocol)}</Chip>
           <span className="font-mono text-sm text-ink-1">{port.port}</span>
         </div>
-        <span className="text-xs">
-          <Forwarding port={port} />
-        </span>
+        {upnp && (
+          <span className="text-xs">
+            <Forwarding port={port} />
+          </span>
+        )}
         {canEdit && (
           <div className="flex items-center gap-2">
-            <Switch
-              isSelected={port.upnp}
-              isDisabled={busy}
-              onChange={(upnp) => update.mutate({ portId: port.id, update: { upnp } })}
-            >
-              <Switch.Content aria-label={`Forward ${port.name} with UPnP`}>
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-              </Switch.Content>
-            </Switch>
+            {upnp && (
+              <Switch
+                isSelected={port.upnp}
+                isDisabled={busy}
+                onChange={(forward) => update.mutate({ portId: port.id, update: { upnp: forward } })}
+              >
+                <Switch.Content aria-label={`Forward ${port.name} with UPnP`}>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch.Content>
+              </Switch>
+            )}
             <GhostButton
               size="sm"
               isIconOnly
