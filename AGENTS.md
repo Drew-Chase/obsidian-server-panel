@@ -201,6 +201,12 @@ Examples of what to record:
     `src-actix/ws/feed.rs` tells clients to resync when they miss events.
   - Long work takes a `TaskHandle`: call `cancellable`, wrap the steps that must
     not stop halfway in `shield`, and clean up with `discard`.
+- **Backup folder:** `BackupStore`'s root can change at runtime (issue #16).
+  Every operation holds a read guard on it through `repo()`, and `relocate`
+  takes the write guard, so a move waits for running backups. A method must
+  drop its `Repo` before it calls another store method, or a queued relocation
+  deadlocks it. The folder comes from `OBSIDIAN_BACKUPS_DIR`, then the
+  `backups_dir` setting, then `data/backups`.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
