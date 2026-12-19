@@ -15,6 +15,9 @@ import { CreateSummary } from "../../components/instance/create/CreateSummary";
 import { INITIAL_DRAFT, withDependentResets, type CreateDraft } from "../../components/instance/create/draft";
 import { useCreateInstance } from "../../components/instance/create/useCreateInstance";
 import { ImportServerModal } from "../../components/instance/create/ImportServerModal";
+import { TemplatesPanel } from "../../components/templates/TemplatesPanel";
+
+type Mode = "new" | "restore" | "template";
 
 export function CreateInstancePage() {
   const navigate = useNavigate();
@@ -22,7 +25,7 @@ export function CreateInstancePage() {
   const create = useCreateInstance();
   const created = create.data;
   const [importing, setImporting] = useState(false);
-  const [restoring, setRestoring] = useState(false);
+  const [mode, setMode] = useState<Mode>("new");
   const deleted = useDeletedServers();
   const hasDeleted = (deleted.data?.length ?? 0) > 0;
 
@@ -35,10 +38,10 @@ export function CreateInstancePage() {
         subtitle="Pick the software, version and resources. Everything can be changed later."
         actions={
           <>
-            {(hasDeleted || restoring) && (
-              <GhostButton onPress={() => setRestoring((value) => !value)}>
-                {restoring ? "Set up a new server" : "Restore deleted server"}
-              </GhostButton>
+            {mode !== "new" && <GhostButton onPress={() => setMode("new")}>Set up a new server</GhostButton>}
+            {mode !== "template" && <GhostButton onPress={() => setMode("template")}>From a template</GhostButton>}
+            {hasDeleted && mode !== "restore" && (
+              <GhostButton onPress={() => setMode("restore")}>Restore deleted server</GhostButton>
             )}
             <GhostButton onPress={() => setImporting(true)}>Import server zip</GhostButton>
             <GhostButton onPress={() => navigate("/")}>Cancel</GhostButton>
@@ -47,10 +50,8 @@ export function CreateInstancePage() {
       />
       <ImportServerModal isOpen={importing} onClose={() => setImporting(false)} />
       <div className="px-4 sm:px-8 pb-10">
-        {restoring && !created ? (
-          <div className="mx-auto max-w-4xl">
-            <DeletedServersPanel />
-          </div>
+        {mode !== "new" && !created ? (
+          <div className="mx-auto max-w-4xl">{mode === "restore" ? <DeletedServersPanel /> : <TemplatesPanel />}</div>
         ) : created ? (
           <div className="mx-auto max-w-2xl space-y-4">
             {created.error && <p className="text-sm text-amber">{created.error}</p>}

@@ -11,6 +11,7 @@ import { InstanceBanner } from "./InstanceBanner";
 import { InstanceIcon } from "./InstanceIcon";
 import { ContentChip, LoaderChip, StatusChip, VersionChip } from "./InstanceChips";
 import { PowerControls } from "./PowerControls";
+import { CopyActions } from "../templates/CopyActions";
 
 export function InstanceBannerArea({ view }: { view: InstanceView }) {
   const navigate = useNavigate();
@@ -52,7 +53,8 @@ export function InstanceIdentity({ view }: { view: InstanceView }) {
           {[view.directory, disk && `${formatBytes(disk.bytes)} on disk`, canDownloadBackups && backupSummary(snapshots.data)].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <div className="ml-auto pb-1 sm:ml-0">
+      <div className="ml-auto flex flex-wrap items-center gap-2 pb-1 sm:ml-0">
+        <CopyActions view={view} />
         <PowerControls view={view} />
       </div>
     </div>
