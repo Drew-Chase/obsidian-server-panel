@@ -1,6 +1,7 @@
 use obsidian_common::{CommonError, InstanceId, Result};
-use obsidian_maps::{DetectedMap, MapKind, MapSettings, detect};
+use obsidian_maps::{DetectedMap, MapKind, MapSettings, MapSettingsUpdate, apply_settings, config_text, detect, read_settings};
 use obsidian_net::Protocol;
+use obsidian_rcon::RCON_PORTS;
 
 use super::table::{self, Owner, PortUse};
 use crate::manager::InstanceManager;
@@ -48,5 +49,39 @@ impl InstanceManager {
 		self.check_owner_port(instance.owner_id, settings.port).await?;
 		self.check_requested_port(settings.port, Some(owner)).await?;
 		self.claim_port(owner, settings.port).await
+	}
+}
+
+impl InstanceManager {
+	/// Moves the web maps of a copied server off ports someone else holds. Maps whose config cannot be edited here
+	/// keep their port, and their clash is returned.
+	pub(crate) async fn move_clashing_map_ports(&self, id: InstanceId) -> Result<Vec<String>> {
+		let dir = self.paths.instance_dir(id);
+		let mut left = Vec::new();
+		for map in self.maps(id).await? {
+			let Some(conflict) = map.port_conflict else { continue };
+			let config = match config_text(&dir, map.kind).await? {
+				Some(config) if map.editable => config,
+				_ => {
+					left.push(format!("{}: {conflict}", map.label));
+					continue;
+				}
+			};
+			let (relative, text) = config;
+			let port = self.next_free_map_port(map.kind).await?;
+			let edited = apply_settings(map.kind, &text, &MapSettingsUpdate { port: Some(port), ..MapSettingsUpdate::default() })?;
+			self.claim_map_port(id, map.kind, &read_settings(map.kind, &edited)?).await?;
+			let path = dir.join(&relative);
+			let temp = path.with_extension("obsidian-tmp");
+			tokio::fs::write(&temp, edited).await?;
+			tokio::fs::rename(&temp, &path).await?;
+		}
+		Ok(left)
+	}
+
+	async fn next_free_map_port(&self, kind: MapKind) -> Result<u16> {
+		let taken = table::taken(&mut *self.db.pool().acquire().await?, Protocol::Tcp).await?;
+		let candidates = (kind.default_port()..=u16::MAX).filter(|port| !RCON_PORTS.contains(port));
+		super::first_free(candidates, &taken).ok_or_else(|| CommonError::Conflict("no free web map ports are left".into()))
 	}
 }

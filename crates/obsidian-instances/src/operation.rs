@@ -18,12 +18,14 @@ pub enum Operation {
 	Deletion,
 	#[strum(serialize = "world change")]
 	World,
+	/// Reads the files for a clone or a template.
+	Copy,
 }
 
 impl Operation {
-	/// A backup reads the files of a running server, so it is the only operation that lets one run.
+	/// Backups and copies only read the files, so they are the operations that let a server run.
 	fn needs_stopped_server(self) -> bool {
-		self != Self::Backup
+		!matches!(self, Self::Backup | Self::Copy)
 	}
 }
 

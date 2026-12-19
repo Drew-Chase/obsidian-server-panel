@@ -1,5 +1,6 @@
 mod args;
 mod banner;
+mod copies;
 mod bans;
 mod crash;
 mod entries;

@@ -23,6 +23,12 @@ pub(crate) fn worlds(dir: &Path, active: &str) -> Result<Vec<WorldInfo>> {
 	Ok(worlds)
 }
 
+/// Every folder that belongs to a world: each world folder and the Nether and End folders beside it.
+pub fn all_world_folders(dir: &Path) -> Result<BTreeSet<String>> {
+	let worlds = world_folders(dir)?;
+	Ok(worlds.iter().flat_map(|name| existing_folders(dir, name)).collect())
+}
+
 /// The folders a world named `name` has on disk, the world folder first.
 pub(crate) fn existing_folders(dir: &Path, name: &str) -> Vec<String> {
 	folder_names(name).into_iter().filter(|folder| is_real_dir(&dir.join(folder))).collect()

@@ -398,7 +398,7 @@ impl InstanceManager {
 		Ok(value.as_deref() == Some("true"))
 	}
 
-	async fn ensure_quota(&self, owner: UserId) -> Result<()> {
+	pub async fn ensure_quota(&self, owner: UserId) -> Result<()> {
 		let pool = self.db.pool();
 		let (is_admin, limit): (bool, i64) = sqlx::query_as("SELECT is_admin, instance_limit FROM users WHERE id = ?")
 			.bind(owner)

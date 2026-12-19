@@ -6,7 +6,7 @@ use obsidian_common::{CommonError, InstanceId, Result};
 
 use crate::manager::InstanceManager;
 
-const ICON_FILE: &str = "server-icon.png";
+pub(crate) const ICON_FILE: &str = "server-icon.png";
 const ICON_SIZE: u32 = 64;
 
 fn encode_icon(bytes: &[u8]) -> Result<Vec<u8>> {

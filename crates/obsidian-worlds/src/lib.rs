@@ -17,3 +17,4 @@ pub use model::{
 	WorldOutcome, WorldTaskStarted,
 };
 pub use name::{normalize_seed, validate_name};
+pub use scan::all_world_folders;

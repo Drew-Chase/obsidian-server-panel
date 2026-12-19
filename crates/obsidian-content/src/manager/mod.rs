@@ -3,12 +3,14 @@ mod cache;
 mod creation;
 mod install;
 mod matching;
+mod portable;
 mod scan;
 mod sources;
 pub(crate) mod store;
 pub(crate) mod targets;
 
 pub use matching::MatchSummary;
+pub use portable::PortableContent;
 pub use quick::QuickAdded;
 pub use records::ContentRecord;
 pub use relations::{ContentRelations, DependencyEntry, DependentEntry};

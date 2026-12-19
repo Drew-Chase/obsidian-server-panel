@@ -11,7 +11,7 @@ use crate::manager::InstanceManager;
 use crate::model::Instance;
 use crate::properties;
 
-const PASSWORD_KEY: &str = "rcon.password";
+pub(crate) const PASSWORD_KEY: &str = "rcon.password";
 const MANAGED_KEYS: [&str; 5] = ["server-port", "enable-rcon", "rcon.port", PASSWORD_KEY, "broadcast-rcon-to-ops"];
 
 #[derive(Debug, Clone, Copy)]

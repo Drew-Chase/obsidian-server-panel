@@ -126,6 +126,8 @@ fn lists_bukkit_companions_under_their_world() {
 	assert!(scan::is_world(dir.path(), "lobby"));
 	assert!(!scan::is_world(dir.path(), "world_nether"));
 	assert!(!scan::is_world(dir.path(), "../lobby") && !scan::is_world(dir.path(), "mods/../lobby"));
+	let all: Vec<_> = scan::all_world_folders(dir.path()).unwrap().into_iter().collect();
+	assert_eq!(all, ["lobby", "world", "world_nether", "world_the_end"]);
 }
 
 #[test]
