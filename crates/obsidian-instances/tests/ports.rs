@@ -9,6 +9,11 @@ use obsidian_instances::{CreateInstance, InstanceManager, PortUse, UpdateInstanc
 use obsidian_java::JavaManager;
 use obsidian_maps::{MapKind, MapSettings};
 use obsidian_net::UpnpManager;
+use tokio::sync::Mutex;
+
+/// The tests share the host's ports, so one that holds a port could make another's pick look taken between
+/// choosing and claiming it.
+static HOST_PORTS: Mutex<()> = Mutex::const_new(());
 
 fn custom(name: &str, port: Option<u16>) -> CreateInstance {
 	CreateInstance {
@@ -61,6 +66,7 @@ fn map(port: u16) -> MapSettings {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn servers_created_at_once_never_share_a_port() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, db, owner) = open("ports-concurrent").await;
 	let creates = (0..8).map(|n| {
 		let manager = Arc::clone(&manager);
@@ -79,6 +85,7 @@ async fn servers_created_at_once_never_share_a_port() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ports_in_use_on_the_host_are_skipped_and_refused() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _db, owner) = open("ports-host").await;
 	let busy = manager.next_free_port().await.expect("free port");
 	let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, busy)).expect("hold the port");
@@ -89,6 +96,7 @@ async fn ports_in_use_on_the_host_are_skipped_and_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_panel_and_sftp_ports_belong_to_the_panel() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _db, owner) = open("ports-system").await;
 	let server = manager.create(custom("Server", None), owner).await.expect("create");
 	let panel = manager.next_free_port().await.expect("free port");
@@ -113,6 +121,7 @@ async fn the_panel_and_sftp_ports_belong_to_the_panel() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn map_ports_are_allocated_like_server_ports() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _db, owner) = open("ports-maps").await;
 	let first = manager.create(custom("First", None), owner).await.expect("create first");
 	let second = manager.create(custom("Second", None), owner).await.expect("create second");
@@ -137,6 +146,7 @@ async fn map_ports_are_allocated_like_server_ports() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn deleting_a_server_frees_its_ports() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, db, owner) = open("ports-delete").await;
 	let first = manager.create(custom("First", None), owner).await.expect("create");
 	let map_port = manager.next_free_port().await.expect("free port");
@@ -150,6 +160,7 @@ async fn deleting_a_server_frees_its_ports() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_move_keeps_the_old_port() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, db, owner) = open("ports-refused").await;
 	let first = manager.create(custom("First", None), owner).await.expect("create first");
 	let second = manager.create(custom("Second", None), owner).await.expect("create second");
@@ -164,6 +175,7 @@ async fn a_refused_move_keeps_the_old_port() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_servers_on_the_default_map_port_are_told_about_it() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _db, owner) = open("ports-map-defaults").await;
 	let mut servers = Vec::new();
 	for name in ["First", "Second"] {
