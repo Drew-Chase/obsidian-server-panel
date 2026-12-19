@@ -38,6 +38,11 @@ pub(crate) fn software_change(current: &Instance, patch: &UpdateInstance) -> Res
 			"a proxy cannot become a game server or the other way round; create a new server instead".into(),
 		));
 	}
+	if loader.is_bedrock() != current.loader.is_bedrock() {
+		return Err(CommonError::Invalid(
+			"a Bedrock server cannot switch to Java Edition software or the other way round; create a new server instead".into(),
+		));
+	}
 	if mc_version.is_empty() {
 		return Err(CommonError::Invalid("a Minecraft version is required".into()));
 	}

@@ -19,6 +19,7 @@ pub(crate) fn ping_proves_readiness(loader: Loader) -> bool {
 /// Velocity prints "Done (" like a game server but stops on `shutdown`; BungeeCord and Waterfall stop on `end`.
 pub(crate) fn console_profile(loader: Loader) -> ConsoleProfile {
 	let (marker, stop) = match loader {
+		Loader::Bedrock => (crate::bedrock::READY_LINE, "stop"),
 		Loader::Velocity => (DONE_LINE, "shutdown"),
 		Loader::Waterfall | Loader::BungeeCord => (BUNGEE_LISTENING, "end"),
 		_ => return ConsoleProfile::default(),
@@ -68,6 +69,7 @@ mod tests {
 			Loader::Velocity,
 			Loader::Waterfall,
 			Loader::BungeeCord,
+			Loader::Bedrock,
 		] {
 			assert!(ping_proves_readiness(loader), "{loader:?}");
 		}
@@ -78,6 +80,8 @@ mod tests {
 		assert_eq!(console_profile(Loader::Paper), ConsoleProfile::default());
 		let velocity = console_profile(Loader::Velocity);
 		assert_eq!((velocity.ready_markers[0].as_str(), velocity.stop_command.as_str()), ("Done (", "shutdown"));
+		let bedrock = console_profile(Loader::Bedrock);
+		assert_eq!((bedrock.ready_markers[0].as_str(), bedrock.stop_command.as_str()), ("Server started.", "stop"));
 		for loader in [Loader::Waterfall, Loader::BungeeCord] {
 			let bungee = console_profile(loader);
 			assert_eq!((bungee.ready_markers[0].as_str(), bungee.stop_command.as_str()), ("Listening on /", "end"));

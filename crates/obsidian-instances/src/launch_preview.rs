@@ -17,10 +17,18 @@ impl InstanceManager {
 	) -> Result<String> {
 		args::validate(jvm_args, minecraft_args)?;
 		let instance = self.get(id).await?;
+		if instance.loader.is_bedrock() {
+			let launch = load_launch(&instance.directory).await.unwrap_or_default();
+			let program = launch.program.unwrap_or_else(|| obsidian_loaders::bedrock_program().to_owned());
+			let mut command = vec![instance.directory.join(program).to_string_lossy().into_owned()];
+			command.extend(launch.args);
+			return Ok(args::display(&command));
+		}
 		let java = self.installed_java(&instance).await.unwrap_or_else(|| "java".to_owned());
 		let mut command = vec![java, format!("-Xms{memory_min_mb}M"), format!("-Xmx{memory_max_mb}M")];
 		command.extend(args::parse(jvm_args)?);
-		command.extend(load_launch(&instance.directory).await.unwrap_or_default());
+		command.extend(self.geyser_jvm_flag(id).await);
+		command.extend(load_launch(&instance.directory).await.unwrap_or_default().args);
 		command.extend(args::parse(minecraft_args)?);
 		Ok(args::display(&command))
 	}

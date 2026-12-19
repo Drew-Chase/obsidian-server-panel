@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use obsidian_common::{CommonError, InstanceId, Result};
 use futures_util::future::BoxFuture;
-use obsidian_net::Protocol;
 use tokio::task::JoinHandle;
 
 use crate::identity;
@@ -97,7 +96,7 @@ impl InstanceManager {
 		match wanted {
 			Some(instance) => {
 				let port = instance.port;
-				let mapped = self.live().get(&id).and_then(|live| live.upnp_port);
+				let mapped = self.live().get(&id).and_then(|live| live.upnp_port).map(|(port, _)| port);
 				if mapped.is_some_and(|mapped| mapped != port) {
 					self.unmap_idle_game_upnp(id).await;
 				}
@@ -126,7 +125,7 @@ impl InstanceManager {
 			Err(error) => return Err(error),
 		};
 		let idle = !self.is_active_instance(id) && !self.restarts.pending(id);
-		if !instance.wake_on_join || !idle || self.suspension(id).await?.is_some() {
+		if !instance.wake_on_join || instance.loader.is_bedrock() || !idle || self.suspension(id).await?.is_some() {
 			return Ok(None);
 		}
 		Ok(Some(instance))
@@ -237,7 +236,7 @@ impl InstanceManager {
 
 	/// Keeps the router forwarding the game port while the server sleeps, so players outside the network can wake it.
 	pub(crate) async fn map_sleeping_upnp(&self, instance: &Instance) {
-		let mapped = self.live().get(&instance.id).and_then(|live| live.upnp_port);
+		let mapped = self.live().get(&instance.id).and_then(|live| live.upnp_port).map(|(port, _)| port);
 		if !instance.upnp_enabled || mapped == Some(instance.port) {
 			return;
 		}
@@ -248,9 +247,9 @@ impl InstanceManager {
 		if self.is_active_instance(id) {
 			return;
 		}
-		let port = self.live().get_mut(&id).and_then(|live| live.upnp_port.take());
-		if let Some(port) = port
-			&& let Err(error) = self.upnp.unmap(port, Protocol::Tcp).await
+		let lease = self.live().get_mut(&id).and_then(|live| live.upnp_port.take());
+		if let Some((port, protocol)) = lease
+			&& let Err(error) = self.upnp.unmap(port, protocol).await
 		{
 			tracing::warn!(%error, instance = id, "failed to remove UPnP port mapping");
 		}

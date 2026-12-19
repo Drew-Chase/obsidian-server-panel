@@ -3,13 +3,13 @@
 //! own range, which UPnP refuses to forward, and game and map ports stay out of it.
 
 mod extra;
-mod host;
+pub(crate) mod host;
 mod maps;
 mod moves;
 mod overview;
 mod range;
 mod ranges;
-mod table;
+pub(crate) mod table;
 
 use std::collections::HashSet;
 
@@ -30,8 +30,8 @@ pub use table::PortUse;
 
 const DEFAULT_PORT: u16 = 25565;
 
-pub(crate) fn bindable(port: u16) -> bool {
-	host::free(port, Protocol::Tcp)
+pub(crate) fn bindable_on(port: u16, protocol: Protocol) -> bool {
+	host::free(port, protocol)
 }
 pub(crate) const ALLOCATION_ATTEMPTS: usize = 8;
 
@@ -49,26 +49,38 @@ pub(crate) fn conflict(port: u16, holder: Owner, asking: Option<InstanceId>) -> 
 	CommonError::Conflict(format!("port {port} is already used by {}", holder.describe(asking)))
 }
 
-/// Allocates a new server's game and RCON ports inside the transaction that inserts it. Returns the port someone
-/// else holds, so the caller can roll back and pick again.
+/// Allocates a new server's game and RCON ports inside the transaction that inserts it. A Bedrock server has no RCON
+/// port and holds its game port over UDP too. Returns the port someone else holds, so the caller can roll back and pick
+/// again.
 pub(crate) async fn claim_new(
 	conn: &mut SqliteConnection,
 	id: InstanceId,
 	port: u16,
-	rcon_port: u16,
+	rcon_port: Option<u16>,
+	udp_game: bool,
 ) -> Result<std::result::Result<(), (u16, Owner)>> {
-	for (purpose, port) in [(PortUse::Game, port), (PortUse::Rcon, rcon_port)] {
-		if let Err(holder) = table::claim(conn, Owner::instance(id, purpose), port, Protocol::Tcp).await? {
+	let mut wanted = vec![(PortUse::Game, port, Protocol::Tcp)];
+	wanted.extend(rcon_port.map(|rcon| (PortUse::Rcon, rcon, Protocol::Tcp)));
+	if udp_game {
+		wanted.push((PortUse::Game, port, Protocol::Udp));
+	}
+	for (purpose, port, protocol) in wanted {
+		if let Err(holder) = table::claim(conn, Owner::instance(id, purpose), port, protocol).await? {
 			return Ok(Err((port, holder)));
 		}
 	}
 	Ok(Ok(()))
 }
 
-pub(crate) async fn claim_game(conn: &mut SqliteConnection, id: InstanceId, port: u16) -> Result<()> {
-	table::claim(conn, Owner::instance(id, PortUse::Game), port, Protocol::Tcp)
-		.await?
-		.map_err(|holder| conflict(port, holder, Some(id)))
+/// A Bedrock server holds its game port over UDP too.
+pub(crate) async fn claim_game(conn: &mut SqliteConnection, id: InstanceId, port: u16, udp: bool) -> Result<()> {
+	let protocols: &[Protocol] = if udp { &[Protocol::Tcp, Protocol::Udp] } else { &[Protocol::Tcp] };
+	for protocol in protocols {
+		table::claim(conn, Owner::instance(id, PortUse::Game), port, *protocol)
+			.await?
+			.map_err(|holder| conflict(port, holder, Some(id)))?;
+	}
+	Ok(())
 }
 
 fn free_ports<'a>(candidates: impl IntoIterator<Item = u16> + 'a, taken: &'a HashSet<u16>) -> impl Iterator<Item = u16> + 'a {

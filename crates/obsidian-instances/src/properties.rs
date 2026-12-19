@@ -6,6 +6,7 @@ use encoding_rs::UTF_8;
 use java_properties::{PropertiesError, PropertiesIter, PropertiesWriter};
 use obsidian_common::{CommonError, InstanceId, Result};
 
+use crate::bedrock;
 use crate::manager::InstanceManager;
 use crate::model::UpdateInstance;
 use crate::properties_text;
@@ -65,6 +66,9 @@ pub(crate) async fn sync_port(dir: &Path, port: u16) -> Result<()> {
 impl InstanceManager {
 	pub async fn properties(&self, id: InstanceId) -> Result<BTreeMap<String, String>> {
 		let instance = self.get(id).await?;
+		if instance.loader.is_bedrock() {
+			return bedrock::properties::read(&instance.directory).await;
+		}
 		read(&instance.directory).await
 	}
 
@@ -72,6 +76,9 @@ impl InstanceManager {
 		let instance = self.get(id).await?;
 		if instance.loader.is_proxy() {
 			return Err(CommonError::Invalid("a proxy has no server.properties; edit its own config file instead".into()));
+		}
+		if instance.loader.is_bedrock() {
+			return self.set_bedrock_properties(id, properties).await;
 		}
 		let requested_port = properties.get(PORT_KEY).and_then(|value| value.trim().parse::<u16>().ok());
 		if let Some(port) = requested_port.filter(|port| *port != instance.port) {

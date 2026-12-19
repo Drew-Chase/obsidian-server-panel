@@ -40,6 +40,9 @@ impl InstanceManager {
 	pub async fn players(&self, id: InstanceId) -> Result<Vec<Player>> {
 		let instance = self.get(id).await?;
 		let online = self.online_players(id).await?;
+		if instance.loader.is_bedrock() {
+			return self.bedrock_players(&instance, online).await;
+		}
 		let dir = &instance.directory;
 		let mut players = BTreeMap::new();
 		for entry in entries::read_entries(dir, OPS).await? {
@@ -85,11 +88,18 @@ impl InstanceManager {
 	}
 
 	pub async fn lookup_player(&self, id: InstanceId, name: &str) -> Result<PlayerLookup> {
-		let dir = self.get(id).await?.directory;
-		resolve(&dir, &self.mojang, name.trim()).await
+		let instance = self.get(id).await?;
+		if instance.loader.is_bedrock() {
+			return Err(CommonError::Invalid("Bedrock players have no Java profile to look up".into()));
+		}
+		resolve(&instance.directory, &self.mojang, name.trim()).await
 	}
 
 	pub async fn player_action(&self, id: InstanceId, name: &str, action: PlayerAction, options: BanOptions) -> Result<()> {
+		let instance = self.get(id).await?;
+		if instance.loader.is_bedrock() {
+			return self.bedrock_player_action(&instance, name, action).await;
+		}
 		validate_name(name)?;
 		let is_ban = matches!(action, PlayerAction::Ban);
 		if !is_ban && (options.reason.is_some() || options.duration.is_some()) {

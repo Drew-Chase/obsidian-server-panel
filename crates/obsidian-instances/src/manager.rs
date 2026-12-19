@@ -8,7 +8,7 @@ use obsidian_common::{CommonError, EventBus, InstanceId, Loader, Paths, Result, 
 use obsidian_db::Db;
 use obsidian_java::JavaManager;
 use obsidian_metrics::MetricsStore;
-use obsidian_net::UpnpManager;
+use obsidian_net::{Protocol, UpnpManager};
 use tokio::sync::broadcast;
 
 use crate::hooks::{CrashHook, DeleteHook, PreStartHook, WakeHook};
@@ -131,11 +131,18 @@ impl InstanceManager {
 		if !request.accept_eula {
 			return Err(CommonError::Invalid("the Minecraft EULA must be accepted to create a server".into()));
 		}
+		let bedrock = request.loader.is_bedrock();
+		if bedrock && !obsidian_loaders::bedrock_supported() {
+			return Err(CommonError::NotImplemented(obsidian_loaders::BEDROCK_UNSUPPORTED_HOST.into()));
+		}
 		self.ensure_quota(owner).await?;
 		if let Some(port) = request.port {
 			ports::validate(port)?;
 			self.check_owner_port(owner, port).await?;
 			self.check_requested_port(port, None).await?;
+			if bedrock {
+				self.check_requested_port_on(port, Protocol::Udp, None, true).await?;
+			}
 		}
 		if let Some(runtime) = request.java_runtime_id {
 			self.ensure_java(runtime).await?;
@@ -154,9 +161,10 @@ impl InstanceManager {
 			attempt += 1;
 			let port = match request.port {
 				Some(port) => port,
+				None if bedrock => self.next_bedrock_port(owner).await?,
 				None => self.next_free_port(owner).await?,
 			};
-			let rcon_port = self.next_rcon_port().await?;
+			let rcon_port = if bedrock { None } else { Some(self.next_rcon_port().await?) };
 			let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
 			let id: i64 = sqlx::query_scalar(
 				"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
@@ -167,8 +175,8 @@ impl InstanceManager {
 			.bind(request.loader.to_string())
 			.bind(request.mc_version.trim())
 			.bind(request.loader_version.as_deref().filter(|v| !v.is_empty()))
-			.bind(request.java_runtime_id)
-			.bind(java_component.filter(|_| request.java_runtime_id.is_none()))
+			.bind(request.java_runtime_id.filter(|_| !bedrock))
+			.bind(java_component.filter(|_| request.java_runtime_id.is_none() && !bedrock))
 			.bind(String::new())
 			.bind(i64::from(DEFAULT_MEMORY_MIN_MB))
 			.bind(i64::from(DEFAULT_MEMORY_MAX_MB))
@@ -177,14 +185,14 @@ impl InstanceManager {
 			.bind(request.imported)
 			.fetch_one(&mut *tx)
 			.await?;
-			match ports::claim_new(&mut tx, id, port, rcon_port).await? {
+			match ports::claim_new(&mut tx, id, port, rcon_port, bedrock).await? {
 				Ok(()) => {
 					sqlx::query(
 						"UPDATE instances SET directory = ?, rcon_port = ?, minecraft_args = CASE WHEN ? THEN '' ELSE minecraft_args END WHERE id = ?",
 					)
 					.bind(self.paths.instance_dir(id).to_string_lossy())
-					.bind(i64::from(rcon_port))
-					.bind(request.loader.is_proxy())
+					.bind(rcon_port.map(i64::from))
+					.bind(request.loader.is_proxy() || bedrock)
 					.bind(id)
 					.execute(&mut *tx)
 					.await?;
@@ -264,6 +272,9 @@ impl InstanceManager {
 	async fn apply_update(&self, id: InstanceId, patch: UpdateInstance) -> Result<(Instance, Option<InstallOutcome>)> {
 		let current = self.get(id).await?;
 		let software = software_change(&current, &patch)?;
+		if patch.wake_on_join == Some(true) && current.loader.is_bedrock() {
+			return Err(CommonError::Invalid("wake on join answers Java Edition players only, so a Bedrock server cannot sleep".into()));
+		}
 		if software.is_some() {
 			if self.is_installing(id) {
 				return Err(CommonError::Conflict("the server is already installing".into()));
@@ -275,6 +286,9 @@ impl InstanceManager {
 			ports::validate(port)?;
 			self.check_owner_port(current.owner_id, port).await?;
 			self.check_requested_port(port, Some(Owner::instance(id, PortUse::Game))).await?;
+			if current.loader.is_bedrock() {
+				self.check_requested_port_on(port, Protocol::Udp, Some(Owner::instance(id, PortUse::Game)), true).await?;
+			}
 		}
 		let memory_min = patch.memory_min_mb.unwrap_or(current.memory_min_mb);
 		let memory_max = patch.memory_max_mb.unwrap_or(current.memory_max_mb);
@@ -298,7 +312,7 @@ impl InstanceManager {
 		};
 		let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
 		if port != current.port {
-			ports::claim_game(&mut tx, id, port).await?;
+			ports::claim_game(&mut tx, id, port, current.loader.is_bedrock()).await?;
 		}
 		sqlx::query(
 			"UPDATE instances SET name = ?, jvm_args = ?, minecraft_args = ?, memory_min = ?, memory_max = ?, java_runtime_id = ?, \

@@ -35,7 +35,7 @@ impl InstanceManager {
 
 	async fn run_tick_probe(&self, id: InstanceId) {
 		let Ok(instance) = self.get(id).await else { return };
-		if instance.loader.is_proxy() {
+		if instance.loader.is_proxy() || instance.loader.is_bedrock() {
 			self.update_stats(id, |stats| stats.ticks.status = TickStatus::Unavailable);
 			return;
 		}

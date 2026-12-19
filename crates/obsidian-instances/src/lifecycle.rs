@@ -11,6 +11,7 @@ use serde_json::json;
 use tokio::time::Instant;
 use tokio::sync::mpsc;
 
+use crate::bedrock;
 use crate::crash;
 use crate::install::load_launch;
 use crate::live::{self, ConsoleLine, console_topic, status_topic};
@@ -37,6 +38,10 @@ fn jvm_arguments(instance: &Instance) -> Vec<String> {
 
 fn minecraft_arguments(instance: &Instance) -> Vec<String> {
 	crate::args::parse_lenient(&instance.minecraft_args)
+}
+
+pub(crate) fn game_protocol(loader: obsidian_common::Loader) -> Protocol {
+	if loader.is_bedrock() { Protocol::Udp } else { Protocol::Tcp }
 }
 
 fn pid_file_instance(path: &std::path::Path) -> Option<InstanceId> {
@@ -90,13 +95,17 @@ impl InstanceManager {
 		{
 			tracing::warn!(%error, instance = id, "pre-start hook failed");
 		}
-		if !self.get(id).await?.loader.is_proxy() {
+		let loader = self.get(id).await?.loader;
+		if !loader.is_proxy() && !loader.is_bedrock() {
 			self.ensure_rcon_port(id).await?;
 		}
 		let instance = self.get(id).await?;
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
-		let ping_readiness = readiness::ping_proves_readiness(instance.loader) && ports::bindable(instance.port);
-		self.reserve(id, instance.port, ping_readiness)?;
+		if loader.is_bedrock() {
+			self.ensure_bedrock_ports(&instance).await?;
+		}
+		let ping_readiness = readiness::ping_proves_readiness(loader) && ports::bindable_on(instance.port, game_protocol(loader));
+		self.reserve(id, &instance, ping_readiness)?;
 		// Checked again once the server counts as active, so a suspension made meanwhile either refuses this start or halts it.
 		let startable = match self.ensure_startable(id) {
 			Ok(()) => self.ensure_not_suspended(id).await,
@@ -218,7 +227,7 @@ impl InstanceManager {
 					let Ok(instance) = self.get(id).await else {
 						continue;
 					};
-					if self.reserve(id, instance.port, readiness::ping_proves_readiness(instance.loader)).is_ok() {
+					if self.reserve(id, &instance, readiness::ping_proves_readiness(instance.loader)).is_ok() {
 						self.watch(id, events);
 						self.resume_interrupted_saves(id).await;
 						self.map_upnp(&instance).await;
@@ -308,9 +317,9 @@ impl InstanceManager {
 	}
 
 	pub async fn upnp_status(&self, id: InstanceId) -> Result<UpnpStatus> {
-		let port = self.live().get(&id).and_then(|live| live.upnp_port);
-		match port {
-			Some(port) => self.upnp.status(port, Protocol::Tcp).await,
+		let lease = self.live().get(&id).and_then(|live| live.upnp_port);
+		match lease {
+			Some((port, protocol)) => self.upnp.status(port, protocol).await,
 			None => Ok(UpnpStatus::unmapped()),
 		}
 	}
@@ -319,7 +328,8 @@ impl InstanceManager {
 		self.upnp.network().await
 	}
 
-	fn reserve(&self, id: InstanceId, port: u16, ping_readiness: bool) -> Result<()> {
+	fn reserve(&self, id: InstanceId, instance: &Instance, ping_readiness: bool) -> Result<()> {
+		let port = instance.port;
 		let status = {
 			let mut live = self.live();
 			let entry = live.entry(id).or_default();
@@ -327,6 +337,7 @@ impl InstanceManager {
 				return Err(CommonError::Conflict("the server is already running".into()));
 			}
 			entry.port = port;
+			entry.bedrock = instance.loader.is_bedrock();
 			entry.ping_readiness = ping_readiness;
 			entry.status_remembered = false;
 			entry.console.clear();
@@ -347,20 +358,31 @@ impl InstanceManager {
 		self.clear_paused_saves(instance.id).await;
 		if instance.loader.is_proxy() {
 			self.write_proxy_config(instance).await?;
+		} else if instance.loader.is_bedrock() {
+			self.write_bedrock_properties(instance).await?;
 		} else {
 			self.write_managed_properties(instance).await?;
 			self.write_link_config(instance).await?;
 		}
-		let mut args = load_launch(&instance.directory).await?;
-		let runtime = self.resolve_java(instance).await?;
-		args.extend(minecraft_arguments(instance));
-		let config = RunnerConfig {
-			java: runtime.path,
-			jvm_args: jvm_arguments(instance),
-			args,
-			cwd: instance.directory.clone(),
-			env: BTreeMap::new(),
-			console: readiness::console_profile(instance.loader),
+		let launch = load_launch(&instance.directory).await?;
+		let console = readiness::console_profile(instance.loader);
+		let config = match launch.program {
+			Some(program) => RunnerConfig {
+				java: bedrock::program_path(instance, &program)?,
+				jvm_args: Vec::new(),
+				args: launch.args,
+				cwd: instance.directory.clone(),
+				env: bedrock::launch_env(&instance.directory),
+				console,
+			},
+			None => {
+				let runtime = self.resolve_java(instance).await?;
+				let mut jvm_args = jvm_arguments(instance);
+				jvm_args.extend(self.geyser_jvm_flag(instance.id).await);
+				let mut args = launch.args;
+				args.extend(minecraft_arguments(instance));
+				RunnerConfig { java: runtime.path, jvm_args, args, cwd: instance.directory.clone(), env: BTreeMap::new(), console }
+			}
 		};
 		config.save(&self.paths, instance.id).await?;
 		let mut child = obsidian_runner::spawn_detached(&self.paths, instance.id)?;
@@ -488,7 +510,7 @@ impl InstanceManager {
 			self.publish_status(id, &status);
 			self.diagnose_crash(id, since).await;
 		}
-		let keep_game = self.get(id).await.is_ok_and(|instance| instance.wake_on_join);
+		let keep_game = self.get(id).await.is_ok_and(|instance| instance.wake_on_join && !instance.loader.is_bedrock());
 		self.unmap_upnp(id, keep_game).await;
 	}
 
@@ -590,7 +612,7 @@ impl InstanceManager {
 	}
 
 	async fn map_upnp(&self, instance: &Instance) {
-		let mapped = self.live().get(&instance.id).and_then(|live| live.upnp_port);
+		let mapped = self.live().get(&instance.id).and_then(|live| live.upnp_port).map(|(port, _)| port);
 		if instance.upnp_enabled && mapped != Some(instance.port) {
 			self.map_game_upnp(instance).await;
 		}
@@ -600,8 +622,9 @@ impl InstanceManager {
 
 	pub(crate) async fn map_game_upnp(&self, instance: &Instance) {
 		let description = format!("Obsidian {}", instance.name);
-		match self.upnp.map(instance.port, Protocol::Tcp, &description).await {
-			Ok(()) => self.live().entry(instance.id).or_default().upnp_port = Some(instance.port),
+		let protocol = game_protocol(instance.loader);
+		match self.upnp.map(instance.port, protocol, &description).await {
+			Ok(()) => self.live().entry(instance.id).or_default().upnp_port = Some((instance.port, protocol)),
 			Err(error) => tracing::warn!(%error, instance = instance.id, "UPnP port mapping failed"),
 		}
 	}
@@ -613,11 +636,11 @@ impl InstanceManager {
 		if keep_game {
 			return;
 		}
-		let port = self.live().get_mut(&id).and_then(|live| live.upnp_port.take());
-		let Some(port) = port else {
+		let lease = self.live().get_mut(&id).and_then(|live| live.upnp_port.take());
+		let Some((port, protocol)) = lease else {
 			return;
 		};
-		if let Err(error) = self.upnp.unmap(port, Protocol::Tcp).await {
+		if let Err(error) = self.upnp.unmap(port, protocol).await {
 			tracing::warn!(%error, instance = id, "failed to remove UPnP port mapping");
 		}
 	}

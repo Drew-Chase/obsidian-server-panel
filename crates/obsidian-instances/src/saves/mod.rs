@@ -17,11 +17,18 @@ const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl InstanceManager {
 	pub async fn pause_saves(&self, id: InstanceId) -> Result<()> {
-		if self.get(id).await?.loader.is_proxy() {
+		let loader = self.get(id).await?.loader;
+		if loader.is_proxy() {
+			return Ok(());
+		}
+		tokio::fs::write(self.paused_saves_marker(id), b"").await?;
+		if loader.is_bedrock() {
+			if !self.hold_bedrock_saves(id, SAVE_TIMEOUT).await? {
+				tracing::warn!(instance = id, "the Bedrock server did not confirm its files are ready, backing up anyway");
+			}
 			return Ok(());
 		}
 		let mut console = self.console_lines();
-		tokio::fs::write(self.paused_saves_marker(id), b"").await?;
 		self.send_command(id, "save-off").await?;
 		self.send_command(id, "save-all flush").await?;
 		match tokio::time::timeout(SAVE_TIMEOUT, wait_for_save(&mut console, id)).await {
@@ -38,8 +45,10 @@ impl InstanceManager {
 	}
 
 	pub async fn resume_saves(&self, id: InstanceId) -> Result<()> {
-		if self.is_active_instance(id) && !self.get(id).await?.loader.is_proxy() {
-			self.send_command(id, "save-on").await?;
+		let loader = self.get(id).await?.loader;
+		if self.is_active_instance(id) && !loader.is_proxy() {
+			let command = if loader.is_bedrock() { crate::bedrock::RESUME_SAVES } else { "save-on" };
+			self.send_command(id, command).await?;
 		}
 		self.clear_paused_saves(id).await;
 		Ok(())

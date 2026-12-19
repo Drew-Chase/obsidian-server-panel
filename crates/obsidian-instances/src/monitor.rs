@@ -7,6 +7,7 @@ use obsidian_runner::RunState;
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tokio::task::JoinSet;
 
+use crate::bedrock::raknet::probe_bedrock;
 use crate::history;
 use crate::live::{is_active, stats_topic};
 use crate::manager::InstanceManager;
@@ -22,6 +23,7 @@ pub(crate) struct Target {
 	port: u16,
 	running: bool,
 	awaiting_ready: bool,
+	bedrock: bool,
 }
 
 pub fn spawn(manager: InstanceManager) {
@@ -65,8 +67,8 @@ pub fn spawn(manager: InstanceManager) {
 			let probe = tick.is_multiple_of(PROBE_EVERY_TICKS);
 			let mut probes = JoinSet::new();
 			for target in targets.iter().filter(|target| (probe && target.running) || target.awaiting_ready) {
-				let (id, port) = (target.id, target.port);
-				probes.spawn(async move { (id, probe_server(port).await) });
+				let (id, port, bedrock) = (target.id, target.port, target.bedrock);
+				probes.spawn(async move { (id, if bedrock { probe_bedrock(port).await } else { probe_server(port).await }) });
 			}
 			let mut results: HashMap<InstanceId, Option<Probe>> = probes.join_all().await.into_iter().collect();
 			for target in targets.iter().filter(|target| target.awaiting_ready) {
@@ -81,6 +83,7 @@ pub fn spawn(manager: InstanceManager) {
 				let (cpu, memory) = resources.unwrap_or_default();
 				let probed = results.remove(&target.id).filter(|result| target.running || result.is_some());
 				if target.running
+					&& !target.bedrock
 					&& let Some(Some(probe)) = &probed
 					&& probe.modern
 				{
@@ -122,6 +125,7 @@ impl InstanceManager {
 					port: live.port,
 					running: live.status.state == RunState::Running,
 					awaiting_ready: live.status.state == RunState::Starting && live.ping_readiness,
+					bedrock: live.bedrock,
 				})
 			})
 			.collect()

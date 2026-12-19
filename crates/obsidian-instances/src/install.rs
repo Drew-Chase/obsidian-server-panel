@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use obsidian_common::{CommonError, InstanceId, Loader, Result, TaskHandle, ensure_room};
 use obsidian_loaders::{InstallRequest, LaunchSpec};
@@ -20,13 +20,16 @@ pub(crate) type InstallOutcome = oneshot::Receiver<Result<()>>;
 fn install_footprint(loader: Loader) -> u64 {
 	match loader {
 		Loader::Forge | Loader::NeoForge => 512 * MIB,
+		Loader::Bedrock => 384 * MIB,
 		_ => 64 * MIB,
 	}
 }
 
-#[derive(Serialize, Deserialize)]
-struct LaunchFile {
-	args: Vec<String>,
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(crate) struct LaunchFile {
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub program: Option<String>,
+	pub args: Vec<String>,
 }
 
 impl InstanceManager {
@@ -114,6 +117,34 @@ impl InstanceManager {
 
 	async fn install(&self, instance: &Instance, task: &TaskHandle) -> Result<()> {
 		ensure_room(&instance.directory, install_footprint(instance.loader), "installing this server")?;
+		let launch = if instance.loader.is_bedrock() {
+			self.install_bedrock(instance, task).await?
+		} else {
+			self.install_java_server(instance, task).await?
+		};
+		self.sync_port_config(instance).await?;
+		let file = LaunchFile { program: launch.program, args: launch.args };
+		tokio::fs::write(instance.directory.join(LAUNCH_FILE), serde_json::to_vec_pretty(&file)?).await?;
+		self.record_minecraft_version(instance, &file.args).await
+	}
+
+	async fn install_bedrock(&self, instance: &Instance, task: &TaskHandle) -> Result<LaunchSpec> {
+		if instance.imported {
+			return Err(CommonError::Invalid("imported servers run on Java; create a Bedrock server instead".into()));
+		}
+		task.progress(0.05, "Installing server files");
+		let request = InstallRequest {
+			mc_version: instance.mc_version.clone(),
+			loader_version: None,
+			instance_dir: instance.directory.clone(),
+			java: PathBuf::new(),
+			cache_dir: self.paths.cache_dir.clone(),
+			accept_eula: true,
+		};
+		obsidian_loaders::loader(Loader::Bedrock).install(&request, task).await
+	}
+
+	async fn install_java_server(&self, instance: &Instance, task: &TaskHandle) -> Result<LaunchSpec> {
 		task.progress(0.02, "Resolving Java runtime");
 		let runtime = self.resolve_java(instance).await?;
 		if instance.java_runtime_id != Some(runtime.id) {
@@ -123,7 +154,7 @@ impl InstanceManager {
 				.execute(self.db.pool())
 				.await?;
 		}
-		let launch = if instance.imported {
+		Ok(if instance.imported {
 			self.install_imported(instance, &runtime.path, task).await?
 		} else {
 			task.progress(0.05, "Installing server files");
@@ -136,11 +167,7 @@ impl InstanceManager {
 				accept_eula: true,
 			};
 			obsidian_loaders::loader(instance.loader).install(&request, task).await?
-		};
-		self.sync_port_config(instance).await?;
-		let file = LaunchFile { args: launch.args };
-		tokio::fs::write(instance.directory.join(LAUNCH_FILE), serde_json::to_vec_pretty(&file)?).await?;
-		self.record_minecraft_version(instance, &file.args).await
+		})
 	}
 
 	async fn record_minecraft_version(&self, instance: &Instance, args: &[String]) -> Result<()> {
@@ -175,13 +202,13 @@ pub fn is_installed(dir: &Path) -> bool {
 	dir.join(LAUNCH_FILE).is_file()
 }
 
-pub(crate) async fn load_launch(dir: &Path) -> Result<Vec<String>> {
+pub(crate) async fn load_launch(dir: &Path) -> Result<LaunchFile> {
 	let bytes = tokio::fs::read(dir.join(LAUNCH_FILE))
 		.await
 		.map_err(|_| CommonError::Invalid("the server is not installed yet".into()))?;
-	let mut args = serde_json::from_slice::<LaunchFile>(&bytes)?.args;
-	args.retain(|arg| arg != LEGACY_NOGUI);
-	Ok(args)
+	let mut launch = serde_json::from_slice::<LaunchFile>(&bytes)?;
+	launch.args.retain(|arg| arg != LEGACY_NOGUI);
+	Ok(launch)
 }
 
 /// An install runs as its own task, so whoever waits for it has to stop it when they are cancelled.

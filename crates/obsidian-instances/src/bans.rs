@@ -67,7 +67,11 @@ pub(crate) fn parse_ip(ip: &str) -> Result<String> {
 
 impl InstanceManager {
 	pub async fn ip_bans(&self, id: InstanceId) -> Result<Vec<IpBan>> {
-		let dir = self.get(id).await?.directory;
+		let instance = self.get(id).await?;
+		if instance.loader.is_bedrock() {
+			return Ok(Vec::new());
+		}
+		let dir = instance.directory;
 		let temporary = self.temporary_expiries(id, Target::Ip).await?;
 		let now = Utc::now().timestamp();
 		let mut bans: Vec<IpBan> = entries::read_entries(&dir, BANNED_IPS)
@@ -87,6 +91,9 @@ impl InstanceManager {
 
 	pub async fn ban_ip(&self, id: InstanceId, ip: &str, options: BanOptions) -> Result<()> {
 		let ip = parse_ip(ip)?;
+		if self.get(id).await?.loader.is_bedrock() {
+			return Err(CommonError::Invalid("Bedrock Dedicated Server has no IP bans".into()));
+		}
 		let Prepared { reason, expires } = prepare(options)?;
 		if self.is_active_instance(id) {
 			let command = match &reason {

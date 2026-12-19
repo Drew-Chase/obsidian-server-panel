@@ -1,11 +1,13 @@
 mod args;
 mod banner;
+mod bedrock;
 mod bans;
 mod copies;
 mod crash;
 mod entries;
 mod extra_upnp;
 pub mod file_search;
+mod geyser;
 mod history;
 mod hooks;
 mod icon;
@@ -42,6 +44,7 @@ mod usage;
 mod ticks;
 mod transfer;
 
+pub use geyser::{GEYSER_PORT_NAME, GeyserFlavor, GeyserStatus};
 pub use install::is_installed;
 pub use hooks::{CrashHook, CrashOutcome, DeleteHook, PreStartHook, WakeHook};
 pub use live::{ConsoleFilter, ConsoleLine};

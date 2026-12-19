@@ -50,7 +50,9 @@ pub struct Live {
 	pub console_filter: Option<ConsoleFilter>,
 	pub stats: InstanceStats,
 	pub roster: Roster,
-	pub upnp_port: Option<u16>,
+	pub upnp_port: Option<(u16, obsidian_net::Protocol)>,
+	/// Bedrock servers answer a RakNet ping over UDP instead of a Server List Ping.
+	pub bedrock: bool,
 	pub map_upnp_ports: Vec<u16>,
 	pub extra_upnp: Vec<(u16, obsidian_net::Protocol)>,
 	pub probe: Option<tokio::task::AbortHandle>,

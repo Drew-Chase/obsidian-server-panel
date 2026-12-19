@@ -5,7 +5,7 @@
 mod backend;
 mod bungee;
 mod forwarding;
-mod store;
+pub(crate) mod store;
 mod velocity;
 mod yaml;
 
@@ -141,6 +141,9 @@ impl InstanceManager {
 			if server.loader.is_proxy() {
 				return Err(CommonError::Invalid(format!("{} is a proxy, and a proxy cannot be linked to another", server.name)));
 			}
+			if server.loader.is_bedrock() {
+				return Err(CommonError::Invalid(format!("{} is a Bedrock server, which a Java proxy cannot reach; set up Geyser on the proxy instead", server.name)));
+			}
 			if let Some(other) = store::link_of_server(self.db.pool(), server.id).await?.filter(|link| link.proxy_id != proxy_id) {
 				let owner = self.get(other.proxy_id).await.map(|proxy| proxy.name).unwrap_or_else(|_| other.proxy_id.to_string());
 				return Err(CommonError::Conflict(format!("{} is already linked to {owner}", server.name)));
@@ -252,7 +255,11 @@ impl InstanceManager {
 			(Loader::Velocity, Forwarding::Modern) => backend::forwarding_secret(&proxy.directory.join(velocity::SECRET_FILE)).await?,
 			_ => String::new(),
 		};
-		backend::apply(server, forwarding, &secret).await
+		backend::apply(server, forwarding, &secret).await?;
+		if let Err(error) = self.share_floodgate_key(&proxy, server).await {
+			tracing::warn!(%error, instance = server.id, "could not copy the proxy's Floodgate key");
+		}
+		Ok(())
 	}
 
 	/// The Properties tab must not undo what a link set.
@@ -267,6 +274,9 @@ impl InstanceManager {
 	pub(crate) async fn sync_port_config(&self, instance: &Instance) -> Result<()> {
 		if instance.loader.is_proxy() {
 			return self.write_proxy_config(instance).await;
+		}
+		if instance.loader.is_bedrock() {
+			return self.write_bedrock_properties(instance).await;
 		}
 		crate::properties::sync_port(&instance.directory, instance.port).await?;
 		self.refresh_linked_proxy(instance.id).await;

@@ -53,6 +53,9 @@ pub fn redact_map(mut properties: BTreeMap<String, String>) -> BTreeMap<String, 
 
 impl InstanceManager {
 	pub(crate) async fn write_managed_properties(&self, instance: &Instance) -> Result<()> {
+		if instance.loader.is_bedrock() {
+			return self.write_bedrock_properties(instance).await;
+		}
 		let rcon_port = instance
 			.rcon_port
 			.ok_or_else(|| CommonError::Other(format!("instance {} has no RCON port", instance.id)))?;
