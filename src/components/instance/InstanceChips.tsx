@@ -2,9 +2,10 @@ import { LOADER_META } from "../runtime/loaderMeta";
 import { Chip } from "../ui/Chip";
 import type { InstalledContent } from "../../api/content";
 import type { InstanceView } from "../../api/instances";
-import { isPulsing, statusLabel, statusTone } from "./status";
+import { isActive, isPulsing, statusLabel, statusTone } from "./status";
 
-export function StatusChip({ instance }: { instance: Pick<InstanceView, "status"> }) {
+export function StatusChip({ instance }: { instance: Pick<InstanceView, "status"> & Partial<Pick<InstanceView, "suspension">> }) {
+  if (instance.suspension && !isActive(instance.status)) return <Chip tone="rose">Suspended</Chip>;
   return (
     <Chip tone={statusTone(instance.status)} pulse={isPulsing(instance.status)}>
       {statusLabel(instance.status)}

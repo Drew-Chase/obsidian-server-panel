@@ -14,6 +14,7 @@ import { formatRange, parseRange, sameRange, useSetPortRange, useUserPorts, type
 import { PortMoves, PortRangeField } from "./PortRangeField";
 
 const UNLIMITED: BackupLimits = { max_count: null, max_bytes: null };
+import { SuspendAccount } from "./SuspendAccount";
 
 interface UserDialogProps {
   state: UseOverlayStateReturn;
@@ -218,6 +219,7 @@ function UserForm({ user, backupLimits, onClose }: UserFormProps) {
           onChange={setIsAdmin}
         />
         <PortRangeField value={rangeValue} onChange={setRangeText} parsed={parsedRange} overview={user ? ports.data : undefined} />
+        {user && !user.is_admin && <SuspendAccount user={user} />}
         {error && (
           <p role="alert" className="text-sm text-rose">
             {error}

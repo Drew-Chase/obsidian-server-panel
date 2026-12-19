@@ -7,6 +7,8 @@ import type { CurrentUser, Health } from "./types";
 export interface UserProfile extends CurrentUser {
   instance_limit: number;
   created_at: string;
+  /** The id a billing system gave this account through the provisioning API. */
+  external_id: string | null;
 }
 
 export interface LoginBody {

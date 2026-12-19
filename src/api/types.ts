@@ -24,6 +24,9 @@ export interface CurrentUser {
   totp_enabled: boolean;
   totp_every_login: boolean;
   two_factor_policy: TwoFactorPolicy;
+  /** Set while the account is suspended: its servers stay stopped and it can only look. */
+  suspended_at: string | null;
+  suspension_reason: string | null;
 }
 
 export interface WsServerMessage {

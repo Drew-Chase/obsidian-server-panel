@@ -73,9 +73,18 @@ export type InstancePermission =
   | "activity.read"
   | "databases.manage";
 
+export interface Suspension {
+  /** `account` when the owner's whole account is suspended. */
+  scope: "server" | "account";
+  reason: string | null;
+  since: string;
+}
+
 export interface InstanceView extends Instance {
   status: InstanceStatus;
   permissions: string[];
+  /** Set while the server, or its owner's account, is suspended. It can't start until the suspension is lifted. */
+  suspension: Suspension | null;
 }
 
 export function hasPermission(view: Pick<InstanceView, "permissions">, permission: InstancePermission): boolean {

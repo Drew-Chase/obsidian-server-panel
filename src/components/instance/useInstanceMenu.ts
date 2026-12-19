@@ -26,7 +26,7 @@ export function useInstanceMenu(view: InstanceView): MenuAction[] {
   const actions: MenuAction[] = [];
 
   if (!view.status.installing) {
-    if (!active && hasPermission(view, "power.start")) {
+    if (!active && !view.suspension && hasPermission(view, "power.start")) {
       actions.push({ key: "start", label: "Start", icon: "lucide:play", run: () => power.mutate("start") });
     }
     if (active && hasPermission(view, "power.stop")) {

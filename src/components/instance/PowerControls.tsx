@@ -56,7 +56,7 @@ export function PowerControls({ view, size = "md" }: PowerControlsProps) {
     return <span className="font-mono text-xs text-ink-3">Installing…</span>;
   }
 
-  const canStart = hasPermission(view, "power.start");
+  const canStart = hasPermission(view, "power.start") && !view.suspension;
   const canStop = hasPermission(view, "power.stop");
   const canRestart = hasPermission(view, "power.restart");
   const canKill = hasPermission(view, "power.kill");

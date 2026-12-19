@@ -9,6 +9,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "instance.banner": "changed the banner",
   "instance.clone": "cloned the server to",
   "instance.template": "saved the server as the template",
+  "instance.suspend": "suspended the server",
+  "instance.unsuspend": "lifted the suspension of the server",
   "power.start": "started the server",
   "power.stop": "stopped the server",
   "power.restart": "restarted the server",

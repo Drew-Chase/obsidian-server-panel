@@ -10,6 +10,7 @@ import { GhostButton } from "../../ui/GhostButton";
 import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { TransferOwnership } from "./TransferOwnership";
+import { SuspendServer } from "./SuspendServer";
 import { ScriptRiskDialog } from "../../ui/ScriptRiskDialog";
 import { useReinstallWithReview } from "../useReinstallWithReview";
 import { isActive } from "../status";
@@ -26,7 +27,8 @@ export function DangerZone({ view }: { view: InstanceView }) {
   const backups = stats.data?.snapshots ?? 0;
 
   const busy = isActive(view.status) || view.status.installing;
-  const canDelete = me.data !== undefined && (me.data.is_admin || me.data.id === view.owner_id);
+  const isAdmin = me.data?.is_admin === true;
+  const canDelete = me.data !== undefined && (isAdmin || (me.data.id === view.owner_id && !view.suspension));
   const confirmed = typed === view.name;
 
   return (
@@ -60,6 +62,8 @@ export function DangerZone({ view }: { view: InstanceView }) {
         )}
 
         {canDelete && <TransferOwnership view={view} />}
+
+        {isAdmin && <SuspendServer view={view} />}
 
         {canDelete && (
           <div className="space-y-3 border-t border-line pt-5">

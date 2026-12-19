@@ -29,6 +29,8 @@ export function UsersTable({ onEdit }: UsersTableProps) {
               <span className="font-medium text-ink-0">{user.username}</span>
               {user.is_admin && <Chip tone="secondary">Admin</Chip>}
               {user.totp_enabled && <Chip tone="green">2FA</Chip>}
+              {user.suspended_at && <Chip tone="rose">Suspended</Chip>}
+              {user.external_id && <Chip>Billing {user.external_id}</Chip>}
             </div>
             <p className="truncate font-mono text-[11px] text-ink-3 uppercase">
               {user.email ? `${user.email}${user.email_verified ? "" : " (unconfirmed)"}` : "no email"} · {user.instance_limit} instance limit · joined{" "}
