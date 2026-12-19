@@ -32,6 +32,11 @@ export function messageFrom(text: string, fallback: string): string {
   }
 }
 
+export function responseError(path: string, status: number, text: string, statusText: string): ApiError {
+  if (status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
+  return new ApiError(status, messageFrom(text, statusText || `HTTP ${status}`));
+}
+
 function parseBody<T>(text: string): T {
   return (text ? JSON.parse(text) : undefined) as T;
 }
@@ -49,8 +54,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  if (res.status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
-  if (!res.ok) throw new ApiError(res.status, messageFrom(text, res.statusText || `HTTP ${res.status}`));
+  if (!res.ok) throw responseError(path, res.status, text, res.statusText);
   return parseBody<T>(text);
 }
 
@@ -82,7 +86,7 @@ export function upload<T>(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(parseBody<T>(xhr.responseText));
       } else {
-        reject(new ApiError(xhr.status, messageFrom(xhr.responseText, xhr.statusText)));
+        reject(responseError(path, xhr.status, xhr.responseText, xhr.statusText));
       }
     };
     xhr.onerror = () => reject(new ApiError(0, "Network error"));

@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ApiError, BASE, CSRF_HEADER, api, csrfToken, messageFrom } from "./client";
+import { ApiError, BASE, CSRF_HEADER, api, csrfToken, responseError } from "./client";
 import { REFRESH_MS } from "./polling";
 
 export interface FileEntry {
@@ -116,7 +116,7 @@ export function sendChunk(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(JSON.parse(xhr.responseText) as UploadStatus);
       } else {
-        reject(new ApiError(xhr.status, messageFrom(xhr.responseText, xhr.statusText)));
+        reject(responseError(uploadsBase(scope), xhr.status, xhr.responseText, xhr.statusText));
       }
     };
     xhr.onerror = () => {
