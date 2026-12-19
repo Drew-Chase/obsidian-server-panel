@@ -421,7 +421,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_DATA_DIR`          | see [Data directory](#data-directory) | Where the database, instances, backups and Java runtimes are stored. Only settable through the environment. |
 | `OBSIDIAN_BIND`              | `0.0.0.0`  | Address the panel and SFTP server listen on. |
 | `OBSIDIAN_PORT`              | `1421`     | Web panel and API port. |
-| `OBSIDIAN_SFTP_PORT`         | `2022`     | SFTP port. `0` disables SFTP. |
+| `OBSIDIAN_SFTP_PORT`         | `2022`     | SFTP port. `0` disables SFTP. If the port is taken the panel still starts, notifies admins and retries every 30 seconds. |
 | `OBSIDIAN_PUBLIC_URL`        | *unset*    | The URL users reach the panel at, for example `https://panel.example.com`. Used for email links, CSRF origin checks and the tray icon. When set, it can't be changed in the UI. |
 | `OBSIDIAN_TIMEZONE`          | `UTC`      | IANA timezone for schedules, for example `Europe/Berlin`. A timezone saved in the panel takes precedence. |
 | `OBSIDIAN_TRUSTED_PROXIES`   | *empty*    | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted, for example `127.0.0.1,10.0.0.0/8`. |
