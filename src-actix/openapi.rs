@@ -731,6 +731,7 @@ fn document() -> utoipa::openapi::OpenApi {
 	doc.merge(crate::routes::provisioning::ProvisioningApi::openapi());
 	doc.merge(crate::routes::https::HttpsApi::openapi());
 	doc.merge(crate::routes::isolation::IsolationApi::openapi());
+	doc.merge(crate::routes::hosting::HostingApi::openapi());
 	#[cfg(feature = "updater")]
 	doc.merge(crate::updater::UpdaterApi::openapi());
 	doc

@@ -12,6 +12,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::https::settings::AcmeSettings;
+use crate::hosting::HostedConfig;
 
 const DATA_DIR_VAR: &str = "OBSIDIAN_DATA_DIR";
 const DEFAULT_DATA_DIR: &str = "data";
@@ -83,6 +84,15 @@ pub struct Config {
 	/// Starts servers confined to their own folder with Landlock (Linux only). `OBSIDIAN_SANDBOX=off` turns it off.
 	#[serde(deserialize_with = "deserialize_switch")]
 	pub sandbox: bool,
+	/// The port users connect to for SFTP when it differs from `sftp_port`, such as a hosted account's published port.
+	pub sftp_public_port: Option<u16>,
+	/// The most heap, in megabytes, that the servers running or starting with the panel may have together.
+	pub memory_limit_mb: Option<u32>,
+	/// Gigabytes the data folder and the backups may hold together.
+	pub disk_quota_gb: Option<u32>,
+	/// Hosted mode, from the variables the host agent sets. See `HostedConfig`.
+	#[serde(skip)]
+	pub hosted: Option<HostedConfig>,
 }
 
 impl Default for Config {
@@ -119,6 +129,10 @@ impl Default for Config {
 			https_port: None,
 			hosted_domain: None,
 			sandbox: true,
+			sftp_public_port: None,
+			memory_limit_mb: None,
+			disk_quota_gb: None,
+			hosted: None,
 		}
 	}
 }
@@ -239,6 +253,10 @@ impl Config {
 		config.s3 = text_from_env("S3", &S3_TEXT, config.s3.take());
 		config.oidc = text_from_env("OIDC", &OIDC_TEXT, config.oidc.take());
 		crate::https::settings::resolve(&mut config)?;
+		config.hosted = HostedConfig::from_env()?;
+		if let Some(hosted) = config.hosted.as_ref().filter(|_| config.public_url.is_none()) {
+			config.public_url = Some(format!("https://{}", hosted.domain.panel_host(&hosted.account)));
+		}
 		Ok(Self { data_dir, ..config })
 	}
 }
@@ -387,6 +405,34 @@ mod tests {
 			assert_eq!((s3.keep_daily, s3.keep_weekly, s3.bandwidth_mbps), (14, 4, 50));
 			assert!(s3.auto_upload);
 			assert!(s3.normalized().is_ok());
+			Ok(())
+		});
+	}
+
+	#[test]
+	#[allow(clippy::result_large_err)]
+	fn hosted_mode_comes_from_the_host_agent() {
+		figment::Jail::expect_with(|jail| {
+			jail.set_env("OBSIDIAN_DATA_DIR", jail.directory().display().to_string());
+			jail.set_env("OBSIDIAN_HOSTED_DOMAIN", "Play.Example.com");
+			jail.set_env("OBSIDIAN_HOSTED_ACCOUNT", "1234");
+			jail.set_env("OBSIDIAN_HOST_AGENT_URL", "http://172.30.0.1:8420");
+			jail.set_env("OBSIDIAN_HOST_AGENT_TOKEN", "0000111122223333");
+			jail.set_env("OBSIDIAN_PUBLISHED_PORTS", "25590/udp, 25591");
+			jail.set_env("OBSIDIAN_SFTP_PUBLIC_PORT", "30022");
+			jail.set_env("OBSIDIAN_MEMORY_LIMIT_MB", "6144");
+			jail.set_env("OBSIDIAN_DISK_QUOTA_GB", "40");
+			let config = Config::load().map_err(|e| e.to_string())?;
+			let hosted = config.hosted.expect("hosted");
+			assert_eq!(hosted.account.as_str(), "1234");
+			assert_eq!(hosted.agent_token.as_deref(), Some("0000111122223333"));
+			assert_eq!(hosted.published.len(), 2);
+			assert_eq!(config.public_url.as_deref(), Some("https://1234.play.example.com"));
+			assert_eq!((config.sftp_public_port, config.memory_limit_mb, config.disk_quota_gb), (Some(30022), Some(6144), Some(40)));
+			assert!(hosted.hosting().agent.is_some());
+
+			jail.set_env("OBSIDIAN_HOSTED_ACCOUNT", "");
+			assert!(Config::load().is_err(), "a domain without an account must stop the panel");
 			Ok(())
 		});
 	}

@@ -97,6 +97,7 @@ pub async fn create_upload(
 	let root = authorize(&state, &user, *id, Permission::FILES_WRITE).await?;
 	let target = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &target)?;
+	obsidian_common::quota::check(&root, body.size, "this upload")?;
 	if volume_id(&state.paths.uploads_dir) != volume_id(&root) {
 		ensure_room(&root, body.size, "this upload")?;
 	}

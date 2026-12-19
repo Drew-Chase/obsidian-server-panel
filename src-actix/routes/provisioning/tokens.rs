@@ -52,6 +52,7 @@ pub async fn create_token(
 	admin: AdminUser,
 	body: web::Json<NewServiceTokenRequest>,
 ) -> ApiResult<HttpResponse> {
+	state.instances.refuse_when_hosted("service tokens")?;
 	let token = state.auth.create_service_token(admin.id, &body.name).await?;
 	Ok(HttpResponse::Created().json(token))
 }

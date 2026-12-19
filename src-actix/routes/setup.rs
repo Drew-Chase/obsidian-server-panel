@@ -82,6 +82,9 @@ pub async fn complete_setup(
 ) -> ApiResult<HttpResponse> {
 	let body = body.into_inner();
 	verify_code(&state, &body.setup_code).await?;
+	if body.upnp_default == Some(true) {
+		state.instances.refuse_when_hosted("UPnP")?;
+	}
 	let tz = body.timezone.as_deref().map(validate_timezone).transpose()?;
 	let stop_timeout_secs = body.stop_timeout_secs.map(validate_stop_timeout).transpose()?;
 	let public_url = match (&state.config.public_url, &body.public_url) {

@@ -9,6 +9,7 @@ mod disk_monitor;
 mod email;
 mod error;
 mod https;
+mod hosting;
 mod offsite_jobs;
 mod openapi;
 mod public_url;
@@ -169,6 +170,8 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	state.scheduler.spawn();
 	state.webhooks.spawn(&state.bus, Arc::clone(&state.instances));
 	disk_monitor::spawn(state.clone());
+	hosting::spawn_quotas(state.clone());
+	state.instances.spawn_route_sync();
 	let instances = Arc::clone(&state.instances);
 	actix_web::rt::spawn(async move {
 		if let Err(error) = instances.start_auto_start().await {

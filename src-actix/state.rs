@@ -70,7 +70,7 @@ impl AppState {
 		let activity = ActivityLog::new(db.clone(), bus.clone());
 		let tasks = TaskRegistry::new(bus.clone());
 		let java = Arc::new(JavaManager::new(db.clone(), paths.clone()));
-		let upnp = Arc::new(UpnpManager::new());
+		let upnp = Arc::new(if config.hosted.is_some() { UpnpManager::disabled() } else { UpnpManager::new() });
 		let instances = Arc::new(InstanceManager::new(
 			db.clone(),
 			paths.clone(),
@@ -84,6 +84,12 @@ impl AppState {
 			instances.enable_sandbox();
 		}
 		crate::routes::isolation::announce(&instances);
+		if let Some(hosted) = &config.hosted {
+			instances.set_hosting(hosted.hosting());
+		}
+		if let Some(limit) = config.memory_limit_mb {
+			instances.set_memory_limit(limit);
+		}
 		let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
 		content.set_server_activity(Arc::clone(&instances) as Arc<dyn ServerActivity>);
 		let secrets = SecretBox::load_or_create(paths.data_dir())?;

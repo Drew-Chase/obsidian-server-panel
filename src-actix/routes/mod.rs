@@ -15,6 +15,7 @@ pub mod databases;
 pub mod files;
 pub mod health;
 pub mod https;
+pub mod hosting;
 pub mod imports;
 pub mod instances;
 pub mod logs;
@@ -75,6 +76,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(database::configure)
 			.configure(databases::configure)
 			.configure(loaders::configure)
+			.configure(hosting::configure)
 			.configure(instances::configure)
 			.configure(files::configure)
 			.configure(logs::configure)

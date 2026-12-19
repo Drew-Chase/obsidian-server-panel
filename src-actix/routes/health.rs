@@ -25,6 +25,9 @@ pub struct HealthResponse {
 	pub sftp_port: Option<u16>,
 	pub sftp_running: bool,
 	pub updater_enabled: bool,
+	/// The panel runs in a hosting account, behind the host agent.
+	pub hosted: bool,
+	pub hosting: Option<crate::hosting::HostingInfo>,
 	/// Changes whenever the panel restarts.
 	pub started_at: DateTime<Utc>,
 }
@@ -52,6 +55,8 @@ pub async fn health(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
 		sftp_port: (state.config.sftp_port != 0).then_some(state.config.sftp_port),
 		sftp_running: crate::sftp_supervisor::is_running(),
 		updater_enabled: cfg!(feature = "updater"),
+		hosted: state.instances.is_hosted(),
+		hosting: crate::hosting::info(&state),
 		started_at: *STARTED_AT,
 	}))
 }

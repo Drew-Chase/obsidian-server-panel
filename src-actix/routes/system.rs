@@ -1,6 +1,9 @@
 use actix_web::{HttpResponse, get, web};
 use futures_util::future::try_join_all;
 use obsidian_auth::Permission;
+use std::path::PathBuf;
+
+use obsidian_common::quota;
 use obsidian_common::{DiskLevel, InstanceId, Volume};
 use obsidian_java::{MemoryAdvice, MemoryPlan, assess_memory};
 use serde::{Deserialize, Serialize};
@@ -25,6 +28,8 @@ pub struct MemoryLimits {
 	pub total_mb: u64,
 	pub usable_mb: u64,
 	pub recommended_mb: u64,
+	/// The most heap a server of the caller may get under the panel's and their own memory limits. `null` for no limit.
+	pub heap_limit_mb: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -37,7 +42,7 @@ fn limits(total_bytes: u64) -> MemoryLimits {
 	let total_mb = total_bytes / MB;
 	let usable_mb = total_mb.saturating_sub(OS_RESERVE_MB);
 	let recommended_mb = (usable_mb * RECOMMENDED_SHARE_PERCENT / 100).min(RECOMMENDED_CAP_MB);
-	MemoryLimits { total_mb, usable_mb, recommended_mb }
+	MemoryLimits { total_mb, usable_mb, recommended_mb, heap_limit_mb: None }
 }
 
 fn host_limits() -> ApiResult<MemoryLimits> {
@@ -53,8 +58,13 @@ fn host_limits() -> ApiResult<MemoryLimits> {
 	responses((status = 200, description = "Memory the host has and the limits a server should respect", body = MemoryLimits))
 )]
 #[get("/system/memory")]
-pub async fn memory_limits(_user: AuthUser, _state: web::Data<AppState>) -> ApiResult<HttpResponse> {
-	Ok(HttpResponse::Ok().json(host_limits()?))
+pub async fn memory_limits(user: AuthUser, state: web::Data<AppState>) -> ApiResult<HttpResponse> {
+	let mut limits = host_limits()?;
+	limits.heap_limit_mb = state.instances.heap_ceiling(user.id).await?;
+	if let Some(ceiling) = limits.heap_limit_mb {
+		limits.recommended_mb = limits.recommended_mb.min(u64::from(ceiling));
+	}
+	Ok(HttpResponse::Ok().json(limits))
 }
 
 #[utoipa::path(
@@ -117,6 +127,24 @@ pub struct DiskView {
 	pub warn_gb: u64,
 	pub volumes: Vec<VolumeView>,
 	pub instances: Vec<InstanceDisk>,
+	/// Disk quotas that cover the caller's servers, or every quota for administrators. Usage is measured every few minutes.
+	pub quotas: Vec<QuotaView>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QuotaView {
+	pub label: String,
+	pub limit_bytes: u64,
+	pub used_bytes: u64,
+}
+
+fn quota_views(user: &AuthUser, dirs: &[PathBuf]) -> Vec<QuotaView> {
+	let dirs: Vec<PathBuf> = dirs.iter().map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.clone())).collect();
+	quota::current()
+		.into_iter()
+		.filter(|scope| user.is_admin || scope.roots.iter().any(|root| dirs.iter().any(|dir| dir.starts_with(root))))
+		.map(|scope| QuotaView { label: scope.label, limit_bytes: scope.limit, used_bytes: scope.used })
+		.collect()
 }
 
 fn volume_view(volume: Volume, admin: bool) -> VolumeView {
@@ -160,6 +188,7 @@ pub async fn disk_usage(state: web::Data<AppState>, user: AuthUser) -> ApiResult
 	Ok(HttpResponse::Ok().json(DiskView {
 		warn_gb: disk_warn_gb(&state).await?,
 		volumes: volumes.into_iter().map(|volume| volume_view(volume, user.is_admin)).collect(),
+		quotas: quota_views(&user, &instances.iter().map(|instance| instance.directory.clone()).collect::<Vec<_>>()),
 		instances: usage,
 	}))
 }

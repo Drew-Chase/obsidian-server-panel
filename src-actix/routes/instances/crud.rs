@@ -1,10 +1,11 @@
-use actix_web::{HttpResponse, delete, get, patch, post, web};
+use actix_web::http::Uri;
+use actix_web::{HttpRequest, HttpResponse, delete, get, patch, post, web};
 use futures_util::future::try_join_all;
 use obsidian_activity::{Action, Actor, NewActivity};
 use obsidian_auth::{AuthUser as User, Permission};
 use obsidian_backups::ServerRecord;
 use obsidian_common::{CommonError, InstanceId};
-use obsidian_instances::{CreateInstance, Instance, Suspension, UpdateInstance};
+use obsidian_instances::{CreateInstance, Instance, JoinHost, Suspension, UpdateInstance};
 use serde::Deserialize;
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
@@ -12,6 +13,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::dto::InstanceView;
 use crate::auth::{AuthUser, refuse_limited_token};
 use crate::error::{ApiError, ApiResult};
+use crate::routes::auth::support::request_host;
 use crate::state::AppState;
 
 async fn access(state: &AppState, user: &User, id: InstanceId, required: Permission) -> ApiResult<Permission> {
@@ -25,19 +27,28 @@ async fn access(state: &AppState, user: &User, id: InstanceId, required: Permiss
 	Ok(granted)
 }
 
-async fn view(state: &AppState, instance: Instance, permissions: Permission) -> ApiResult<InstanceView> {
+async fn view(state: &AppState, req: &HttpRequest, instance: Instance, permissions: Permission) -> ApiResult<InstanceView> {
 	let suspension = state.instances.suspension(instance.id).await?;
-	view_with(state, instance, permissions, suspension).await
+	view_with(state, join_host(state, req).as_ref(), instance, permissions, suspension).await
+}
+
+/// The host players join a self-hosted panel's servers at: the public URL's, else the one this request came to.
+fn join_host(state: &AppState, req: &HttpRequest) -> Option<JoinHost> {
+	let public = state.public_url.get().and_then(|url| Some(url.parse::<Uri>().ok()?.authority()?.as_str().to_owned()));
+	JoinHost::from_authority(&public.unwrap_or_else(|| request_host(req)))
 }
 
 async fn view_with(
 	state: &AppState,
+	host: Option<&JoinHost>,
 	instance: Instance,
 	permissions: Permission,
 	suspension: Option<Suspension>,
 ) -> ApiResult<InstanceView> {
 	let status = state.instances.status(instance.id).await?;
-	Ok(InstanceView { instance, status, permissions: permissions.names(), suspension })
+	let join_address = state.instances.join_address(&instance, host).await?;
+	let route = state.instances.route_state(&instance.slug);
+	Ok(InstanceView { instance, status, permissions: permissions.names(), suspension, join_address, route })
 }
 
 #[utoipa::path(
@@ -47,14 +58,15 @@ async fn view_with(
 	responses((status = 200, description = "Instances the caller can access, with the caller's permissions", body = [InstanceView]))
 )]
 #[get("/instances")]
-pub async fn list_instances(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
+pub async fn list_instances(state: web::Data<AppState>, user: AuthUser, req: HttpRequest) -> ApiResult<HttpResponse> {
+	let host = join_host(&state, &req);
 	let instances = state.instances.list_for(user.id).await?;
 	let suspensions = state.instances.suspensions().await?;
 	let mut views = try_join_all(instances.into_iter().map(|instance| {
 		let suspension = suspensions.get(&instance.id).cloned();
 		async {
 			let permissions = state.auth.instance_permission(&user, instance.id).await?;
-			view_with(&state, instance, permissions, suspension).await
+			view_with(&state, host.as_ref(), instance, permissions, suspension).await
 		}
 	}))
 	.await?;
@@ -77,13 +89,15 @@ pub async fn list_instances(state: web::Data<AppState>, user: AuthUser) -> ApiRe
 #[post("/instances")]
 pub async fn create_instance(
 	state: web::Data<AppState>,
+	req: HttpRequest,
 	user: AuthUser,
 	body: web::Json<CreateInstance>,
 ) -> ApiResult<HttpResponse> {
 	let instance = state.instances.create(body.into_inner(), user.id).await?;
+	crate::hosting::refresh();
 	let software = format!("{} {}", instance.loader, instance.mc_version);
 	state.activity.record(NewActivity::new(instance.id, user.actor(), Action::InstanceCreate).details(software));
-	Ok(HttpResponse::Created().json(view(&state, instance, Permission::all()).await?))
+	Ok(HttpResponse::Created().json(view(&state, &req, instance, Permission::all()).await?))
 }
 
 #[utoipa::path(
@@ -98,12 +112,13 @@ pub async fn create_instance(
 #[get("/instances/{id}")]
 pub async fn get_instance(
 	state: web::Data<AppState>,
+	req: HttpRequest,
 	user: AuthUser,
 	path: web::Path<InstanceId>,
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	let permissions = access(&state, &user, id, Permission::empty()).await?;
-	Ok(HttpResponse::Ok().json(view(&state, state.instances.get(id).await?, permissions).await?))
+	Ok(HttpResponse::Ok().json(view(&state, &req, state.instances.get(id).await?, permissions).await?))
 }
 
 #[utoipa::path(
@@ -116,6 +131,7 @@ pub async fn get_instance(
 #[patch("/instances/{id}")]
 pub async fn update_instance(
 	state: web::Data<AppState>,
+	req: HttpRequest,
 	user: AuthUser,
 	path: web::Path<InstanceId>,
 	body: web::Json<UpdateInstance>,
@@ -126,7 +142,7 @@ pub async fn update_instance(
 	let changed = changed_fields(&update);
 	let instance = state.instances.update(id, update).await?;
 	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceUpdate).details(changed));
-	Ok(HttpResponse::Ok().json(view(&state, instance, permissions).await?))
+	Ok(HttpResponse::Ok().json(view(&state, &req, instance, permissions).await?))
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
@@ -203,6 +219,7 @@ pub(crate) async fn remove_server(state: &AppState, instance: &Instance, backups
 		tracing::error!(%error, instance = id, "the server was deleted but its backups could not be handled");
 		CommonError::Other(format!("the server was deleted, but its backups could not be handled: {error}"))
 	})?;
+	crate::hosting::refresh();
 	deleted?;
 	state.activity.record(NewActivity::detached(instance.name.clone(), actor, Action::InstanceDelete));
 	Ok(())
@@ -235,6 +252,7 @@ fn server_record(instance: &Instance) -> ServerRecord {
 #[post("/instances/{id}/install")]
 pub async fn reinstall_instance(
 	state: web::Data<AppState>,
+	req: HttpRequest,
 	user: AuthUser,
 	path: web::Path<InstanceId>,
 	body: Option<web::Json<ReinstallRequest>>,
@@ -245,7 +263,7 @@ pub async fn reinstall_instance(
 	require_script_ack(&state, &user, id, acknowledged.as_deref()).await?;
 	state.instances.reinstall(id).await?;
 	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceInstall));
-	Ok(HttpResponse::Accepted().json(view(&state, state.instances.get(id).await?, permissions).await?))
+	Ok(HttpResponse::Accepted().json(view(&state, &req, state.instances.get(id).await?, permissions).await?))
 }
 
 #[derive(Debug, Default, serde::Deserialize, utoipa::ToSchema)]
@@ -320,6 +338,7 @@ pub async fn next_port(user: AuthUser, state: web::Data<AppState>) -> ApiResult<
 fn changed_fields(update: &UpdateInstance) -> String {
 	let fields = [
 		("name", update.name.is_some()),
+		("address", update.slug.is_some()),
 		("Java arguments", update.jvm_args.is_some()),
 		("server arguments", update.minecraft_args.is_some()),
 		("minimum memory", update.memory_min_mb.is_some()),

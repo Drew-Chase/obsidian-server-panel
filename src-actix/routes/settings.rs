@@ -30,6 +30,8 @@ const DISK_WARN_RANGE: RangeInclusive<u64> = 0..=100_000;
 const STOP_TIMEOUT_RANGE: RangeInclusive<u64> = 5..=600;
 const ENV_SOURCE: &str = "env";
 const PANEL_SOURCE: &str = "panel";
+/// Set by the hosting provider on a hosted panel, so read-only.
+const HOSTING_SOURCE: &str = "hosting";
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SmtpView {
@@ -246,6 +248,9 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		.upnp_default
 		.unwrap_or_else(|| stored_upnp.as_deref() == Some("true"));
 	let upnp_default_source = source(state.config.upnp_default.is_some(), stored_upnp.is_some());
+	let hosted = state.instances.is_hosted();
+	let hosting_source = || Some(HOSTING_SOURCE.to_owned());
+	let (upnp_default, upnp_default_source) = if hosted { (false, hosting_source()) } else { (upnp_default, upnp_default_source) };
 	let stop_timeout_source = source(
 		state.config.stop_timeout_secs.is_some(),
 		state.auth.setting(STOP_TIMEOUT_KEY).await?.is_some(),
@@ -268,6 +273,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 	);
 	let public_url = state.public_url.get();
 	let public_url_source = match (&state.config.public_url, &public_url) {
+		_ if hosted => hosting_source(),
 		(Some(_), _) => Some("config".to_owned()),
 		(None, Some(_)) => Some(PANEL_SOURCE.to_owned()),
 		(None, None) => None,
@@ -289,7 +295,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		smtp_source: smtp_source.map(str::to_owned),
 		backups_dir: state.backups.location().display().to_string(),
 		default_backups_dir: state.paths.backups_dir.display().to_string(),
-		backups_dir_source,
+		backups_dir_source: if hosted { hosting_source() } else { backups_dir_source },
 		activity_retention_days,
 		activity_retention_source,
 		retention: retention::view(state).await?,
@@ -339,6 +345,12 @@ pub async fn update_settings(
 	body: web::Json<SettingsUpdate>,
 ) -> ApiResult<HttpResponse> {
 	let body = body.into_inner();
+	if body.public_url.is_some() {
+		state.instances.refuse_when_hosted("the public URL")?;
+	}
+	if body.upnp_default == Some(true) {
+		state.instances.refuse_when_hosted("UPnP")?;
+	}
 	if let Some(policy) = body.two_factor_policy.filter(|_| state.config.two_factor.is_none()) {
 		state.auth.set_two_factor_policy(Some(admin.id), policy).await?;
 		crate::ws::access_changed_for_everyone(&state.bus);
@@ -375,6 +387,9 @@ pub async fn update_settings(
 			state.public_url.save(&state.auth, Some(normalize_public_url(url)?)).await?
 		}
 		None => {}
+	}
+	if body.smtp.is_some() && state.config.smtp.is_some() {
+		state.instances.refuse_when_hosted("the mail settings")?;
 	}
 	if let Some(mut smtp) = body.smtp {
 		if smtp.password.is_none() {
@@ -432,6 +447,7 @@ pub async fn change_backups_dir(
 	admin: AdminUser,
 	body: web::Json<BackupLocationUpdate>,
 ) -> ApiResult<HttpResponse> {
+	state.instances.refuse_when_hosted("the backup folder")?;
 	if state.config.backups_dir.is_some() {
 		return Err(CommonError::Conflict("OBSIDIAN_BACKUPS_DIR sets the backup folder, so it cannot be changed here".into()).into());
 	}

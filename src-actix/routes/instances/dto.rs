@@ -1,3 +1,4 @@
+use obsidian_hosting_api::RouteState;
 use obsidian_instances::{Instance, InstanceStatus, PowerAction, Suspension};
 use obsidian_net::UpnpStatus;
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,11 @@ pub struct InstanceView {
 	pub permissions: Vec<&'static str>,
 	/// Set while the server, or its owner's account, is suspended. It can't start until the suspension is lifted.
 	pub suspension: Option<Suspension>,
+	/// What players type to join: `{slug}.{account}.{domain}` on a hosted panel, else the panel's host name with the port
+	/// unless it is 25565. `null` for a server linked behind a proxy, which players join through the proxy.
+	pub join_address: Option<String>,
+	/// How the host agent routes the address, on a hosted panel once the agent has answered.
+	pub route: Option<RouteState>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

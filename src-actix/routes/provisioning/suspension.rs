@@ -68,6 +68,7 @@ pub async fn suspend_instance(
 	path: web::Path<InstanceId>,
 	body: Option<web::Json<SuspendRequest>>,
 ) -> ApiResult<HttpResponse> {
+	state.instances.refuse_when_hosted("server suspension")?;
 	let id = path.into_inner();
 	let reason = body.and_then(|body| body.into_inner().reason);
 	if state.instances.suspend(id, reason.as_deref()).await? {
