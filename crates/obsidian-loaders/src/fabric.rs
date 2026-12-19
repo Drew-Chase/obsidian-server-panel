@@ -3,10 +3,11 @@ use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 use serde::Deserialize;
 use tokio::process::Command;
 
-use crate::http::{download, get_json};
+use crate::checksum::{Algorithm, Checksum};
+use crate::http::{download, download_verified, get_json};
 use crate::progress::{Stage, run_observed};
 use crate::versions::sort_newest_first_by;
-use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, is_file, validate_version};
+use crate::{InstallRequest, LaunchSpec, LoaderBuild, SERVER_JAR, ServerLoader, cache, finalize, is_file, no_stable_build, validate_version};
 
 const QUILT_LAUNCHER: &str = "quilt-server-launch.jar";
 
@@ -24,6 +25,12 @@ struct Versioned {
 	version: String,
 	stable: Option<bool>,
 	url: Option<String>,
+	hashes: Option<Hashes>,
+}
+
+#[derive(Deserialize)]
+struct Hashes {
+	sha256: Option<String>,
 }
 
 impl Versioned {
@@ -64,12 +71,14 @@ impl Meta {
 			return Ok(version.clone());
 		}
 		let loaders = self.loader_entries(&request.mc_version).await?;
-		let preferred = loaders.iter().position(Versioned::is_stable).unwrap_or(0);
+		if loaders.is_empty() {
+			return Err(CommonError::NotFound(format!("{} loader for {}", self.kind, request.mc_version)));
+		}
 		loaders
 			.into_iter()
-			.nth(preferred)
+			.find(Versioned::is_stable)
 			.map(|loader| loader.version)
-			.ok_or_else(|| CommonError::NotFound(format!("{} loader for {}", self.kind, request.mc_version)))
+			.ok_or_else(|| no_stable_build(self.kind, &request.mc_version))
 	}
 
 	async fn install_fabric(self, request: &InstallRequest, loader: &str, stage: Stage<'_>) -> Result<LaunchSpec> {
@@ -86,9 +95,15 @@ impl Meta {
 		let installer = self.latest_installer().await?;
 		validate_version(&installer.version)?;
 		let url = installer.url.ok_or_else(|| CommonError::NotFound("quilt installer download".into()))?;
+		let checksum = installer
+			.hashes
+			.as_ref()
+			.and_then(|hashes| hashes.sha256.as_deref())
+			.map(|digest| Checksum::new(Algorithm::Sha256, digest))
+			.transpose()?;
 		let jar = request.cache_dir.join("installers").join("quilt").join(format!("{}.jar", installer.version));
 		if !is_file(&jar).await {
-			download(&url, &jar, stage.part(0.0, 0.2), "Downloading Quilt installer").await?;
+			download_verified(&url, &jar, checksum.as_ref(), stage.part(0.0, 0.2), "Downloading Quilt installer").await?;
 		}
 
 		tokio::fs::create_dir_all(&request.instance_dir).await?;
@@ -121,11 +136,18 @@ impl ServerLoader for Meta {
 		cache::versions(format!("{}:mc", self.kind), async move { meta.game_versions().await }).await
 	}
 
-	async fn loader_versions(&self, mc_version: &str) -> Result<Vec<String>> {
+	async fn loader_builds(&self, mc_version: &str) -> Result<Vec<LoaderBuild>> {
 		validate_version(mc_version)?;
 		let (meta, mc) = (*self, mc_version.to_owned());
-		cache::versions(format!("{}:loader:{mc}", self.kind), async move {
-			Ok(meta.loader_entries(&mc).await?.into_iter().map(|loader| loader.version).collect())
+		cache::builds(format!("{}:loader:{mc}", self.kind), async move {
+			let loaders = meta.loader_entries(&mc).await?;
+			Ok(loaders
+				.into_iter()
+				.map(|loader| {
+					let stable = loader.is_stable();
+					LoaderBuild::new(loader.version, stable)
+				})
+				.collect())
 		})
 		.await
 	}

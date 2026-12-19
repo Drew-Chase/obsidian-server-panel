@@ -9,7 +9,7 @@ use piston_mc::version_manifest::VersionManifest;
 
 use crate::progress::Stage;
 use crate::retry::{lookup, piston_download};
-use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, unshare_error, validate_version};
+use crate::{InstallRequest, LaunchSpec, LoaderBuild, SERVER_JAR, ServerLoader, cache, finalize, unshare_error, validate_version};
 
 const INDEX_TTL: Duration = Duration::from_secs(15 * 60);
 
@@ -63,7 +63,7 @@ impl ServerLoader for Vanilla {
 		.await
 	}
 
-	async fn loader_versions(&self, _mc_version: &str) -> Result<Vec<String>> {
+	async fn loader_builds(&self, _mc_version: &str) -> Result<Vec<LoaderBuild>> {
 		Ok(Vec::new())
 	}
 

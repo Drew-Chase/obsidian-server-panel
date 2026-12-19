@@ -1,5 +1,6 @@
 mod buildtools;
 mod cache;
+mod checksum;
 mod custom;
 mod fabric;
 mod forge;
@@ -21,7 +22,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 
-pub use http::{fetch_file, get_json};
+pub use checksum::{Algorithm, Checksum};
+pub use http::{fetch_file, fetch_verified, get_json};
 pub use progress::Stage;
 pub use retry::{http_client, lookup, piston_download, with_retries};
 pub use vanilla::version_manifest;
@@ -56,6 +58,23 @@ impl LaunchSpec {
 	}
 }
 
+/// A loader build the upstream does not call stable (alpha, beta, experimental) is never picked unless the user names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoaderBuild {
+	pub version: String,
+	pub stable: bool,
+}
+
+impl LoaderBuild {
+	pub fn new(version: impl Into<String>, stable: bool) -> Self {
+		Self { version: version.into(), stable }
+	}
+
+	pub fn stable(version: impl Into<String>) -> Self {
+		Self::new(version, true)
+	}
+}
+
 #[async_trait]
 pub trait ServerLoader: Send + Sync {
 	fn kind(&self) -> Loader;
@@ -63,7 +82,11 @@ pub trait ServerLoader: Send + Sync {
 	async fn mc_versions_with_snapshots(&self) -> Result<Vec<String>> {
 		self.mc_versions().await
 	}
-	async fn loader_versions(&self, mc_version: &str) -> Result<Vec<String>>;
+	/// Every build for the Minecraft version, newest first, unstable ones included.
+	async fn loader_builds(&self, mc_version: &str) -> Result<Vec<LoaderBuild>>;
+	async fn loader_versions(&self, mc_version: &str) -> Result<Vec<String>> {
+		Ok(self.loader_builds(mc_version).await?.into_iter().map(|build| build.version).collect())
+	}
 	async fn install(&self, request: &InstallRequest, task: &TaskHandle) -> Result<LaunchSpec>;
 }
 
@@ -128,4 +151,10 @@ pub fn unshare_error(error: Arc<CommonError>) -> CommonError {
 		CommonError::Unavailable(message) => CommonError::Unavailable(message.clone()),
 		other => CommonError::Other(other.to_string()),
 	})
+}
+
+pub(crate) fn no_stable_build(kind: Loader, mc_version: &str) -> CommonError {
+	CommonError::NotFound(format!(
+		"{kind} has no stable build for Minecraft {mc_version}; choose one of its unstable builds explicitly"
+	))
 }

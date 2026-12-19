@@ -3,14 +3,16 @@ use std::process::Stdio;
 
 use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished};
+use serde::Deserialize;
 use tokio::process::Command;
 
-use crate::http::{download, get_text};
+use crate::checksum::Checksum;
+use crate::http::{download_verified, get_json, get_text};
 use crate::progress::{Stage, run_observed};
 use crate::versions::{parse_spigot_index, validate_version};
-use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, cache, finalize, is_file, upstream};
+use crate::{InstallRequest, LaunchSpec, LoaderBuild, SERVER_JAR, ServerLoader, cache, finalize, is_file, upstream};
 
-const BUILD_TOOLS_URL: &str = "https://github.com/SpigotMC/BuildTools/releases/latest/download/BuildTools.jar";
+const BUILD_TOOLS_RELEASE: &str = "https://api.github.com/repos/SpigotMC/BuildTools/releases/latest";
 const VERSIONS_URL: &str = "https://hub.spigotmc.org/versions/";
 const BUILD_TOOLS_JAR: &str = "BuildTools.jar";
 
@@ -50,10 +52,32 @@ impl BuildTools {
 	}
 }
 
+#[derive(Deserialize)]
+struct Release {
+	assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+	name: String,
+	browser_download_url: String,
+	digest: Option<String>,
+}
+
 async fn ensure_build_tools(cache_dir: &Path, stage: Stage<'_>) -> Result<PathBuf> {
 	let jar = cache_dir.join("buildtools").join(BUILD_TOOLS_JAR);
 	if !is_file(&jar).await {
-		download(BUILD_TOOLS_URL, &jar, stage, "Downloading BuildTools").await?;
+		let release: Release = get_json(BUILD_TOOLS_RELEASE).await?;
+		let asset = release
+			.assets
+			.into_iter()
+			.find(|asset| asset.name == BUILD_TOOLS_JAR)
+			.ok_or_else(|| CommonError::NotFound("the BuildTools release has no BuildTools.jar".into()))?;
+		let checksum = asset.digest.as_deref().map(Checksum::parse_prefixed).transpose()?;
+		if checksum.is_none() {
+			tracing::warn!("GitHub publishes no checksum for BuildTools.jar, so it is not verified");
+		}
+		download_verified(&asset.browser_download_url, &jar, checksum.as_ref(), stage, "Downloading BuildTools").await?;
 	}
 	Ok(jar)
 }
@@ -79,7 +103,7 @@ impl ServerLoader for BuildTools {
 		.await
 	}
 
-	async fn loader_versions(&self, mc_version: &str) -> Result<Vec<String>> {
+	async fn loader_builds(&self, mc_version: &str) -> Result<Vec<LoaderBuild>> {
 		validate_version(mc_version)?;
 		Ok(Vec::new())
 	}

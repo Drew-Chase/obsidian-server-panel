@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 
-use crate::{InstallRequest, LaunchSpec, SERVER_JAR, ServerLoader, finalize, is_file};
+use crate::{InstallRequest, LaunchSpec, LoaderBuild, SERVER_JAR, ServerLoader, finalize, is_file};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Custom;
@@ -16,7 +16,7 @@ impl ServerLoader for Custom {
 		Ok(Vec::new())
 	}
 
-	async fn loader_versions(&self, _mc_version: &str) -> Result<Vec<String>> {
+	async fn loader_builds(&self, _mc_version: &str) -> Result<Vec<LoaderBuild>> {
 		Ok(Vec::new())
 	}
 

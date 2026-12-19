@@ -4,11 +4,12 @@ use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 use tokio::process::Command;
 
-use crate::http::{download, get_text};
+use crate::checksum::maven_sidecar;
+use crate::http::{download_verified, get_text};
 use crate::progress::{Stage, run_observed};
 use crate::versions::{neoforge_minecraft_version, parse_maven_versions, sort_newest_first, validate_version};
 use crate::zlib;
-use crate::{InstallRequest, LaunchSpec, ServerLoader, cache, finalize, is_file};
+use crate::{InstallRequest, LaunchSpec, LoaderBuild, ServerLoader, cache, finalize, is_file, no_stable_build};
 
 pub const FORGE: Installer = Installer {
 	kind: Loader::Forge,
@@ -25,6 +26,11 @@ pub const NEOFORGE: Installer = Installer {
 	artifact: "neoforge",
 	scheme: Scheme::NeoForge,
 };
+
+fn is_stable_release(version: &str) -> bool {
+	let version = version.to_ascii_lowercase();
+	!["alpha", "beta", "snapshot"].iter().any(|marker| version.contains(marker))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Scheme {
@@ -65,13 +71,15 @@ impl Installer {
 				Ok(version.clone())
 			}
 			None => {
-				let versions = self.loader_versions(&request.mc_version).await?;
-				versions
-					.iter()
-					.find(|version| !version.ends_with("-beta"))
-					.or(versions.first())
-					.cloned()
-					.ok_or_else(|| CommonError::NotFound(format!("{} build for {}", self.kind, request.mc_version)))
+				let builds = self.loader_builds(&request.mc_version).await?;
+				if builds.is_empty() {
+					return Err(CommonError::NotFound(format!("{} build for {}", self.kind, request.mc_version)));
+				}
+				builds
+					.into_iter()
+					.find(|build| build.stable)
+					.map(|build| build.version)
+					.ok_or_else(|| no_stable_build(self.kind, &request.mc_version))
 			}
 		}
 	}
@@ -125,12 +133,15 @@ impl ServerLoader for Installer {
 		.await
 	}
 
-	async fn loader_versions(&self, mc_version: &str) -> Result<Vec<String>> {
+	async fn loader_builds(&self, mc_version: &str) -> Result<Vec<LoaderBuild>> {
 		validate_version(mc_version)?;
 		let installer = *self;
 		let mc = mc_version.to_owned();
-		cache::versions(format!("{}:loader:{mc}", self.kind), async move { installer.loader_versions_for(&mc).await })
-			.await
+		cache::builds(format!("{}:loader:{mc}", self.kind), async move {
+			let versions = installer.loader_versions_for(&mc).await?;
+			Ok(versions.into_iter().map(|version| LoaderBuild::new(version.clone(), is_stable_release(&version))).collect())
+		})
+		.await
 	}
 
 	async fn install(&self, request: &InstallRequest, task: &TaskHandle) -> Result<LaunchSpec> {
@@ -144,7 +155,9 @@ impl ServerLoader for Installer {
 			.join(self.artifact)
 			.join(format!("{version}-installer.jar"));
 		if !is_file(&installer_jar).await {
-			download(&self.installer_url(&version), &installer_jar, stage.part(0.0, 0.4), "Downloading installer").await?;
+			let url = self.installer_url(&version);
+			let checksum = maven_sidecar(&url).await?;
+			download_verified(&url, &installer_jar, checksum.as_ref(), stage.part(0.0, 0.4), "Downloading installer").await?;
 		}
 
 		tokio::fs::create_dir_all(&request.instance_dir).await?;
