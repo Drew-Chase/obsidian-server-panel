@@ -7,6 +7,7 @@ use walkdir::WalkDir;
 
 use crate::archive::DELETED_DIR;
 use crate::chunks::dir_size;
+use crate::store::TEMPLATES_DIR;
 
 const REPORT_STEP: f32 = 0.005;
 
@@ -40,7 +41,8 @@ pub(crate) fn prepare(current: &Path, target: &Path, move_existing: bool) -> Res
 	Ok(target)
 }
 
-/// The folders a move carries over, relative to `root`: each server's backups and each kept set of a deleted server.
+/// The folders a move carries over, relative to `root`: each server's backups, each kept set of a deleted server and
+/// the server templates.
 fn movable_dirs(root: &Path) -> Result<Vec<PathBuf>> {
 	let mut dirs: Vec<PathBuf> = instance_dirs(root)?.iter().map(|dir| PathBuf::from(name(dir))).collect();
 	let deleted = root.join(DELETED_DIR);
@@ -51,6 +53,9 @@ fn movable_dirs(root: &Path) -> Result<Vec<PathBuf>> {
 				dirs.push(Path::new(DELETED_DIR).join(entry.file_name()));
 			}
 		}
+	}
+	if root.join(TEMPLATES_DIR).is_dir() {
+		dirs.push(PathBuf::from(TEMPLATES_DIR));
 	}
 	Ok(dirs)
 }

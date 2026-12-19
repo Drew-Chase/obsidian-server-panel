@@ -21,4 +21,5 @@ pub use model::{
 	ArchivedServer, BackupLimits, BackupPolicy, BackupQuota, BackupUsage, OverLimit, PruneReport, RetentionPolicy,
 	ServerRecord, SnapshotInfo, StoreStats, TreeEntry, UserBackupQuota,
 };
+pub use snapshot::excludes_matcher;
 pub use store::BackupStore;

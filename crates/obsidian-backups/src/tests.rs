@@ -235,3 +235,42 @@ async fn deleted_servers_keep_or_drop_their_backups() -> Result<()> {
 	assert!(store.deleted_server("1-../../x").await.is_err());
 	Ok(())
 }
+
+#[tokio::test]
+async fn templates_share_chunks_and_move_with_the_folder() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let paths = Paths::new(dir.path().join("data"))?;
+	let db = Db::open(&paths).await?;
+	let source = dir.path().join("server");
+	fs::create_dir_all(source.join("mods"))?;
+	fs::create_dir_all(source.join("world"))?;
+	let payload: Vec<u8> = (0..2_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
+	fs::write(source.join("mods/big.jar"), &payload)?;
+	fs::write(source.join("world/level.dat"), b"world")?;
+	let task = TaskRegistry::new(EventBus::new()).create("test", "test", None);
+	let store = BackupStore::open(&paths.backups_dir, db.clone()).await?;
+
+	let first = store.save_template(source.clone(), vec!["/world/".into()], &task).await?;
+	let size = store.templates_size().await?;
+	let second = store.save_template(source.clone(), Vec::new(), &task).await?;
+	assert_eq!(first.file_count, 1);
+	assert_eq!(second.file_count, 2);
+	assert!(store.templates_size().await? < size + payload.len() as u64 / 2, "the jar is stored once");
+	let mut ids = store.template_ids().await?;
+	ids.sort();
+	assert_eq!(ids, [first.id.clone(), second.id.clone()]);
+
+	let elsewhere = dir.path().join("elsewhere");
+	store.relocate(elsewhere, true, true, &task).await?;
+	let target = dir.path().join("new-server");
+	store.restore_template(&first.id, target.clone(), &task).await?;
+	assert_eq!(fs::read(target.join("mods/big.jar"))?, payload);
+	assert!(!target.join("world").exists());
+
+	store.remove_template(&second.id).await?;
+	assert_eq!(store.template_ids().await?, [first.id.as_str()]);
+	store.remove_template(&first.id).await?;
+	assert_eq!(store.templates_size().await?, 0, "removing the last template frees its chunks");
+	assert!(store.restore_template("../x", target, &task).await.is_err());
+	Ok(())
+}

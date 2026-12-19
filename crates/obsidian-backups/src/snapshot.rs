@@ -97,7 +97,7 @@ fn scan(source: &Path, excludes: &[String]) -> Result<Vec<Scanned>> {
 	Ok(scanned)
 }
 
-pub(crate) fn excludes_matcher(root: &Path, patterns: &[String]) -> Result<Gitignore> {
+pub fn excludes_matcher(root: &Path, patterns: &[String]) -> Result<Gitignore> {
 	let mut rules = GitignoreBuilder::new(root);
 	for pattern in ALWAYS_EXCLUDED.into_iter().chain(patterns.iter().map(String::as_str)) {
 		rules

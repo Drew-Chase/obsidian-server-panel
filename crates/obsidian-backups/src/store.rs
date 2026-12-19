@@ -19,6 +19,9 @@ use crate::{archive, index, relocate, restore, retention, snapshot};
 
 mod archived;
 mod quota;
+mod templates;
+
+pub(crate) use templates::TEMPLATES_DIR;
 
 pub(crate) const CHUNKS_DIR: &str = "chunks";
 pub(crate) const SNAPSHOTS_DIR: &str = "snapshots";
@@ -35,6 +38,7 @@ pub struct BackupStore {
 	locks: Arc<Mutex<HashMap<InstanceId, Locks>>>,
 	damaged: Arc<Mutex<HashMap<InstanceId, Vec<SnapshotInfo>>>>,
 	archives: Arc<Mutex<HashMap<String, Arc<RwLock<()>>>>>,
+	templates: Arc<RwLock<()>>,
 }
 
 #[derive(Clone, Default)]
@@ -71,6 +75,7 @@ impl BackupStore {
 			locks: Arc::default(),
 			damaged: Arc::default(),
 			archives: Arc::default(),
+			templates: Arc::default(),
 		};
 		store.reconcile(&root).await?;
 		Ok(store)
@@ -464,8 +469,12 @@ fn disk_locks(root: &Path) -> HashSet<(InstanceId, String)> {
 
 // Chunks a damaged manifest may still reference must survive, so nothing is swept until that snapshot is deleted.
 fn sweep(repo: &Repo) -> Result<(u64, u64)> {
-	match manifest::referenced_chunks(&repo.snapshots) {
-		Ok(referenced) => Ok(repo.chunks.sweep(&referenced)?),
+	sweep_chunks(&repo.chunks, &repo.snapshots)
+}
+
+fn sweep_chunks(chunks: &ChunkStore, snapshots: &Path) -> Result<(u64, u64)> {
+	match manifest::referenced_chunks(snapshots) {
+		Ok(referenced) => Ok(chunks.sweep(&referenced)?),
 		Err(error) => {
 			tracing::warn!(%error, "backup cleanup skipped because a manifest is damaged");
 			Ok((0, 0))
