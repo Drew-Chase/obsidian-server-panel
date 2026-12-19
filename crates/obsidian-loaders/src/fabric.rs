@@ -37,6 +37,11 @@ impl Versioned {
 	fn is_stable(&self) -> bool {
 		self.stable.unwrap_or_else(|| !self.version.contains('-'))
 	}
+
+	/// Fabric flags only its newest release as stable, so an older release without a pre-release suffix counts too.
+	fn is_stable_loader(&self) -> bool {
+		self.stable == Some(true) || !self.version.contains('-')
+	}
 }
 
 #[derive(Deserialize)]
@@ -76,7 +81,7 @@ impl Meta {
 		}
 		loaders
 			.into_iter()
-			.find(Versioned::is_stable)
+			.find(Versioned::is_stable_loader)
 			.map(|loader| loader.version)
 			.ok_or_else(|| no_stable_build(self.kind, &request.mc_version))
 	}
@@ -144,7 +149,7 @@ impl ServerLoader for Meta {
 			Ok(loaders
 				.into_iter()
 				.map(|loader| {
-					let stable = loader.is_stable();
+					let stable = loader.is_stable_loader();
 					LoaderBuild::new(loader.version, stable)
 				})
 				.collect())
@@ -161,5 +166,35 @@ impl ServerLoader for Meta {
 			_ => self.install_fabric(request, &loader, stage).await?,
 		};
 		finalize(request, spec).await
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn loaders(json: &str) -> Vec<(String, bool)> {
+		let entries: Vec<LoaderEntry> = serde_json::from_str(json).unwrap();
+		entries.into_iter().map(|entry| (entry.loader.version.clone(), entry.loader.is_stable_loader())).collect()
+	}
+
+	#[test]
+	fn older_fabric_releases_stay_stable_although_only_the_newest_is_flagged() {
+		let builds = loaders(
+			r#"[
+				{"loader": {"version": "0.20.1", "stable": true}},
+				{"loader": {"version": "0.20.0", "stable": false}},
+				{"loader": {"version": "0.10.6+build.214", "stable": false}},
+				{"loader": {"version": "0.21.0-beta.1", "stable": false}}
+			]"#,
+		);
+		let stable: Vec<bool> = builds.iter().map(|(_, stable)| *stable).collect();
+		assert_eq!(stable, vec![true, true, true, false]);
+	}
+
+	#[test]
+	fn quilt_pre_releases_are_unstable_without_a_flag() {
+		let builds = loaders(r#"[{"loader": {"version": "0.29.0"}}, {"loader": {"version": "0.30.0-beta.2"}}]"#);
+		assert_eq!(builds, vec![("0.29.0".to_owned(), true), ("0.30.0-beta.2".to_owned(), false)]);
 	}
 }

@@ -2,12 +2,12 @@
 //! lacks the older versions for macOS and Windows on ARM64.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_loaders::{Algorithm, Checksum};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 const API: &str = "https://api.adoptium.net/v3/assets/latest";
 const DOWNLOAD_SHARE: f32 = 0.9;
@@ -87,38 +87,17 @@ pub async fn download(component: &str, staging: &Path, task: Option<&TaskHandle>
 	let major = major(component).ok_or_else(|| CommonError::NotFound(format!("java runtime {component}")))?;
 	let Package { name, link, checksum } = latest(major).await?.binary.package;
 	let archive = staging.join(ARCHIVE_NAME);
-	obsidian_loaders::fetch_file(&link, &archive, |fraction| {
+	let checksum = Checksum::new(Algorithm::Sha256, &checksum)?;
+	obsidian_loaders::fetch_verified(&link, &archive, Some(&checksum), |fraction| {
 		if let Some(task) = task {
 			task.progress(fraction * DOWNLOAD_SHARE, "Downloading Java runtime");
 		}
 	})
 	.await?;
 	let files = staging.join(FILES_NAME);
-	tokio::task::spawn_blocking(move || {
-		verify(&archive, &checksum)?;
-		unpack(&archive, &files, name.ends_with(".zip"))
-	})
-	.await
-	.map_err(|error| CommonError::Other(error.to_string()))?
-}
-
-fn verify(archive: &Path, checksum: &str) -> Result<()> {
-	let mut hasher = Sha256::new();
-	let mut reader = BufReader::new(File::open(archive)?);
-	loop {
-		let read = reader.fill_buf()?;
-		if read.is_empty() {
-			break;
-		}
-		hasher.update(read);
-		let length = read.len();
-		reader.consume(length);
-	}
-	if hex::encode(hasher.finalize()).eq_ignore_ascii_case(checksum) {
-		Ok(())
-	} else {
-		Err(CommonError::Other("the downloaded Java runtime failed checksum verification".into()))
-	}
+	tokio::task::spawn_blocking(move || unpack(&archive, &files, name.ends_with(".zip")))
+		.await
+		.map_err(|error| CommonError::Other(error.to_string()))?
 }
 
 fn unpack(archive: &Path, files: &Path, zipped: bool) -> Result<PathBuf> {
@@ -162,7 +141,7 @@ mod tests {
 	}
 
 	#[test]
-	fn unpacks_the_single_top_folder_and_checks_the_hash() {
+	fn unpacks_the_single_top_folder() {
 		let dir = tempfile::tempdir().unwrap();
 		let archive = dir.path().join("archive");
 		let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(File::create(&archive).unwrap(), flate2::Compression::fast()));
@@ -174,8 +153,5 @@ mod tests {
 
 		let folder = unpack(&archive, &dir.path().join("files"), false).unwrap();
 		assert_eq!(std::fs::read(folder.join("bin/java")).unwrap(), b"java");
-		let checksum = hex::encode(Sha256::digest(std::fs::read(&archive).unwrap()));
-		verify(&archive, &checksum).unwrap();
-		assert!(verify(&archive, &"0".repeat(64)).is_err());
 	}
 }
