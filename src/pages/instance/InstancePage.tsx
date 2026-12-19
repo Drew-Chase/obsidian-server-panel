@@ -9,6 +9,7 @@ import { useMaps } from "../../api/maps";
 import { useWorldMapStatus } from "../../api/worldmap";
 import { CrashHints } from "../../components/instance/CrashHints";
 import { InstanceBannerArea, InstanceIdentity } from "../../components/instance/InstanceHero";
+import { ModpackInstallNotice } from "../../components/instance/ModpackInstallNotice";
 import { RunnerNotice } from "../../components/instance/RunnerNotice";
 import { SuspensionNotice } from "../../components/instance/SuspensionNotice";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -144,6 +145,7 @@ export function InstancePage() {
       <SuspensionNotice view={view} />
       <CrashHints status={view.status} />
       <RunnerNotice view={view} />
+      <ModpackInstallNotice view={view} />
       <div ref={setTabContent} className="flex min-h-0 flex-1 flex-col pt-6">
         <ActiveTab />
       </div>

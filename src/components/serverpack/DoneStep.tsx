@@ -1,8 +1,12 @@
 import { Icon } from "@iconify-icon/react";
+import { useState } from "react";
 import { Link } from "react-router";
 import type { ServerPackReceipt } from "../../api/serverpack";
+import { UnfinishedInstallDialog } from "../modpack/UnfinishedInstallDialog";
+import { GhostButton } from "../ui/GhostButton";
 
 export function DoneStep({ receipt }: { receipt: ServerPackReceipt }) {
+  const [reviewing, setReviewing] = useState(false);
   return (
     <div className="max-w-xl space-y-4">
       <p className="flex items-center gap-2 text-sm text-green">
@@ -16,6 +20,12 @@ export function DoneStep({ receipt }: { receipt: ServerPackReceipt }) {
           ))}
         </ul>
       )}
+      {receipt.missing > 0 && (
+        <GhostButton size="sm" onPress={() => setReviewing(true)}>
+          <Icon icon="lucide:list-checks" width={14} height={14} />
+          Add the {receipt.missing} missing {receipt.missing === 1 ? "mod" : "mods"}
+        </GhostButton>
+      )}
       <div className="flex flex-wrap items-center gap-4">
         <Link
           to={`/instances/${receipt.instance_id}/content`}
@@ -28,6 +38,7 @@ export function DoneStep({ receipt }: { receipt: ServerPackReceipt }) {
           Back to Discover
         </Link>
       </div>
+      <UnfinishedInstallDialog instanceId={reviewing ? receipt.instance_id : null} onClose={() => setReviewing(false)} />
     </div>
   );
 }

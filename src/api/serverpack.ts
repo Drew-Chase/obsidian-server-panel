@@ -50,6 +50,7 @@ export interface ServerPackReceipt {
   instance_id: number;
   included: number;
   excluded: number;
+  missing: number;
   warnings: string[];
 }
 

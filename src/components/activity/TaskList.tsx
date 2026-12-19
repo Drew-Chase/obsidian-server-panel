@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import { useDismissTask, useTasks } from "../../api/tasks";
 import { TaskCard } from "./TaskCard";
+import { UnfinishedInstallList } from "./UnfinishedInstallList";
 
 interface TaskListProps {
   onNavigate: () => void;
+  onReviewInstall: (instanceId: number) => void;
 }
 
-export function TaskList({ onNavigate }: TaskListProps) {
+export function TaskList({ onNavigate, onReviewInstall }: TaskListProps) {
   const tasks = useTasks();
   const dismiss = useDismissTask();
   const sorted = useMemo(() => [...(tasks.data ?? [])].sort((a, b) => b.id - a.id), [tasks.data]);
@@ -15,6 +17,7 @@ export function TaskList({ onNavigate }: TaskListProps) {
 
   return (
     <div className="max-h-96 overflow-y-auto">
+      <UnfinishedInstallList onReview={onReviewInstall} onNavigate={onNavigate} />
       {tasks.isError && <p className="px-4 py-8 text-center text-sm text-rose">{tasks.error.message}</p>}
       {tasks.isSuccess && sorted.length === 0 && (
         <p className="px-4 py-8 text-center text-sm text-ink-3">Long-running work appears here with live progress.</p>

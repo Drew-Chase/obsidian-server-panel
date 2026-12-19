@@ -92,6 +92,7 @@ function receiptOf(task: TaskView): ServerPackReceipt | null {
     instance_id: result.instance_id,
     included: Number(result.included ?? 0),
     excluded: Number(result.excluded ?? 0),
+    missing: Array.isArray(result.failed) ? result.failed.length : 0,
     warnings: Array.isArray(result.warnings) ? result.warnings.map(String) : [],
   };
 }

@@ -7,7 +7,9 @@ import type { PreparedServerResult, Project, ProjectVersion } from "../../api/co
 import { useInstallModpack, usePrepareServerPack } from "../../api/content";
 import { instancesKey } from "../../api/instances";
 import { useAnalyzeModpack } from "../../api/serverpack";
-import { useTaskById, type TaskView } from "../../api/tasks";
+import { useTaskById, wasCancelled, type TaskView } from "../../api/tasks";
+import { useUnfinishedInstalls } from "../../api/modpackInstalls";
+import { InstallActions } from "../modpack/InstallActions";
 import { CheckboxRow } from "../ui/CheckboxRow";
 import { ProgressBar } from "../ui/ProgressBar";
 import { GhostButton } from "../ui/GhostButton";
@@ -140,7 +142,7 @@ function OfficialPackForm({ action, onClose }: { action: ModpackAction; onClose:
             {install.error && <p className="text-sm text-rose">{install.error.message}</p>}
           </>
         )}
-        {taskId !== null && <InstallProgress task={task} />}
+        {taskId !== null && <InstallProgress task={task} action={action} onClose={onClose} />}
       </Modal.Body>
       <Modal.Footer className="flex justify-end gap-2">
         <GhostButton onPress={onClose}>{choosing ? "Cancel" : "Close"}</GhostButton>
@@ -254,11 +256,16 @@ function AnalysisProgress({ task }: { task: TaskView | undefined }) {
   );
 }
 
-function InstallProgress({ task }: { task: TaskView | undefined }) {
+function InstallProgress({ task, action, onClose }: { task: TaskView | undefined; action: ModpackAction; onClose: () => void }) {
   if (!task) return <p className="text-sm text-ink-3">Queued…</p>;
 
   if (task.status === "failed") {
-    return <p className="text-sm text-rose">{task.error ?? "The modpack install failed."}</p>;
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-rose">{task.error ?? "The modpack install failed."}</p>
+        {!wasCancelled(task) && <StoppedInstall action={action} onClose={onClose} />}
+      </div>
+    );
   }
 
   if (task.status === "finished") {
@@ -301,6 +308,27 @@ function InstallProgress({ task }: { task: TaskView | undefined }) {
     <div className="space-y-3">
       <ProgressBar value={task.progress * 100} />
       <p className="font-mono text-xs text-ink-3">{task.message || "Working…"}</p>
+    </div>
+  );
+}
+
+function StoppedInstall({ action, onClose }: { action: ModpackAction; onClose: () => void }) {
+  const installs = useUnfinishedInstalls();
+  const install = installs.data?.find(
+    (entry) =>
+      entry.platform === action.project.platform &&
+      entry.project_id === action.project.id &&
+      entry.version_id === action.version.id &&
+      entry.step !== "done",
+  );
+  if (!install) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-ink-2">
+        The server <span className="font-medium text-ink-0">{install.instance_name}</span> was kept. Resume the install, or
+        remove the server.
+      </p>
+      <InstallActions install={install} onRemoved={onClose} />
     </div>
   );
 }
