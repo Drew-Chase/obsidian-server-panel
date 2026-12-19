@@ -35,6 +35,7 @@ pub use hooks::{CrashHook, CrashOutcome, PreStartHook};
 pub use live::{ConsoleFilter, ConsoleLine};
 pub use manager::InstanceManager;
 pub use operation::{Operation, OperationLock};
+pub use ports::PortUse;
 pub use power::PowerAction;
 pub use properties::{read as read_server_properties, write as write_server_properties};
 pub use rcon_config::{

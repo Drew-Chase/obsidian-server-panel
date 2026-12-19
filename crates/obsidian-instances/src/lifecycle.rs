@@ -78,6 +78,7 @@ impl InstanceManager {
 		}
 		self.ensure_rcon_port(id).await?;
 		let instance = self.get(id).await?;
+		self.ensure_game_port(id, instance.port).await?;
 		self.reserve(id, instance.port)?;
 		if let Err(error) = self.ensure_startable(id) {
 			self.set_status(id, InstanceStatus::default());

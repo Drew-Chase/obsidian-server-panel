@@ -59,31 +59,33 @@ async fn instance_crud_round_trip() {
 	let (manager, paths, db) = open("instances-crud").await;
 	let alice = add_user(&db, "alice", 2).await;
 
+	let expected = manager.next_free_port().await.expect("next port");
 	let first = manager.create(request("First", None), alice).await.expect("create first");
-	assert_eq!(first.port, 25565);
+	assert_eq!(first.port, expected);
 	assert_eq!(first.directory, paths.instance_dir(first.id));
 	let second = manager.create(request("Second", None), alice).await.expect("create second");
-	assert_eq!(second.port, 25566);
+	assert!(second.port > first.port);
 	assert!(matches!(
 		manager.create(request("Third", None), alice).await,
 		Err(CommonError::Forbidden(_))
 	));
 
+	let target = manager.next_free_port().await.expect("free port");
 	let moved = manager
-		.update(first.id, UpdateInstance { port: Some(25567), memory_max_mb: Some(4096), ..Default::default() })
+		.update(first.id, UpdateInstance { port: Some(target), memory_max_mb: Some(4096), ..Default::default() })
 		.await
 		.expect("update");
-	assert_eq!(moved.port, 25567);
+	assert_eq!(moved.port, target);
 	assert_eq!(moved.memory_max_mb, 4096);
 	assert!(matches!(
-		manager.update(second.id, UpdateInstance { port: Some(25567), ..Default::default() }).await,
+		manager.update(second.id, UpdateInstance { port: Some(target), ..Default::default() }).await,
 		Err(CommonError::Conflict(_))
 	));
 
 	let properties = std::collections::BTreeMap::from([("motd".to_owned(), "hello".to_owned())]);
 	manager.set_properties(first.id, properties).await.expect("set properties");
 	let stored = manager.properties(first.id).await.expect("read properties");
-	assert_eq!(stored.get("server-port").map(String::as_str), Some("25567"));
+	assert_eq!(stored.get("server-port").map(String::as_str), Some(target.to_string().as_str()));
 	assert_eq!(stored.get("motd").map(String::as_str), Some("hello"));
 
 	assert_eq!(manager.list_for(alice).await.expect("list").len(), 2);

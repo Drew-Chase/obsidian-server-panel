@@ -32,6 +32,7 @@ use std::time::Duration;
 use actix_web::{App, HttpResponse, HttpServer, middleware, web};
 use clap::Parser;
 use color_eyre::Result;
+use obsidian_instances::PortUse;
 use serde_json::json;
 use tokio::sync::oneshot;
 use tracing::{debug, info};
@@ -130,6 +131,8 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let (sftp_ip, sftp_port): (IpAddr, u16) = (config.bind.parse()?, config.sftp_port);
 	let state = AppState::new(config).await?;
 	routes::settings::seed_from_config(&state).await?;
+	state.instances.reserve_system_ports(&[(PortUse::Panel, port), (PortUse::Sftp, sftp_port)]).await?;
+	state.instances.reconcile_ports().await;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
 	state.db.spawn_daily_copies();
 	announce_recovery(&state).await;
