@@ -47,8 +47,8 @@ export function ExtraPortRow({ instanceId, port, canEdit, overview }: ExtraPortR
   const error = update.error ?? remove.error;
 
   if (editing) {
-    const portError = draftPortError(editing, false) ?? rangeError(Number(editing.port), overview);
     const patch = changes(port, editing);
+    const portError = draftPortError(editing, false) ?? (patch.port === undefined ? null : rangeError(Number(editing.port), overview));
     const valid = editing.name.trim().length > 0 && !portError;
     const save = () => {
       if (Object.keys(patch).length === 0) return setEditing(null);
