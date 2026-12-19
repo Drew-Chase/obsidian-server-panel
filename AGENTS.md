@@ -261,6 +261,7 @@ Examples of what to record:
     `RunnerVersion::restart_suggested` then shows a restart notice on the
     instance page. Docker upgrades stop every server first, so only self-update
     and manual binary swaps leave older runners behind.
+- **Launch arguments:** `obsidian-instances/src/args.rs` splits JVM and Minecraft arguments with `shlex` (shell quoting). Saves reject unclosed quotes, launches fall back to whitespace splitting for old values, and `POST /instances/{id}/launch-preview` feeds the General settings preview. `quotes.ts` mirrors the quote check in the browser.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

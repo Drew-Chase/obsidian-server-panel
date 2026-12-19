@@ -388,3 +388,20 @@ export function useRemoveBanner(id: number) {
     onSuccess: () => invalidateInstanceViews(queryClient, id),
   });
 }
+
+export interface LaunchPreviewInput {
+  jvm_args: string;
+  minecraft_args: string;
+  memory_min_mb: number;
+  memory_max_mb: number;
+}
+
+export function useLaunchPreview(id: number, input: LaunchPreviewInput, enabled = true) {
+  return useQuery({
+    queryKey: ["instances", id, "launch-preview", input],
+    queryFn: () => api.post<{ command: string }>(`/instances/${id}/launch-preview`, input),
+    enabled: enabled && isInstanceId(id),
+    retry: false,
+    placeholderData: (previous) => previous,
+  });
+}

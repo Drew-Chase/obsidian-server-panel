@@ -235,6 +235,7 @@ impl InstanceManager {
 		let memory_min = patch.memory_min_mb.unwrap_or(current.memory_min_mb);
 		let memory_max = patch.memory_max_mb.unwrap_or(current.memory_max_mb);
 		validate_memory(memory_min, memory_max)?;
+		crate::args::validate(patch.jvm_args.as_deref().unwrap_or_default(), patch.minecraft_args.as_deref().unwrap_or_default())?;
 		let reset_java = software
 			.as_ref()
 			.is_some_and(|change| change.mc_version != current.mc_version)

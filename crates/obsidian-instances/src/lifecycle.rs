@@ -28,12 +28,12 @@ const CRASH_TAIL_LINES: usize = 300;
 
 fn jvm_arguments(instance: &Instance) -> Vec<String> {
 	let mut args = vec![format!("-Xms{}M", instance.memory_min_mb), format!("-Xmx{}M", instance.memory_max_mb)];
-	args.extend(instance.jvm_args.split_whitespace().map(str::to_owned));
+	args.extend(crate::args::parse_lenient(&instance.jvm_args));
 	args
 }
 
-fn minecraft_arguments(instance: &Instance) -> impl Iterator<Item = String> + '_ {
-	instance.minecraft_args.split_whitespace().map(str::to_owned)
+fn minecraft_arguments(instance: &Instance) -> Vec<String> {
+	crate::args::parse_lenient(&instance.minecraft_args)
 }
 
 fn pid_file_instance(path: &std::path::Path) -> Option<InstanceId> {

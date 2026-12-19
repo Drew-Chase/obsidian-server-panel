@@ -23,6 +23,7 @@ obsidian-net = { workspace = true }
 obsidian-rcon = { workspace = true }
 obsidian-runner = { workspace = true }
 regex = "1"
+shlex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }

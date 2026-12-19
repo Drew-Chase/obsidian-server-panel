@@ -1,9 +1,11 @@
+mod args;
 mod banner;
 mod crash;
 pub mod file_search;
 mod hooks;
 mod icon;
 mod install;
+mod launch_preview;
 mod lifecycle;
 mod live;
 mod manager;

@@ -34,6 +34,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/Drew-Chase/obsidian-server-panel"
 
 [workspace.dependencies]
+shlex = "1"
 obsidian-common = { path = "crates/obsidian-common" }
 obsidian-db = { path = "crates/obsidian-db" }
 obsidian-auth = { path = "crates/obsidian-auth" }

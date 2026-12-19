@@ -9,6 +9,8 @@ import { isMemoryRange, isPortValid } from "../create/draft";
 import { useMemoryLimits } from "../../../api/system";
 import { MemoryRange } from "../../ui/MemoryRange";
 import { mergeEdits } from "../../ui/mergeEdits";
+import { LaunchPreview } from "./LaunchPreview";
+import { quotesError } from "./quotes";
 
 interface Form {
   name: string;
@@ -75,7 +77,8 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const dirty = Object.keys(patch).length > 0;
   const memoryOk = memoryValid(form);
   const portOk = form.port !== "" && isPortValid(form.port);
-  const valid = form.name.trim().length > 0 && portOk && memoryOk;
+  const argsError = quotesError(form.jvmArgs) ?? quotesError(form.minecraftArgs);
+  const valid = form.name.trim().length > 0 && portOk && memoryOk && !argsError;
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
   const memory = useMemoryLimits();
   const memoryMin = Number(form.memoryMinMb);
@@ -127,7 +130,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           rows={3}
           value={form.jvmArgs}
           onChange={(value) => set("jvmArgs", value)}
-          hint="Extra flags passed to Java before the server jar."
+          hint={quotesError(form.jvmArgs) ?? "Extra flags passed to Java before the server jar. Quote values that contain spaces."}
         />
         <FormField
           label="Minecraft arguments"
@@ -135,7 +138,12 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           rows={2}
           value={form.minecraftArgs}
           onChange={(value) => set("minecraftArgs", value)}
-          hint="Arguments passed to the server after the jar. Defaults to --nogui."
+          hint={quotesError(form.minecraftArgs) ?? "Arguments passed to the server after the jar. Defaults to --nogui."}
+        />
+        <LaunchPreview
+          id={view.id}
+          isValid={!argsError && memoryOk}
+          input={{ jvm_args: form.jvmArgs, minecraft_args: form.minecraftArgs, memory_min_mb: memoryMin, memory_max_mb: memoryMax }}
         />
         <SwitchRow
           label="Start automatically"
