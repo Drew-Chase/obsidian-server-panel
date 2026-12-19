@@ -149,8 +149,10 @@ Examples of what to record:
   - The theme is `.os-scrollbar.os-theme-obsidian` in `src/css/index.css`. The
     double class is required, because the library's own defaults load later.
 - **Bundled icons:** `vite-icons.ts` scans `src/` for `"lucide:name"` and `"simple-icons:name"` string literals and
-  emits them through `virtual:bundled-icons` (imported in `main.tsx`), with the Iconify API disabled. Icon names
-  must be literals, and an unknown name fails the build. Another collection needs adding to `COLLECTIONS`.
+  emits them through `virtual:bundled-icons` (imported in `main.tsx`). It clears iconify-icon's API module, so a
+  name missing from the bundle renders nothing instead of fetching. Icon names must be literals, and an unknown name
+  fails the build. Another collection needs adding to `COLLECTIONS`. The Dockerfile copies `vite-icons.ts` into the
+  frontend stage.
 - **Smooth scroll:** `src/components/layout/SmoothScroll.tsx` (Lenis).
   - Areas that must keep native wheel behaviour carry `data-native-scroll`.
   - Programmatic scrolls inside Lenis wrappers use `lenis.scrollTo`.
