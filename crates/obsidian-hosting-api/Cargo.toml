@@ -1,0 +1,16 @@
+[package]
+name = "obsidian-hosting-api"
+version = "0.0.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+utoipa = { workspace = true }
+thiserror = { workspace = true }
+rustrict = { version = "0.7", default-features = false, features = ["censor"] }
+slug = "0.1"
+
+[dev-dependencies]
+serde_json = { workspace = true }
