@@ -1,7 +1,10 @@
 import { Button, Modal, type UseOverlayStateReturn } from "@heroui/react";
 import { useState, type FormEvent } from "react";
 import type { UserProfile } from "../../api/auth";
+import { useSaveUserBackupLimits, useUserBackupQuota, type BackupLimits } from "../../api/backupLimits";
 import { useCreateUser, useDeleteUser, useSetUserPassword, useUpdateUser } from "../../api/users";
+import { LimitFields } from "../../components/backups/LimitFields";
+import { parseLimits, toLimitsDraft } from "../../components/backups/limits";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { FormField } from "../account/FormField";
@@ -9,6 +12,8 @@ import { SwitchRow } from "../../components/ui/SwitchRow";
 import { errorMessage } from "../account/errorMessage";
 import { formatRange, parseRange, sameRange, useSetPortRange, useUserPorts, type PortMove } from "../../api/ports";
 import { PortMoves, PortRangeField } from "./PortRangeField";
+
+const UNLIMITED: BackupLimits = { max_count: null, max_bytes: null };
 
 interface UserDialogProps {
   state: UseOverlayStateReturn;
@@ -26,12 +31,29 @@ export function UserDialog({ state, user }: UserDialogProps) {
                 {user ? `Edit ${user.username}` : "New user"}
               </Modal.Heading>
             </Modal.Header>
-            <UserForm key={user?.id ?? "new"} user={user} onClose={state.close} />
+            <UserFormLoader key={user?.id ?? "new"} user={user} onClose={state.close} />
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
     </Modal>
   );
+}
+
+function UserFormLoader({ user, onClose }: { user: UserProfile | null; onClose: () => void }) {
+  const quota = useUserBackupQuota(user?.id);
+  if (!user) return <UserForm user={null} backupLimits={UNLIMITED} onClose={onClose} />;
+  if (!quota.data) {
+    return (
+      <Modal.Body>
+        {quota.isError ? (
+          <p className="text-sm text-rose">{quota.error.message}</p>
+        ) : (
+          <div className="h-40 animate-shimmer rounded-control bg-raised" />
+        )}
+      </Modal.Body>
+    );
+  }
+  return <UserForm user={user} backupLimits={quota.data.limits} onClose={onClose} />;
 }
 
 function parseLimit(value: string): number | undefined | null {
@@ -41,23 +63,32 @@ function parseLimit(value: string): number | undefined | null {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
-function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => void }) {
+interface UserFormProps {
+  user: UserProfile | null;
+  backupLimits: BackupLimits;
+  onClose: () => void;
+}
+
+function UserForm({ user, backupLimits, onClose }: UserFormProps) {
   const create = useCreateUser();
   const update = useUpdateUser();
   const remove = useDeleteUser();
   const setUserPassword = useSetUserPassword();
   const setPortRange = useSetPortRange();
   const ports = useUserPorts(user?.id ?? null);
+  const saveBackupLimits = useSaveUserBackupLimits();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(user?.is_admin ?? false);
   const [limit, setLimit] = useState(user ? String(user.instance_limit) : "");
+  const [backups, setBackups] = useState(() => toLimitsDraft(backupLimits));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [rangeText, setRangeText] = useState<string | null>(null);
   const [moved, setMoved] = useState<PortMove[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const saving = create.isPending || update.isPending || setUserPassword.isPending || setPortRange.isPending;
+  const saving =
+    create.isPending || update.isPending || setUserPassword.isPending || setPortRange.isPending || saveBackupLimits.isPending;
   const currentRange = ports.data?.range ?? null;
   const rangeValue = rangeText ?? (currentRange ? formatRange(currentRange).replace("–", "-") : "");
   const parsedRange = parseRange(rangeValue);
@@ -75,6 +106,12 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
       return;
     }
     const range = parsedRange === "none" ? null : parsedRange;
+    const limits = parseLimits(backups);
+    if (typeof limits === "string") {
+      setError(limits);
+      return;
+    }
+    const limitsChanged = JSON.stringify(limits) !== JSON.stringify(backupLimits);
     setError(null);
     try {
       if (user) {
@@ -83,6 +120,7 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
           body: { email: email.trim(), is_admin: isAdmin, instance_limit: instanceLimit },
         });
         if (password) await setUserPassword.mutateAsync({ id: user.id, password });
+        if (limitsChanged) await saveBackupLimits.mutateAsync({ userId: user.id, limits });
         if (!ports.data?.pinned && !sameRange(range, currentRange)) {
           const change = await setPortRange.mutateAsync({ id: user.id, range });
           if (change.moved.length > 0) {
@@ -99,6 +137,7 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
           instance_limit: instanceLimit,
         });
         if (range) await setPortRange.mutateAsync({ id: created.id, range });
+        if (limitsChanged) await saveBackupLimits.mutateAsync({ userId: created.id, limits });
       }
       onClose();
     } catch (err) {
@@ -163,6 +202,15 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
           placeholder="Server default"
           description="How many instances this user may create. Leave blank for the default."
         />
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-ink-2">Backup limits</p>
+          <LimitFields
+            draft={backups}
+            onChange={setBackups}
+            countDescription="Across every server this user owns. Blank for no limit."
+            sizeDescription="Space on disk after deduplication. Blank for no limit."
+          />
+        </div>
         <SwitchRow
           label="Administrator"
           description="Administrators manage users, settings and every instance."
