@@ -1,4 +1,5 @@
 import { Icon } from "@iconify-icon/react";
+import { useBuildChoiceRequired } from "../../../api/loaders";
 import { useAvailableJava, useJavaRequirement, useJavaRuntimes } from "../../../api/java";
 import { useNextPort } from "../../../api/system";
 import { CheckboxRow } from "../../ui/CheckboxRow";
@@ -41,10 +42,11 @@ export function CreateSummary({ draft, onEula, onCreate, isPending, error }: Cre
   const java = useJavaLabel(draft);
   const nextPort = useNextPort(true).data?.port;
   const meta = draft.loader ? LOADER_META[draft.loader] : null;
-  const missing = missingField(draft);
+  const buildChoiceRequired = useBuildChoiceRequired(draft.loader, draft.mcVersion, draft.loaderVersion);
+  const missing = missingField(draft) ?? (buildChoiceRequired ? "Choose a loader build. None is stable for this version." : null);
   const rows: [string, string][] = [
     ["Minecraft", draft.mcVersion ?? "—"],
-    ["Loader", draft.loaderVersion ?? (draft.loader === "vanilla" ? "None" : "Latest")],
+    ["Loader", draft.loaderVersion ?? (draft.loader === "vanilla" ? "None" : "Latest stable")],
     ["Java", java],
     ["Memory", `${formatMemory(draft.memoryMinMb)} – ${formatMemory(draft.memoryMaxMb)}`],
     ["Port", draft.port || (nextPort ? String(nextPort) : "…")],

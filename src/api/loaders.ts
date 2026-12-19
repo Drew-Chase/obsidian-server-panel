@@ -32,11 +32,22 @@ export function useMinecraftVersions(kind: LoaderKind | null, includeSnapshots =
   });
 }
 
-export function useLoaderVersions(kind: LoaderKind | null, mcVersion: string | null) {
+export interface LoaderBuild {
+  version: string;
+  stable: boolean;
+}
+
+export function useLoaderBuilds(kind: LoaderKind | null, mcVersion: string | null) {
   return useQuery({
-    queryKey: ["loaders", kind, "versions", mcVersion],
-    queryFn: () => api.get<string[]>(`/loaders/${kind}/versions/${encodeURIComponent(mcVersion ?? "")}`),
+    queryKey: ["loaders", kind, "builds", mcVersion],
+    queryFn: () => api.get<LoaderBuild[]>(`/loaders/${kind}/builds/${encodeURIComponent(mcVersion ?? "")}`),
     enabled: kind !== null && mcVersion !== null,
     staleTime: Infinity,
   });
+}
+
+/** An empty build resolves to the newest stable one, so it is only ambiguous when every build is unstable. */
+export function useBuildChoiceRequired(kind: LoaderKind | null, mcVersion: string | null, chosen: string | null) {
+  const { data } = useLoaderBuilds(kind, mcVersion);
+  return chosen === null && data !== undefined && data.length > 0 && !data.some((build) => build.stable);
 }

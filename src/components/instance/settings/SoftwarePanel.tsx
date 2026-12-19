@@ -2,7 +2,7 @@ import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useUpdateInstance, type InstanceView } from "../../../api/instances";
-import type { LoaderKind } from "../../../api/loaders";
+import { useBuildChoiceRequired, type LoaderKind } from "../../../api/loaders";
 import { LOADER_META } from "../../runtime/loaderMeta";
 import { LoaderPicker } from "../../runtime/LoaderPicker";
 import { LoaderVersionSelect } from "../../runtime/LoaderVersionSelect";
@@ -42,7 +42,8 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
   const [overrideImport, setOverrideImport] = useState(false);
   const busy = isActive(view.status) || view.status.installing || update.isPending;
   const changed = draft.loader !== view.loader || draft.mcVersion !== view.mc_version || draft.loaderVersion !== view.loader_version;
-  const ready = draft.mcVersion !== null && draft.mcVersion.trim() !== "";
+  const buildChoiceRequired = useBuildChoiceRequired(draft.loader, draft.mcVersion, draft.loaderVersion);
+  const ready = draft.mcVersion !== null && draft.mcVersion.trim() !== "" && !buildChoiceRequired;
   const migrate = !view.imported && ready && draft.loader === view.loader && draft.mcVersion !== view.mc_version;
   const risks = [
     view.imported

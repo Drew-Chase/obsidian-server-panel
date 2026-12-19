@@ -3,7 +3,8 @@ use std::str::FromStr;
 use actix_web::{HttpResponse, get, web};
 use obsidian_common::{CommonError, Loader};
 use obsidian_loaders::{LOADER_KINDS, loader};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
@@ -74,10 +75,38 @@ pub async fn loader_versions(_user: AuthUser, path: web::Path<(String, String)>)
 	Ok(HttpResponse::Ok().json(versions))
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LoaderBuildBody {
+	version: String,
+	/// False for alpha, beta and experimental builds, which are only installed when chosen by name.
+	stable: bool,
+}
+
+#[utoipa::path(
+	get,
+	path = "/api/v1/loaders/{kind}/builds/{mc}",
+	tag = "loaders",
+	params(
+		("kind" = String, Path, description = "Loader kind, e.g. paper"),
+		("mc" = String, Path, description = "Minecraft version")
+	),
+	responses(
+		(status = 200, description = "Loader builds for the Minecraft version, newest first, each marked stable or not", body = Vec<LoaderBuildBody>),
+		(status = 400, description = "Unknown loader kind or invalid version")
+	)
+)]
+#[get("/loaders/{kind}/builds/{mc}")]
+pub async fn loader_builds(_user: AuthUser, path: web::Path<(String, String)>) -> ApiResult<HttpResponse> {
+	let (kind, mc) = path.into_inner();
+	let builds = loader(parse_kind(&kind)?).loader_builds(&mc).await?;
+	let body: Vec<LoaderBuildBody> = builds.into_iter().map(|build| LoaderBuildBody { version: build.version, stable: build.stable }).collect();
+	Ok(HttpResponse::Ok().json(body))
+}
+
 fn parse_kind(kind: &str) -> ApiResult<Loader> {
 	Loader::from_str(kind).map_err(|_| CommonError::Invalid(format!("unknown loader '{kind}'")).into())
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
-	cfg.service(list_loaders).service(minecraft_versions).service(loader_versions);
+	cfg.service(list_loaders).service(minecraft_versions).service(loader_versions).service(loader_builds);
 }

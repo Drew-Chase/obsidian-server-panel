@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useLoaderVersions, type LoaderKind } from "../../api/loaders";
+import { useLoaderBuilds, type LoaderKind } from "../../api/loaders";
 import { SearchSelect } from "../ui/SearchSelect";
 
 interface LoaderVersionSelectProps {
@@ -8,22 +8,29 @@ interface LoaderVersionSelectProps {
   value: string | null;
   onChange: (version: string | null) => void;
   isDisabled?: boolean;
-  /** Whether an empty build takes the newest one. A saved instance keeps an empty build empty until its loader or version changes. */
+  /** Whether an empty build takes the newest stable one. A saved instance keeps an empty build empty until its loader or version changes. */
   autoPick?: boolean;
 }
 
 export function LoaderVersionSelect({ loader, mcVersion, value, onChange, isDisabled, autoPick = true }: LoaderVersionSelectProps) {
-  const { data, isLoading, isError } = useLoaderVersions(loader, mcVersion);
+  const { data, isLoading, isError } = useLoaderBuilds(loader, mcVersion);
+  const latestStable = data?.find((build) => build.stable)?.version ?? null;
   const options = useMemo(
-    () => (data ?? []).map((version, index) => ({ id: version, label: version, detail: index === 0 ? "Latest" : undefined })),
-    [data],
+    () =>
+      (data ?? []).map((build) => ({
+        id: build.version,
+        label: build.version,
+        detail: !build.stable ? "Unstable" : build.version === latestStable ? "Latest" : undefined,
+      })),
+    [data, latestStable],
   );
   const notRequired = data !== undefined && data.length === 0;
-  const latest = data?.[0] ?? null;
+  const onlyUnstable = data !== undefined && data.length > 0 && latestStable === null;
+  const chosenUnstable = data?.some((build) => build.version === value && !build.stable) ?? false;
 
   useEffect(() => {
-    if (autoPick && value === null && latest !== null && !isDisabled) onChange(latest);
-  }, [autoPick, value, latest, isDisabled, onChange]);
+    if (autoPick && value === null && latestStable !== null && !isDisabled) onChange(latestStable);
+  }, [autoPick, value, latestStable, isDisabled, onChange]);
 
   const placeholder = !mcVersion
     ? "Choose a Minecraft version first"
@@ -33,7 +40,15 @@ export function LoaderVersionSelect({ loader, mcVersion, value, onChange, isDisa
         ? "Loader versions could not be loaded"
         : notRequired
           ? "No loader version needed"
-          : "Search builds";
+          : onlyUnstable
+            ? "Choose a build"
+            : "Search builds";
+
+  const warning = chosenUnstable
+    ? "This build is not marked stable by its maintainers. Expect bugs and possible world damage."
+    : onlyUnstable && value === null
+      ? "No stable build exists for this version. Choose an unstable build to continue."
+      : null;
 
   return (
     <SearchSelect
@@ -43,6 +58,7 @@ export function LoaderVersionSelect({ loader, mcVersion, value, onChange, isDisa
       value={value}
       onChange={onChange}
       placeholder={placeholder}
+      description={warning && <span className="text-amber">{warning}</span>}
       isDisabled={isDisabled || !mcVersion || isLoading || isError || notRequired}
     />
   );
