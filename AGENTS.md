@@ -258,15 +258,21 @@ Examples of what to record:
   `InstanceManager::maps` records map ports whenever it detects them and
   reports a clash as `port_conflict`. Hand-picked and automatic ports are
   bound once on the host before they are assigned.
-- **SFTP sign-in methods:** `SftpAuth` has `authenticate` (password or API token)
-  and `authenticate_key`. russh checks the signature, then the panel matches the
-  `SHA256:` fingerprint in `ssh_keys` for that username, so a key belongs to one
-  user. Keys skip the new-address and TOTP checks like API tokens do, because
-  holding the private key is the factor. `revalidate_sftp` re-reads `ssh_keys`
-  every 5 s, so removing a key ends its open connections. Legacy `ssh-rsa`
-  (SHA-1) signatures, DSA, security-key types and RSA under 2048 bits are
-  refused. The host key fingerprint comes from `sftp_host_key` through
-  `GET /api/v1/sftp`, which the Files-tab `SftpCard` reads.
+- **SFTP sign-in methods:** `SftpAuth` has `authenticate` (password or API
+  token), `accepts_key` and `authenticate_key`.
+  - Key offers are answered from `ssh_keys` before the client signs, so clients
+    skip unregistered keys without unlocking them. russh then checks the
+    signature, and the panel matches the `SHA256:` fingerprint for that
+    username, so a key belongs to one user.
+  - Keys skip the new-address and TOTP checks like API tokens do, because
+    holding the private key is the factor. A password reset, or a change
+    without "keep", removes keys together with the API tokens.
+  - `revalidate_sftp` re-reads `ssh_keys` every 5 s, so removing a key ends its
+    open connections.
+  - Legacy `ssh-rsa` (SHA-1) signatures, DSA, security-key types and RSA under
+    2048 bits are refused.
+  - The host key fingerprint comes from `sftp_host_key` through
+    `GET /api/v1/sftp`, which the Files-tab `SftpCard` reads.
 - **RCON and the tick probe:**
   - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
     `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites

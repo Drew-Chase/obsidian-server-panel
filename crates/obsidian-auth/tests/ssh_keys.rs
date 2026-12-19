@@ -39,9 +39,12 @@ async fn keys_are_validated_listed_and_deduplicated() {
 	let two_lines = format!("{line}\n{line}");
 	assert!(matches!(auth.add_ssh_key(user, "two", &two_lines).await, Err(CommonError::Invalid(_))));
 	let (nameless, _) = fresh_key("");
-	assert!(matches!(auth.add_ssh_key(user, " ", &nameless).await, Err(CommonError::Invalid(_))));
+	assert!(matches!(auth.add_ssh_key(user, &"x".repeat(65), &nameless).await, Err(CommonError::Invalid(_))));
+	let unnamed = auth.add_ssh_key(user, " ", &nameless).await.unwrap();
+	assert_eq!(unnamed.name, "ssh-ed25519", "a key without a comment is named after its type");
 
-	assert_eq!(auth.list_ssh_keys(user).await.unwrap().len(), 1);
+	assert_eq!(auth.list_ssh_keys(user).await.unwrap().len(), 2);
+	auth.delete_ssh_key(user, unnamed.id).await.unwrap();
 	assert!(matches!(auth.delete_ssh_key(user + 1, added.id).await, Err(CommonError::NotFound(_))));
 	auth.delete_ssh_key(user, added.id).await.unwrap();
 	assert!(auth.list_ssh_keys(user).await.unwrap().is_empty());
@@ -82,4 +85,19 @@ async fn only_strong_key_types_are_accepted() {
 	assert_eq!(auth.add_ssh_key(user, "ecdsa", ECDSA_P256).await.unwrap().algorithm, "ecdsa-sha2-nistp256");
 	assert!(matches!(auth.add_ssh_key(user, "weak", RSA_1024).await, Err(CommonError::Invalid(_))));
 	assert!(matches!(auth.add_ssh_key(user, "token", SECURITY_KEY).await, Err(CommonError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn a_password_change_removes_keys_unless_kept() {
+	let (_dir, auth) = service().await;
+	let password = generate_token();
+	auth.bootstrap_admin("root", None, &password).await.unwrap();
+	let user = auth.list_users().await.unwrap()[0].id;
+	auth.add_ssh_key(user, "laptop", &fresh_key("laptop").0).await.unwrap();
+
+	let second = generate_token();
+	auth.change_password(user, &password, &second, None, true, &client()).await.unwrap();
+	assert_eq!(auth.list_ssh_keys(user).await.unwrap().len(), 1);
+	auth.change_password(user, &second, &generate_token(), None, false, &client()).await.unwrap();
+	assert!(auth.list_ssh_keys(user).await.unwrap().is_empty(), "a key added with a leaked password must not outlive it");
 }

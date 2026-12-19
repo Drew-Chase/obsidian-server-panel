@@ -43,12 +43,13 @@ fn parse_public_key(text: &str) -> Result<AcceptedKey> {
 impl AuthService {
 	pub async fn add_ssh_key(&self, user_id: UserId, name: &str, public_key: &str) -> Result<SshKeyInfo> {
 		let key = parse_public_key(public_key)?;
-		let name = match name.trim() {
-			"" => key.comment.trim(),
-			given => given,
+		let name = match (name.trim(), key.comment.trim()) {
+			("", "") => key.algorithm.clone(),
+			("", comment) => comment.chars().take(NAME_MAX_CHARS).collect(),
+			(given, _) => given.to_owned(),
 		};
-		if name.is_empty() || name.chars().count() > NAME_MAX_CHARS {
-			return Err(CommonError::Invalid(format!("key name must be 1-{NAME_MAX_CHARS} characters")));
+		if name.chars().count() > NAME_MAX_CHARS {
+			return Err(CommonError::Invalid(format!("key name must be at most {NAME_MAX_CHARS} characters")));
 		}
 		let mut tx = self.pool().begin().await?;
 		let (count, duplicate): (i64, i64) = sqlx::query_as(
@@ -69,7 +70,7 @@ impl AuthService {
 			 RETURNING id, name, algorithm, fingerprint, created_at, last_used_at",
 		)
 		.bind(user_id)
-		.bind(name)
+		.bind(&name)
 		.bind(&key.line)
 		.bind(&key.algorithm)
 		.bind(&key.fingerprint)

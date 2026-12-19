@@ -23,7 +23,6 @@ export function SftpCard({ instanceId, instanceName }: SftpCardProps) {
 
   const host = connection?.host ?? window.location.hostname;
   const port = health?.sftp_port ?? connection?.port ?? null;
-  const ready = Boolean(user && port);
 
   return (
     <Panel title="SFTP access">
@@ -35,7 +34,7 @@ export function SftpCard({ instanceId, instanceName }: SftpCardProps) {
         <Row label="Folder" value={folder} />
         {connection?.host_key_fingerprint && <Row label="Host key" value={connection.host_key_fingerprint} />}
       </dl>
-      {ready && user && port && (
+      {user && port && (
         <div className="mt-4 space-y-3">
           <Snippet label="Command" value={sftpCommand(user.username, host, port, folder)} />
           <Snippet label="URL" value={sftpUrl(user.username, host, port, folder)} />
