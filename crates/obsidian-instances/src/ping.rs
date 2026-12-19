@@ -19,6 +19,8 @@ pub(crate) struct Probe {
 	pub names: Vec<String>,
 	/// Pre-1.7 servers answer the legacy ping while the world is still loading, so only a modern reply proves readiness.
 	pub modern: bool,
+	/// The JSON of a modern reply, kept for the server list while the server sleeps.
+	pub raw: Vec<u8>,
 }
 
 pub(crate) async fn probe_server(port: u16) -> Option<Probe> {
@@ -31,6 +33,7 @@ pub(crate) async fn probe_server(port: u16) -> Option<Probe> {
 			max: response.max_players as u32,
 			motd: response.description.as_ref().map(plain_text).unwrap_or_default(),
 			modern: response.raw().first() != Some(&LEGACY_REPLY),
+			raw: response.raw().to_vec(),
 			names: response
 				.sample
 				.unwrap_or_default()

@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use async_trait::async_trait;
 use obsidian_common::{InstanceId, Result};
 
@@ -23,4 +25,10 @@ pub trait CrashHook: Send + Sync {
 #[async_trait]
 pub trait DeleteHook: Send + Sync {
 	async fn before_delete(&self, instance: &Instance);
+}
+
+/// Runs after a player's login woke a sleeping server.
+#[async_trait]
+pub trait WakeHook: Send + Sync {
+	async fn woke(&self, instance: &Instance, player: &str, address: IpAddr);
 }

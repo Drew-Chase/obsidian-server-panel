@@ -57,6 +57,8 @@ pub struct Live {
 	pub spark: SparkConsole,
 	pub crashes: CrashHistory,
 	pub history: Accumulator,
+	pub startup_secs: Option<u64>,
+	pub status_remembered: bool,
 }
 
 impl Live {

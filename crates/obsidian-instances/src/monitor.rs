@@ -80,6 +80,12 @@ pub fn spawn(manager: InstanceManager) {
 					.map(|process| (process.cpu_usage() / cores, process.memory()));
 				let (cpu, memory) = resources.unwrap_or_default();
 				let probed = results.remove(&target.id).filter(|result| target.running || result.is_some());
+				if target.running
+					&& let Some(Some(probe)) = &probed
+					&& probe.modern
+				{
+					manager.remember_status(target.id, &probe.raw);
+				}
 				let players = probed.as_ref().and_then(|result| result.as_ref().map(|probe| probe.online));
 				manager.remember_sample(target.id, now, resources, players);
 				let stats = manager.update_stats(target.id, |stats| {

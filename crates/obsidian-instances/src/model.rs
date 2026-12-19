@@ -29,6 +29,8 @@ pub struct Instance {
 	pub rcon_port: Option<u16>,
 	pub auto_start: bool,
 	pub crash_restart: bool,
+	/// Whether a light listener holds the port while the server is stopped and starts it when a player joins.
+	pub wake_on_join: bool,
 	pub imported: bool,
 	pub script_ack_digest: Option<String>,
 	#[schema(value_type = Option<String>)]
@@ -96,6 +98,7 @@ pub struct UpdateInstance {
 	pub rcon_enabled: Option<bool>,
 	pub auto_start: Option<bool>,
 	pub crash_restart: Option<bool>,
+	pub wake_on_join: Option<bool>,
 	#[schema(value_type = Option<String>)]
 	pub loader: Option<Loader>,
 	pub mc_version: Option<String>,
@@ -121,11 +124,13 @@ pub struct InstanceStatus {
 	pub crash_hints: Vec<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub runner: Option<RunnerVersion>,
+	/// True while the server is stopped and a light listener on its port waits for a player to wake it.
+	pub sleeping: bool,
 }
 
 impl Default for InstanceStatus {
 	fn default() -> Self {
-		Self { state: RunState::Stopped, pid: None, started_at: None, installing: false, crash_hints: Vec::new(), runner: None }
+		Self { state: RunState::Stopped, pid: None, started_at: None, installing: false, crash_hints: Vec::new(), runner: None, sleeping: false }
 	}
 }
 

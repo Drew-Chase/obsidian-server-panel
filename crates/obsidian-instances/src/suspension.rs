@@ -125,6 +125,7 @@ impl InstanceManager {
 					.bind(id)
 					.execute(self.db.pool())
 					.await?;
+				self.rest(id).await;
 				Ok(true)
 			}
 		}

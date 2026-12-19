@@ -81,6 +81,7 @@ mod tests {
 			rcon_port: Some(25600),
 			auto_start: false,
 			crash_restart: false,
+			wake_on_join: false,
 			imported: false,
 			script_ack_digest: None,
 			icon_path: None,

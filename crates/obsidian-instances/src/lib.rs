@@ -33,6 +33,7 @@ mod readiness;
 mod rcon_config;
 mod roster;
 mod saves;
+mod sleep;
 pub mod settings;
 mod software;
 mod store;
@@ -42,7 +43,7 @@ mod ticks;
 mod transfer;
 
 pub use install::is_installed;
-pub use hooks::{CrashHook, CrashOutcome, DeleteHook, PreStartHook};
+pub use hooks::{CrashHook, CrashOutcome, DeleteHook, PreStartHook, WakeHook};
 pub use live::{ConsoleFilter, ConsoleLine};
 pub use roster::{PlayerChange, player_change};
 pub use manager::InstanceManager;

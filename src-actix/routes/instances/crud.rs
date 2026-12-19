@@ -330,6 +330,7 @@ fn changed_fields(update: &UpdateInstance) -> String {
 		("RCON", update.rcon_enabled.is_some()),
 		("start with the panel", update.auto_start.is_some()),
 		("restart after a crash", update.crash_restart.is_some()),
+		("wake on join", update.wake_on_join.is_some()),
 		("loader", update.loader.is_some()),
 		("Minecraft version", update.mc_version.is_some()),
 		("loader version", update.loader_version.is_some()),

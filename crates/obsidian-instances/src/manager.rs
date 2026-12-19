@@ -11,13 +11,14 @@ use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 use tokio::sync::broadcast;
 
-use crate::hooks::{CrashHook, DeleteHook, PreStartHook};
+use crate::hooks::{CrashHook, DeleteHook, PreStartHook, WakeHook};
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
 use crate::operation::{Operation, OperationLock, Operations};
 use crate::ports::{self, Owner, PortPins, PortUse};
 use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
+use crate::sleep::Sleepers;
 use crate::software::software_change;
 use crate::mojang::Mojang;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
@@ -49,10 +50,12 @@ pub struct InstanceManager {
 	pub(crate) pre_start: Arc<OnceLock<Arc<dyn PreStartHook>>>,
 	pub(crate) on_crash: Arc<OnceLock<Arc<dyn CrashHook>>>,
 	pub(crate) on_delete: Arc<OnceLock<Arc<dyn DeleteHook>>>,
+	pub(crate) on_wake: Arc<OnceLock<Arc<dyn WakeHook>>>,
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
 	pub(crate) replay_filter: Arc<OnceLock<ReplayFilter>>,
 	pub(crate) mojang: Arc<Mojang>,
 	pub(crate) port_pins: Arc<PortPins>,
+	pub(crate) sleepers: Sleepers,
 }
 
 impl InstanceManager {
@@ -81,10 +84,12 @@ impl InstanceManager {
 			pre_start: Arc::default(),
 			on_crash: Arc::default(),
 			on_delete: Arc::default(),
+			on_wake: Arc::default(),
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
 			replay_filter: Arc::new(OnceLock::new()),
 			mojang: Arc::default(),
 			port_pins: Arc::default(),
+			sleepers: Sleepers::default(),
 		}
 	}
 
@@ -98,6 +103,10 @@ impl InstanceManager {
 
 	pub fn set_delete_hook(&self, hook: Arc<dyn DeleteHook>) {
 		let _ = self.on_delete.set(hook);
+	}
+
+	pub fn set_wake_hook(&self, hook: Arc<dyn WakeHook>) {
+		let _ = self.on_wake.set(hook);
 	}
 
 	/// Every console line of every instance, before filtering. Lines arrive in the order the server printed them.
@@ -293,7 +302,7 @@ impl InstanceManager {
 		}
 		sqlx::query(
 			"UPDATE instances SET name = ?, jvm_args = ?, minecraft_args = ?, memory_min = ?, memory_max = ?, java_runtime_id = ?, \
-			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, crash_restart = ?, loader = ?, mc_version = ?, loader_version = ?, \
+			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, crash_restart = ?, wake_on_join = ?, loader = ?, mc_version = ?, loader_version = ?, \
 			 imported = ?, java_component = CASE WHEN ? THEN NULL ELSE java_component END, updated_at = unixepoch() WHERE id = ?",
 		)
 		.bind(name)
@@ -307,6 +316,7 @@ impl InstanceManager {
 		.bind(patch.rcon_enabled.unwrap_or(current.rcon_enabled))
 		.bind(patch.auto_start.unwrap_or(current.auto_start))
 		.bind(patch.crash_restart.unwrap_or(current.crash_restart))
+		.bind(patch.wake_on_join.unwrap_or(current.wake_on_join))
 		.bind(software.as_ref().map_or(current.loader, |change| change.loader).to_string())
 		.bind(software.as_ref().map_or_else(|| current.mc_version.clone(), |change| change.mc_version.clone()))
 		.bind(software.as_ref().map_or_else(|| current.loader_version.clone(), |change| change.loader_version.clone()))
@@ -321,6 +331,7 @@ impl InstanceManager {
 			self.sync_port_config(&updated).await?;
 		}
 		self.refresh_upnp(&current, &updated).await;
+		self.rest(id).await;
 		let install = match software {
 			Some(_) => Some(self.spawn_install(updated.clone())?),
 			None => None,
@@ -356,6 +367,7 @@ impl InstanceManager {
 			self.release_proxy_links(id).await;
 		}
 		sqlx::query("DELETE FROM instances WHERE id = ?").bind(id).execute(self.db.pool()).await?;
+		self.retire_sleeper(id).await;
 		self.live().remove(&id);
 		if let Err(error) = self.metrics.forget(id).await {
 			tracing::warn!(%error, instance = id, "could not delete the performance history");

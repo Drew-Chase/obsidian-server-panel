@@ -54,6 +54,10 @@ impl Restarts {
 		self.lock().remove(&id);
 	}
 
+	pub fn pending(&self, id: InstanceId) -> bool {
+		self.lock().contains_key(&id)
+	}
+
 	fn lock(&self) -> MutexGuard<'_, HashMap<InstanceId, Arc<()>>> {
 		self.0.lock().unwrap_or_else(PoisonError::into_inner)
 	}

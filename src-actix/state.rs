@@ -31,6 +31,7 @@ use crate::routes::offsite_settings::OFFSITE_SETTING;
 use crate::public_url::PublicUrl;
 use crate::schedule_executor::ScheduleExecutor;
 use crate::start_hook::StartHook;
+use crate::wake_activity::WakeActivity;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -178,6 +179,7 @@ impl AppState {
 		state.instances.set_pre_start_hook(Arc::new(StartHook::new(state.clone())));
 		state.instances.set_crash_hook(Arc::new(CrashNotice::new(Arc::clone(&state.auth))));
 		state.instances.set_delete_hook(Arc::new(DatabaseCleanup::new(Arc::clone(&state.databases), Arc::clone(&state.auth))));
+		state.instances.set_wake_hook(Arc::new(WakeActivity::new(state.activity.clone())));
 		state.worldmap.start();
 		Ok(state)
 	}

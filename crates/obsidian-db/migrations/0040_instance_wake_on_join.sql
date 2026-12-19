@@ -1,0 +1,1 @@
+ALTER TABLE instances ADD COLUMN wake_on_join INTEGER NOT NULL DEFAULT 0;

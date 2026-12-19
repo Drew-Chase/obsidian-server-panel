@@ -241,6 +241,7 @@ fn settings_of(source: &Instance) -> UpdateInstance {
 		memory_max_mb: Some(source.memory_max_mb),
 		rcon_enabled: Some(source.rcon_enabled),
 		crash_restart: Some(source.crash_restart),
+		wake_on_join: Some(source.wake_on_join),
 		..UpdateInstance::default()
 	}
 }

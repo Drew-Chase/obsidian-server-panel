@@ -74,6 +74,16 @@ impl InstanceManager {
 		if !self.is_active_instance(id) && RunnerClient::connect(&self.paths, id).await.is_ok() {
 			return Err(CommonError::Conflict("the server is still stopping".into()));
 		}
+		let hold = self.hold_sleeper(id).await;
+		let started = self.start_awake(id).await;
+		drop(hold);
+		if started.is_err() {
+			self.rest(id).await;
+		}
+		started
+	}
+
+	async fn start_awake(&self, id: InstanceId) -> Result<()> {
 		if let Some(hook) = self.pre_start.get()
 			&& let Err(error) = hook.before_start(id).await
 		{
@@ -155,6 +165,7 @@ impl InstanceManager {
 	/// Stops the server if it runs and waits until its runner has exited, cancelling any pending restart.
 	pub async fn halt(&self, id: InstanceId) -> Result<()> {
 		self.restarts.cancel(id);
+		self.rest(id).await;
 		let stopped = if self.is_active_instance(id) { self.request_stop(id).await } else { Ok(()) };
 		let limit = Duration::from_secs(self.stop_timeout().await.unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)) + RESTART_GRACE;
 		let exited = self.wait_runner_exit(id, limit).await;
@@ -267,10 +278,18 @@ impl InstanceManager {
 	}
 
 	pub(crate) async fn refresh_upnp(&self, before: &Instance, after: &Instance) {
-		if before.upnp_enabled == after.upnp_enabled || !self.is_active_instance(after.id) {
+		if before.upnp_enabled == after.upnp_enabled {
 			return;
 		}
-		self.unmap_upnp(after.id).await;
+		if self.is_sleeping(after.id) {
+			self.unmap_idle_game_upnp(after.id).await;
+			self.map_sleeping_upnp(after).await;
+			return;
+		}
+		if !self.is_active_instance(after.id) {
+			return;
+		}
+		self.unmap_upnp(after.id, false).await;
 		let port = self.live().get(&after.id).map(|live| live.port);
 		if let Some(port) = port {
 			self.map_upnp(&Instance { port, ..after.clone() }).await;
@@ -298,6 +317,7 @@ impl InstanceManager {
 			}
 			entry.port = port;
 			entry.ping_readiness = ping_readiness;
+			entry.status_remembered = false;
 			entry.console.clear();
 			entry.stats = InstanceStats::default();
 			entry.status = InstanceStatus {
@@ -371,6 +391,7 @@ impl InstanceManager {
 				}
 			}
 			manager.on_detached(id).await;
+			manager.rest(id).await;
 			manager.recover_from_crash(id).await;
 		});
 	}
@@ -425,6 +446,9 @@ impl InstanceManager {
 					probe.abort();
 				}
 			}
+			if status.state == RunState::Running && entry.status.state == RunState::Starting {
+				entry.startup_secs = status.started_at.and_then(|at| (Utc::now() - at).num_seconds().try_into().ok());
+			}
 			entry.status = status.clone();
 			status.state == RunState::Running && entry.probe.is_none()
 		};
@@ -453,7 +477,8 @@ impl InstanceManager {
 			self.publish_status(id, &status);
 			self.diagnose_crash(id, since).await;
 		}
-		self.unmap_upnp(id).await;
+		let keep_game = self.get(id).await.is_ok_and(|instance| instance.wake_on_join);
+		self.unmap_upnp(id, keep_game).await;
 	}
 
 	fn started_at(&self, id: InstanceId) -> Option<DateTime<Utc>> {
@@ -554,20 +579,29 @@ impl InstanceManager {
 	}
 
 	async fn map_upnp(&self, instance: &Instance) {
-		if instance.upnp_enabled {
-			let description = format!("Obsidian {}", instance.name);
-			match self.upnp.map(instance.port, Protocol::Tcp, &description).await {
-				Ok(()) => self.live().entry(instance.id).or_default().upnp_port = Some(instance.port),
-				Err(error) => tracing::warn!(%error, instance = instance.id, "UPnP port mapping failed"),
-			}
+		let mapped = self.live().get(&instance.id).and_then(|live| live.upnp_port);
+		if instance.upnp_enabled && mapped != Some(instance.port) {
+			self.map_game_upnp(instance).await;
 		}
 		self.sync_map_upnp(instance.id).await;
 		self.sync_extra_upnp(instance.id).await;
 	}
 
-	async fn unmap_upnp(&self, id: InstanceId) {
+	pub(crate) async fn map_game_upnp(&self, instance: &Instance) {
+		let description = format!("Obsidian {}", instance.name);
+		match self.upnp.map(instance.port, Protocol::Tcp, &description).await {
+			Ok(()) => self.live().entry(instance.id).or_default().upnp_port = Some(instance.port),
+			Err(error) => tracing::warn!(%error, instance = instance.id, "UPnP port mapping failed"),
+		}
+	}
+
+	/// A sleeping server keeps its game port mapping, because its listener answers there.
+	async fn unmap_upnp(&self, id: InstanceId, keep_game: bool) {
 		self.unmap_map_upnp(id).await;
 		self.unmap_extra_upnp(id).await;
+		if keep_game {
+			return;
+		}
 		let port = self.live().get_mut(&id).and_then(|live| live.upnp_port.take());
 		let Some(port) = port else {
 			return;

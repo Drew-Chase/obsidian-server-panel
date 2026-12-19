@@ -138,6 +138,7 @@ pub(crate) async fn unsuspend_account(state: &AppState, id: UserId, by: &Provisi
 	let servers = state.instances.owned_by(id).await?;
 	for server in &servers {
 		state.activity.record(NewActivity::new(*server, by.actor(), Action::InstanceUnsuspend).details("Account suspension lifted"));
+		state.instances.rest(*server).await;
 	}
 	notify(state, id, "Your account suspension was lifted", "Your servers can be started again.").await;
 	announce_access(state, Some(id), &servers).await;

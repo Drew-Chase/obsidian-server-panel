@@ -24,6 +24,7 @@ mod sftp_auth;
 mod sftp_supervisor;
 mod state;
 mod util;
+mod wake_activity;
 mod ws;
 
 #[cfg(feature = "tray")]
@@ -168,6 +169,9 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	actix_web::rt::spawn(async move {
 		if let Err(error) = instances.start_auto_start().await {
 			tracing::error!(%error, "auto-start failed");
+		}
+		if let Err(error) = instances.rest_all().await {
+			tracing::error!(%error, "could not put the servers with wake on join to sleep");
 		}
 	});
 	let sftp = SftpSupervisor::spawn(state.clone(), SocketAddr::new(sftp_ip, sftp_port));
