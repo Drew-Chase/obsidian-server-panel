@@ -306,6 +306,18 @@ Examples of what to record:
   Bump it whenever render output changes, so existing renders are invalidated.
 - **Past logs and sharing:** `obsidian-instances/src/logbook/` (not `logs/`, which `.gitignore` swallows) lists `logs/*` and `crash-reports/*.txt` plus `hs_err_pid*.log`. It reads `.gz` archives, and filters, searches and pages lines in one pass. Levels come from the header line, and stack trace lines inherit it. `crash.rs` holds the plain-language hint rules. `redact.rs` strips IPs, emails, secrets and user folders, and sharing to mclo.gs always runs it on the server. The upload route needs `confirmed: true`, so the UI shows the preview first. Add a redaction rule with a test in `redact.rs`. `instances-reattach` fails in worktrees whose path is long, because the runner socket path exceeds the 108-byte limit.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
+- **Archives and large downloads:**
+  - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
+    count, total size and free disk (keeping `disk::DISK_RESERVE` free), writes
+    each entry beside its target and renames it in, and removes what it created
+    when dropped unfinished. Pass a `ByteProgress` to make it report and stop on
+    cancel; `obsidian-content`'s `archive::on_task` does that for creation tasks.
+  - Content downloads that can be large go through `http::download_to`
+    (streamed to a part file, checksummed, then renamed). `http::download` holds
+    the whole body in memory, so keep it for icons and single jars.
+  - File-manager extraction is the `file_extract` task. The editor's save route
+    has its own JSON limit (`WRITE_TEXT_BODY_LIMIT`), because escaping can make a
+    2 MiB file several times larger.
 
 ---
 
