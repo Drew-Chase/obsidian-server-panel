@@ -12,6 +12,8 @@ use obsidian_runner::RunState;
 use obsidian_scheduler::{Action, ActionExecutor, Step};
 use serde_json::json;
 
+use crate::offsite_jobs::OffsiteJobs;
+
 pub const SCHEDULED_LABEL: &str = "scheduled";
 pub const MANUAL_LABEL: &str = "manual";
 pub(crate) fn backups_topic(instance: InstanceId) -> String {
@@ -26,9 +28,11 @@ pub struct ScheduleExecutor {
 	tasks: TaskRegistry,
 	bus: EventBus,
 	activity: ActivityLog,
+	offsite: Arc<OffsiteJobs>,
 }
 
 impl ScheduleExecutor {
+	#[allow(clippy::too_many_arguments)]
 	pub fn new(
 		instances: Arc<InstanceManager>,
 		backups: Arc<BackupStore>,
@@ -37,8 +41,9 @@ impl ScheduleExecutor {
 		tasks: TaskRegistry,
 		bus: EventBus,
 		activity: ActivityLog,
+		offsite: Arc<OffsiteJobs>,
 	) -> Self {
-		Self { instances, backups, databases, content, tasks, bus, activity }
+		Self { instances, backups, databases, content, tasks, bus, activity, offsite }
 	}
 
 	async fn update_content(&self, instance: InstanceId) -> Result<()> {
@@ -55,7 +60,10 @@ impl ScheduleExecutor {
 		match &step.action {
 			Action::Backup => {
 				let task = self.tasks.create("backup", format!("Scheduled backup of instance {instance_id}"), None);
-				backup_now(&self.instances, &self.backups, &self.databases, &self.bus, &task, instance_id, SCHEDULED_LABEL).await.map(drop)
+				let snapshot =
+					backup_now(&self.instances, &self.backups, &self.databases, &self.bus, &task, instance_id, SCHEDULED_LABEL).await?;
+				self.offsite.after_backup(instance_id, &snapshot, None);
+				Ok(())
 			}
 			Action::Restart { countdown_secs } => {
 				warn_before_restart(&self.instances, instance_id, countdown_secs).await?;

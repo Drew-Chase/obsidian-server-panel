@@ -109,6 +109,12 @@ pub enum Action {
 	#[serde(rename = "backups.limits")]
 	#[strum(serialize = "backups.limits")]
 	BackupsLimits,
+	#[serde(rename = "backups.upload")]
+	#[strum(serialize = "backups.upload")]
+	BackupsUpload,
+	#[serde(rename = "backups.offsite_delete")]
+	#[strum(serialize = "backups.offsite_delete")]
+	BackupsOffsiteDelete,
 	#[serde(rename = "members.add")]
 	#[strum(serialize = "members.add")]
 	MembersAdd,

@@ -6,6 +6,7 @@ use figment::providers::{Env, Format, Serialized, Toml};
 use figment::Figment;
 use ipnet::IpNet;
 use obsidian_auth::TwoFactorPolicy;
+use obsidian_backups::OffsiteConfig;
 use obsidian_instances::{PortRange, parse_port_ranges};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -15,7 +16,7 @@ const DEFAULT_DATA_DIR: &str = "data";
 
 static DATA_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
 const ENV_PREFIX: &str = "OBSIDIAN_";
-const NESTED_SECTIONS: [&str; 2] = ["smtp", "admin"];
+const NESTED_SECTIONS: [&str; 3] = ["smtp", "admin", "s3"];
 const DEFAULT_SMTP_PORT: u16 = 587;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +68,8 @@ pub struct Config {
 	pub metrics_enabled: Option<bool>,
 	/// A service token for billing and provisioning systems, at least 32 characters. It can't be revoked in the panel.
 	pub service_token: Option<String>,
+	/// Off-site backup storage from `OBSIDIAN_S3_*`, which pins it read-only in the panel. See `OffsiteConfig` for the fields.
+	pub s3: Option<OffsiteConfig>,
 }
 
 impl Default for Config {
@@ -97,6 +100,7 @@ impl Default for Config {
 			port_ranges: Vec::new(),
 			metrics_enabled: None,
 			service_token: None,
+			s3: None,
 		}
 	}
 }
@@ -190,10 +194,11 @@ impl Config {
 
 	pub fn load() -> color_eyre::Result<Self> {
 		let data_dir = Self::data_dir();
-		let config = Figment::from(Serialized::defaults(Self::default()))
+		let mut config = Figment::from(Serialized::defaults(Self::default()))
 			.merge(Toml::file(data_dir.join("config.toml")))
 			.merge(env_provider())
 			.extract::<Self>()?;
+		config.s3 = s3_text_from_env(config.s3.take());
 		Ok(Self { data_dir, ..config })
 	}
 }
@@ -208,8 +213,34 @@ fn default_data_dir() -> PathBuf {
 	PathBuf::from(DEFAULT_DATA_DIR)
 }
 
+type S3Text = fn(&mut OffsiteConfig, String);
+
+// Figment reads an all-digit access key or passphrase as a number, so these are taken exactly as written instead.
+const S3_TEXT: [(&str, S3Text); 7] = [
+	("ENDPOINT", |s3, value| s3.endpoint = Some(value)),
+	("REGION", |s3, value| s3.region = value),
+	("BUCKET", |s3, value| s3.bucket = value),
+	("PREFIX", |s3, value| s3.prefix = value),
+	("ACCESS_KEY_ID", |s3, value| s3.access_key_id = value),
+	("SECRET_ACCESS_KEY", |s3, value| s3.secret_access_key = value),
+	("PASSPHRASE", |s3, value| s3.passphrase = value),
+];
+
+fn is_s3_text(key: &str) -> bool {
+	key.to_ascii_uppercase().strip_prefix("S3_").is_some_and(|field| S3_TEXT.iter().any(|(name, _)| *name == field))
+}
+
+fn s3_text_from_env(mut s3: Option<OffsiteConfig>) -> Option<OffsiteConfig> {
+	for (name, set) in S3_TEXT {
+		if let Ok(value) = std::env::var(format!("{ENV_PREFIX}S3_{name}")) {
+			set(s3.get_or_insert_with(OffsiteConfig::default), value);
+		}
+	}
+	s3
+}
+
 fn env_provider() -> Env {
-	Env::prefixed(ENV_PREFIX).map(|key| {
+	Env::prefixed(ENV_PREFIX).filter(|key| !is_s3_text(key.as_str())).map(|key| {
 		let key = key.as_str().to_ascii_lowercase();
 		let nested = NESTED_SECTIONS.iter().find_map(|section| {
 			key.strip_prefix(section)
@@ -276,6 +307,33 @@ mod tests {
 			assert_eq!(config.port_ranges[1], ("bob".to_owned(), PortRange { start: 30020, end: 30020 }));
 			assert_eq!(config.metrics_enabled, Some(true));
 			assert_eq!(config.service_token.as_deref(), Some("billing-token-from-the-environment"));
+			Ok(())
+		});
+	}
+
+	#[test]
+	#[allow(clippy::result_large_err)]
+	fn s3_settings_come_from_the_environment() {
+		figment::Jail::expect_with(|jail| {
+			jail.set_env("OBSIDIAN_DATA_DIR", jail.directory().display().to_string());
+			jail.set_env("OBSIDIAN_S3_ENDPOINT", "https://account.r2.cloudflarestorage.com");
+			jail.set_env("OBSIDIAN_S3_REGION", "auto");
+			jail.set_env("OBSIDIAN_S3_BUCKET", "backups");
+			jail.set_env("OBSIDIAN_S3_ACCESS_KEY_ID", "0123456789");
+			jail.set_env("OBSIDIAN_S3_SECRET_ACCESS_KEY", "secret");
+			jail.set_env("OBSIDIAN_S3_PASSPHRASE", "123456789012345");
+			jail.set_env("OBSIDIAN_S3_PATH_STYLE", "true");
+			jail.set_env("OBSIDIAN_S3_KEEP_DAILY", "14");
+			jail.set_env("OBSIDIAN_S3_BANDWIDTH_MBPS", "50");
+			let config = Config::load().map_err(|e| e.to_string())?;
+			let s3 = config.s3.expect("s3 section");
+			assert_eq!(s3.bucket, "backups");
+			assert_eq!(s3.access_key_id, "0123456789");
+			assert_eq!(s3.passphrase, "123456789012345");
+			assert!(s3.path_style);
+			assert_eq!((s3.keep_daily, s3.keep_weekly, s3.bandwidth_mbps), (14, 4, 50));
+			assert!(s3.auto_upload);
+			assert!(s3.normalized().is_ok());
 			Ok(())
 		});
 	}

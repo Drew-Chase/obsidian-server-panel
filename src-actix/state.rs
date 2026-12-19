@@ -5,7 +5,7 @@ use color_eyre::Result;
 use color_eyre::eyre::eyre;
 use obsidian_activity::ActivityLog;
 use obsidian_auth::{AuthService, SecretBox};
-use obsidian_backups::BackupStore;
+use obsidian_backups::{BackupStore, OffsiteConfig};
 use obsidian_common::{EventBus, Paths, TaskRegistry, TopicDemand};
 use obsidian_content::{ContentManager, ServerActivity};
 use obsidian_databases::DatabaseManager;
@@ -26,6 +26,8 @@ use crate::config::Config;
 use crate::crash_notice::CrashNotice;
 use crate::schedule_notice::ScheduleNotice;
 use crate::database_cleanup::DatabaseCleanup;
+use crate::offsite_jobs::OffsiteJobs;
+use crate::routes::offsite_settings::OFFSITE_SETTING;
 use crate::public_url::PublicUrl;
 use crate::schedule_executor::ScheduleExecutor;
 use crate::start_hook::StartHook;
@@ -43,6 +45,7 @@ pub struct AppState {
 	pub instances: Arc<InstanceManager>,
 	pub content: Arc<ContentManager>,
 	pub backups: Arc<BackupStore>,
+	pub offsite: Arc<OffsiteJobs>,
 	pub databases: Arc<DatabaseManager>,
 	pub scheduler: Arc<Scheduler>,
 	pub migrations: Arc<MigrationManager>,
@@ -90,6 +93,17 @@ impl AppState {
 			None => BackupStore::saved_location(&db).await?.unwrap_or_else(|| paths.backups_dir.clone()),
 		};
 		let backups = Arc::new(BackupStore::open(backups_dir, db.clone()).await?);
+		let offsite_target = match &config.s3 {
+			Some(s3) => Some(s3.clone()),
+			None => auth.secret_setting::<OffsiteConfig>(OFFSITE_SETTING).await.unwrap_or_else(|error| {
+				tracing::error!(%error, "the saved off-site backup settings cannot be read");
+				None
+			}),
+		};
+		if let Err(error) = backups.set_offsite(offsite_target) {
+			tracing::error!(%error, "off-site backups stay off until their settings are fixed");
+		}
+		let offsite = Arc::new(OffsiteJobs::new(tasks.clone(), Arc::clone(&backups), bus.clone(), Arc::clone(&auth)));
 		let timezone = auth.setting(crate::routes::settings::TIMEZONE_KEY).await?.unwrap_or_else(|| config.timezone.clone());
 		let tz: Tz = timezone.parse().map_err(|_| eyre!("unknown timezone `{timezone}`"))?;
 		let executor = Arc::new(ScheduleExecutor::new(
@@ -100,6 +114,7 @@ impl AppState {
 			tasks.clone(),
 			bus.clone(),
 			activity.clone(),
+			Arc::clone(&offsite),
 		));
 		let scheduler = Arc::new(Scheduler::new(db.clone(), bus.clone(), executor, Arc::new(ScheduleNotice::new(Arc::clone(&auth))), tz));
 		let migrations = Arc::new(MigrationManager::new(
@@ -147,6 +162,7 @@ impl AppState {
 			instances,
 			content,
 			backups,
+			offsite,
 			databases,
 			scheduler,
 			migrations,

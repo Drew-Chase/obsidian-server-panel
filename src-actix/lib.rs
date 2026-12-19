@@ -8,6 +8,7 @@ mod deleted_recovery;
 mod disk_monitor;
 mod email;
 mod error;
+mod offsite_jobs;
 mod openapi;
 mod public_url;
 mod routes;

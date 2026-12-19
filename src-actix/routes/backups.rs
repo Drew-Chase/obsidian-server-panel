@@ -91,10 +91,18 @@ pub async fn create_backup(
 	let task = state.tasks.create("backup", format!("Backup of {name}"), Some(user.id));
 	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsCreate));
 	let task_id = task.id();
-	let (instances, backups, databases, bus) =
-		(state.instances.clone(), state.backups.clone(), state.databases.clone(), state.bus.clone());
+	let (instances, backups, databases, bus, offsite) = (
+		state.instances.clone(),
+		state.backups.clone(),
+		state.databases.clone(),
+		state.bus.clone(),
+		state.offsite.clone(),
+	);
+	let owner = user.id;
 	tokio::spawn(async move {
-		let _ = backup_now(&instances, &backups, &databases, &bus, &task, instance, MANUAL_LABEL).await;
+		if let Ok(snapshot) = backup_now(&instances, &backups, &databases, &bus, &task, instance, MANUAL_LABEL).await {
+			offsite.after_backup(instance, &snapshot, Some(owner));
+		}
 	});
 	Ok(HttpResponse::Accepted().json(BackupStarted { task_id }))
 }

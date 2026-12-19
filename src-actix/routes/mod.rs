@@ -30,6 +30,8 @@ pub mod modpacks;
 pub mod serverpack;
 pub mod streaming;
 pub mod notifications;
+pub mod offsite;
+pub mod offsite_settings;
 pub mod ports;
 pub mod provisioning;
 pub mod schedules;
@@ -59,6 +61,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(provisioning::configure)
 			.configure(invites::configure)
 			.configure(settings::configure)
+			.configure(offsite_settings::configure)
 			.configure(notifications::configure)
 			.configure(java::configure)
 			.configure(system::configure)
@@ -82,6 +85,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(serverpack::configure)
 			.configure(imports::configure)
 			.configure(backups::configure)
+			.configure(offsite::configure)
 			.configure(backup_limits::configure)
 			.configure(deleted_backups::configure)
 			.configure(worlds::configure)

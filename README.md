@@ -464,6 +464,17 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_SMTP_PASSWORD`     | *unset*    | SMTP password. |
 | `OBSIDIAN_SMTP_FROM`         | *unset*    | Sender address, for example `Obsidian <panel@example.com>`. |
 | `OBSIDIAN_SMTP_TLS`          | `starttls` | `none`, `starttls` or `tls`. |
+| `OBSIDIAN_S3_BUCKET`         | *unset*    | Bucket for off-site backups. Setting it turns off-site backups on and makes them read-only in the UI. Needs the access key, the secret and the passphrase below. |
+| `OBSIDIAN_S3_ENDPOINT`       | AWS        | S3 API address, for example `https://<account>.r2.cloudflarestorage.com`, `https://s3.us-west-004.backblazeb2.com` or `http://minio:9000`. Leave unset for AWS S3. |
+| `OBSIDIAN_S3_REGION`         | `us-east-1` | Bucket region. `auto` for Cloudflare R2. |
+| `OBSIDIAN_S3_PREFIX`         | `obsidian` | Folder inside the bucket, so several panels can share one bucket. |
+| `OBSIDIAN_S3_ACCESS_KEY_ID`  | *unset*    | Access key with permission to list, read, write and delete in the bucket. |
+| `OBSIDIAN_S3_SECRET_ACCESS_KEY` | *unset* | Secret for the access key. |
+| `OBSIDIAN_S3_PATH_STYLE`     | `false`    | `true` puts the bucket in the path instead of the host name. MinIO and most self-hosted servers need it. |
+| `OBSIDIAN_S3_PASSPHRASE`     | *unset*    | Encrypts every backup before it leaves the machine, at least 12 characters. Keep a copy elsewhere: without it nobody can restore the off-site backups. |
+| `OBSIDIAN_S3_KEEP_HOURLY`, `_DAILY`, `_WEEKLY`, `_MONTHLY` | `0`, `7`, `4`, `3` | How many off-site copies to keep per server: the newest per hour, day, week and month. All `0` keeps every copy. Locked backups are always kept. |
+| `OBSIDIAN_S3_BANDWIDTH_MBPS` | `0`        | Caps off-site transfers in megabits per second. `0` means no cap. |
+| `OBSIDIAN_S3_AUTO_UPLOAD`    | `true`     | Copies every manual and scheduled backup off-site when it finishes. Admins are notified when a copy fails. |
 
 SMTP is optional. With it, users can reset forgotten passwords and receive
 emailed codes when they sign in from a new IP. Without it, a login from a new
@@ -485,6 +496,17 @@ answer cannot reveal which addresses have an account; admins get a "Password
 reset email failed" notification instead. **Send test email** in Settings shows
 the mail server's own error, such as a refused login, an unreachable host or a
 TLS mismatch. Connections to the mail server time out after 15 seconds.
+
+Off-site backups are optional too. With an S3-compatible bucket (AWS S3,
+Cloudflare R2, Backblaze B2, Wasabi, MinIO), new backups are copied off-site,
+and any copy can be restored from the server's Backups tab, even after the
+backup is gone from the panel's disk. Each chunk is compressed, then encrypted
+with XChaCha20-Poly1305 under a key derived from the passphrase with Argon2id,
+and only chunks the bucket does not hold yet are sent. Object names are keyed
+hashes, so the bucket learns nothing about the files. A panel reinstalled with
+the same bucket, folder and passphrase sees the copies of servers it still has
+under the same id and creation time. **Test connection** in Settings → Backups
+writes, reads and deletes a test object and checks the passphrase.
 
 ### config.toml
 
@@ -513,6 +535,15 @@ tls = "starttls"
 username = "admin"
 email = "admin@example.com"
 password = "change-me"
+
+[s3]
+endpoint = "https://<account>.r2.cloudflarestorage.com"
+region = "auto"
+bucket = "obsidian-backups"
+access_key_id = "..."
+secret_access_key = "..."
+passphrase = "a long passphrase kept somewhere safe"
+keep_daily = 14
 ```
 
 ## Ports
