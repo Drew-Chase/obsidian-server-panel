@@ -21,11 +21,27 @@ pub fn available_space(path: &Path) -> Result<u64> {
 
 /// Fails when writing `bytes` under `path` would leave less than [`DISK_RESERVE`] free.
 pub fn ensure_space(path: &Path, bytes: u64) -> Result<()> {
-	let free = available_space(path)?;
-	if bytes.saturating_add(DISK_RESERVE) > free {
-		return Err(no_space(bytes, free, DISK_RESERVE));
+	SpaceBudget::new(path)?.check(bytes)
+}
+
+/// Free space measured once, for writes whose size is only known as they go.
+#[derive(Debug, Clone, Copy)]
+pub struct SpaceBudget {
+	free: u64,
+}
+
+impl SpaceBudget {
+	pub fn new(path: &Path) -> Result<Self> {
+		Ok(Self { free: available_space(path)? })
 	}
-	Ok(())
+
+	/// Fails when `bytes` in total would leave less than [`DISK_RESERVE`] free.
+	pub fn check(&self, bytes: u64) -> Result<()> {
+		if bytes.saturating_add(DISK_RESERVE) > self.free {
+			return Err(no_space(bytes, self.free, DISK_RESERVE));
+		}
+		Ok(())
+	}
 }
 
 pub(crate) fn no_space(needed: u64, free: u64, reserve: u64) -> CommonError {

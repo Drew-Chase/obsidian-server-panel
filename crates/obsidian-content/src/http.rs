@@ -1,6 +1,7 @@
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
+use obsidian_common::disk::SpaceBudget;
 use obsidian_common::{CommonError, Result, Unfinished};
 use reqwest::{RequestBuilder, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -105,19 +106,25 @@ fn partial_path(dest: &Path) -> PathBuf {
 /// The outer error is the connection's and worth another try. The inner one is the disk's or the
 /// checksum's and is not.
 async fn transfer(mut response: reqwest::Response, partial: &Path, checksums: Checksums<'_>) -> reqwest::Result<Result<u64>> {
-	if let Some(length) = response.content_length()
-		&& let Err(error) = obsidian_common::disk::ensure_space(partial, length)
-	{
-		return Ok(Err(error));
-	}
 	let mut file = match tokio::fs::File::create(partial).await {
 		Ok(file) => file,
 		Err(error) => return Ok(Err(error.into())),
 	};
+	let budget = match SpaceBudget::new(partial) {
+		Ok(budget) => budget,
+		Err(error) => return Ok(Err(error)),
+	};
+	if let Err(error) = budget.check(response.content_length().unwrap_or(0)) {
+		return Ok(Err(error));
+	}
 	let mut sha1 = checksums.sha1.map(|_| Sha1::new());
 	let mut sha256 = checksums.sha256.map(|_| Sha256::new());
 	let mut size = 0u64;
 	while let Some(chunk) = response.chunk().await? {
+		size += chunk.len() as u64;
+		if let Err(error) = budget.check(size) {
+			return Ok(Err(error));
+		}
 		if let Some(hasher) = &mut sha1 {
 			hasher.update(&chunk);
 		}
@@ -127,7 +134,6 @@ async fn transfer(mut response: reqwest::Response, partial: &Path, checksums: Ch
 		if let Err(error) = file.write_all(&chunk).await {
 			return Ok(Err(error.into()));
 		}
-		size += chunk.len() as u64;
 	}
 	if let Err(error) = file.flush().await {
 		return Ok(Err(error.into()));
