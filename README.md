@@ -249,6 +249,10 @@ Then mount it with `-v ./obsidian-data:/data`, or in Compose with
   interface unless `server-ip` is set.
 - **UPnP:** UPnP discovery needs the host's network, so the per-instance UPnP
   toggle only works with the [host network](#option-2-host-network) option.
+- **Server isolation:** servers are confined to their own folder with Landlock
+  inside the container too, when the host kernel supports it (Linux 5.19 or
+  later) and the container's seccomp profile allows it. Each server's Settings
+  tab shows what applies. See [Server isolation](SECURITY.md#server-isolation).
 - **Updates:** Docker builds never update themselves. Pull a new image and
   recreate the container. Because the servers live in the same container,
   recreating it stops them cleanly; the panel restarts instances marked
@@ -465,6 +469,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_PORT_RANGES`       | *unset*    | Port ranges per username, for example `alice=30000-30019,bob=30020-30039`. Each user's servers and web maps get ports only from their range, other users stay out of it, and servers outside it are moved in on boot. A range set here can't be changed in the UI; without one, admins set ranges in the user dialog. Allow each range in the host firewall. In `config.toml` use a `[port_ranges]` table such as `alice = "30000-30019"`. |
 | `OBSIDIAN_METRICS_ENABLED`   | *unset*    | `true` or `false`: whether `/api/v1/metrics` answers Prometheus scrapes. Overrides the panel setting on every boot. See [Metrics](#metrics). |
 | `OBSIDIAN_DISK_WARN_GB`      | `5`        | Free space in gigabytes below which administrators get a notification, from 0 to 100000. `0` turns the warning off. Overrides the panel setting. |
+| `OBSIDIAN_SANDBOX`          | `on`       | `off` starts servers without isolation. On Linux, servers are otherwise confined to their own folder and ports with Landlock. See [Server isolation](SECURITY.md#server-isolation). |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |
@@ -859,6 +864,7 @@ obsidian [COMMAND]
 | `setup-code`                     | Print the code the setup wizard asks for.                                |
 | `database list\|backup\|restore`  | List, save or restore copies of the panel database.                      |
 | `reset-password <username>`      | Replace a user's password with a printed temporary one.                  |
+| `sandbox-exec --rw <dir> -- <cmd>` | Run a command confined with Landlock (Linux). The runner starts servers this way. |
 | `--version`                      | Print the version.                                                       |
 
 `service` commands need administrator or root rights. Services use

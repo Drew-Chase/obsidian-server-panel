@@ -736,6 +736,14 @@ Examples of what to record:
   - Content rows travel as `PortableContent`, without staged or previous builds. Template metadata is in
     `server_templates`, and the save flushes the database at once because the files are already on disk.
 
+- **Server isolation (Landlock):** `crates/obsidian-sandbox`, `obsidian-instances/src/sandbox.rs`, `src-actix/routes/isolation.rs`.
+  - The runner starts `<panel exe> sandbox-exec --rw=… --ro=… --bind-tcp=… -- <java>` when `RunnerConfig::sandbox` is set (Linux only). `sandbox-exec` is dispatched in `lib.rs` before logging or a runtime start, so no thread escapes the ruleset, then it `exec`s; the PID the runner reports stays Java's.
+  - The panel sets the spec in `InstanceManager::confine` when `sandbox_applies()` (Linux, `OBSIDIAN_SANDBOX` not `off`, Landlock ABI 2+). ABI 1 is treated as none, because it refuses every rename between folders; the ruleset asks for `Refer` as a soft requirement, so such a kernel gets no ruleset at all.
+  - Rules: rw on the instance folder and `data/runners/<id>.tmp` (emptied at every start, `-Djava.io.tmpdir` and `TMPDIR`), rw `/dev/{null,zero,random,urandom,shm}`, ro on the Java home (canonical `<home>/bin/java`, never `/`), `/usr`, `/lib*`, `/bin`, `/etc`, `/proc`, `/sys`, `/nix/store`, plus the canonical targets of `/etc/resolv.conf` and a few other linked files. TCP bind is limited to the instance's `port_allocations` rows plus its game port; `listen_ports` calls `maps()` first so a newly installed web map's port is recorded. Mods that listen on other TCP ports need an extra port.
+  - Loader jars and libraries all live inside the instance folder (Forge `@libraries/…` args files included); installers, install scripts and BuildTools run in the panel, unconfined.
+  - `RunnerInfo::sandboxed` tells the panel whether a runner confined its server. `RunnerVersion::isolation_pending` (and `restart_suggested`) is set for an unconfined runner while the panel isolates, which `RunnerNotice` shows. No protocol bump: old runners decode as unconfined.
+  - `Support::current()` probes the ABI with a raw `landlock_create_ruleset` version call; this host (7.3) reports ABI 11, while landlock 0.4.8 knows up to V10. Tests: `obsidian-sandbox/tests/confinement.rs` and `obsidian-runner/tests/sandboxed.rs` use custom harnesses so the test binary can act as both `sandbox-exec` and the confined child.
+
 - **Language picker:** hidden for 1.0 by `LANGUAGE_PICKER_ENABLED` in `src/i18n/index.ts`. While it is off, the app runs English only: the other locales are bundled but not registered, and the language detector is not used, so a choice saved in `obsidian.language` survives for when it returns. Only about 10 of 203 components use `t()`, so translate every page before turning it on.
 - **Hosting contract:** `crates/obsidian-hosting-api` holds the types the
   `obsidian-host` agent and hosted panels share. `docs/hosting-architecture.md`
@@ -873,6 +881,7 @@ Workspace crates in `crates/`:
 | `obsidian-templates`  | Server clones with or without worlds, and templates any user can be given to create servers from                         |
 | `obsidian-hosting-api`| Contract between the `obsidian-host` agent and hosted panels: slugs, host names, routes, tiers, API paths, env names              |
 | `obsidian-router`     | The host agent's edge: Minecraft hostname router (25565, PROXY v2), HTTPS reverse proxy with WebSockets, port-80 redirect    |
+| `obsidian-sandbox`    | Landlock isolation for servers: the `sandbox-exec` CLI, the rules a server gets, and what the running kernel supports        |
 
 Other folders in the monorepo are not part of the panel build:
 
