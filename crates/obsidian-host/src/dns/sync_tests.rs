@@ -108,3 +108,13 @@ async fn challenge_records_are_added_and_cleared() {
 	sync.clear_txt("_acme-challenge.example.com").await.unwrap();
 	assert_eq!(dns.named(RecordType::TXT, "_acme-challenge.example.com"), ["hand-made"]);
 }
+
+#[tokio::test]
+async fn a_host_without_addresses_keeps_every_record() {
+	let dns = Arc::new(FakeDns::default());
+	let sync = sync(&dns, 200);
+	sync.reconcile(&accounts(&["drew"]), v4("203.0.113.10")).await.unwrap();
+	let error = sync.reconcile(&accounts(&["drew"]), HostAddresses::default()).await.unwrap_err();
+	assert!(matches!(error, DnsError::NoAddress));
+	assert_eq!(dns.named(RecordType::A, "drew.example.com"), ["203.0.113.10"]);
+}

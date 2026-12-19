@@ -72,8 +72,12 @@ impl DnsSync {
 
 	/// Creates missing account records, re-points changed ones, and deletes managed records of
 	/// accounts that are gone or suspended. Records the agent did not create are left alone unless
-	/// they sit on an account's own name.
+	/// they sit on an account's own name. Without any host address it refuses, because a failed
+	/// address lookup would otherwise delete every account's records.
 	pub async fn reconcile(&self, accounts: &[AccountSlug], addresses: HostAddresses) -> Result<SyncReport, DnsError> {
+		if addresses.families() == 0 {
+			return Err(DnsError::NoAddress);
+		}
 		let _pass = self.lock.lock().await;
 		let desired = desired_records(&self.domain, accounts, addresses);
 		let wanted: BTreeSet<(RecordType, &str)> = desired.iter().map(|record| (record.kind, record.name.as_str())).collect();

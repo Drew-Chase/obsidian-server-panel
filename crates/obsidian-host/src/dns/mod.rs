@@ -65,6 +65,8 @@ pub enum DnsError {
 	Api { status: u16, message: String },
 	#[error("the zone holds {total} of {limit} records, so {wanted} more do not fit")]
 	RecordLimit { total: usize, limit: usize, wanted: usize },
+	#[error("the host has no public address to point account records at; set public_ipv4 or public_ipv6")]
+	NoAddress,
 }
 
 impl DnsError {
@@ -72,7 +74,7 @@ impl DnsError {
 		match self {
 			Self::Http(error) => error.is_timeout() || error.is_connect(),
 			Self::Api { status, .. } => *status == 429 || *status >= 500,
-			Self::RecordLimit { .. } => false,
+			Self::RecordLimit { .. } | Self::NoAddress => false,
 		}
 	}
 }
