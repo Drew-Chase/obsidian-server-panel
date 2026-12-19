@@ -448,6 +448,27 @@ Examples of what to record:
     `activity_retention_days` (`OBSIDIAN_ACTIVITY_RETENTION_DAYS`, default
     90) is pruned hourly.
 - **Download verification:** every loader download goes through `http::download_verified` in `obsidian-loaders`, which hashes while streaming and moves the file into place only on a match, so a cached jar is always a verified one. Sources: Paper (`checksums.sha256` in the Fill build), Purpur (`md5`), Quilt installer (`hashes.sha256` from its meta), Forge and NeoForge installers (Maven `.sha256`/`.sha1`/`.md5` sidecars), BuildTools.jar (GitHub release asset `digest`) and vanilla (piston-mc verifies the sha1). Temurin Java archives go through `fetch_verified` with the Adoptium sha256. Fabric's launcher jar is generated on request and publishes nothing, so it stays unverified. `ServerLoader::loader_builds` marks each build stable or not. Fabric meta flags only its newest loader as `stable`, so `is_stable_loader` also counts any release without a `-` suffix. An install with no build named takes the newest stable one and fails with `no_stable_build` when there is none, so an unstable build is only installed when someone names it. `GET /loaders/{kind}/builds/{mc}` exposes the flag and the UI blocks creating or changing software until a build is chosen.
+- **Webhooks:** the `obsidian-webhooks` crate, `state.webhooks` in Actix,
+  managed under the server's Settings tab with `settings.edit`.
+  - Events come from the bus, not from new hooks: `EventTracker` (moved to
+    `obsidian-common`, shared with the scheduler) turns status snapshots into
+    started, stopped and crashed; `instance.{id}.backups` gives backups (a
+    `cancelled: true` failure is skipped); `InstanceManager::console_lines`
+    plus `obsidian_instances::player_change` give joins and leaves. A crash
+    waits 3 s so `crash_hints` are filled in.
+  - The address is sealed with `SecretBox` and only `url_hint` is returned.
+    reqwest errors go through `without_url()`, because the URL holds the token.
+  - Private addresses: a member who is not an administrator is refused on
+    save (`guard::ensure_public` resolves the name), and every send by such a
+    webhook goes through the `PublicOnly` resolver with no proxy, so a name
+    re-pointed at the LAN later is still blocked. `allow_private` is set only
+    when an administrator saved the address, and resets when anyone else
+    changes it.
+  - Each webhook has its own queue and a 30-a-minute limit (Discord's), and
+    the test button shares that limit. History keeps the newest 100
+    deliveries per webhook.
+  - Templates are MiniJinja with a fuel limit, checked on save. Add a value
+    to `notice::Context` and to `WebhookEvent::variables` together.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Archives and large downloads:**
   - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
@@ -564,6 +585,7 @@ Workspace crates in `crates/`:
 | `obsidian-activity`   | Per-server activity log: who did what and when, filters, age-based pruning                                                       |
 | `obsidian-worlds`     | World management: list, upload, download, reset with a seed, create, switch and delete worlds, each with an optional backup first |
 | `obsidian-metrics`    | Performance history on disk (`metrics.db`) with downsampled tiers, and the Prometheus/OpenMetrics text for `/api/v1/metrics`       |
+| `obsidian-webhooks`   | Discord, Slack, Teams, Mattermost and JSON webhooks for server, backup and player events, with templates and delivery history      |
 
 Other folders in the monorepo are not part of the panel build:
 
