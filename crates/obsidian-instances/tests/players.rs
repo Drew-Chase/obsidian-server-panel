@@ -6,6 +6,7 @@ use obsidian_common::{EventBus, Loader, Paths, TaskRegistry};
 use obsidian_db::Db;
 use obsidian_instances::{BanOptions, CreateInstance, InstanceManager, PlayerAction};
 use obsidian_java::JavaManager;
+use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 
 const NOTCH_OFFLINE: &str = "b50ad385-829d-3141-a216-7e7d7539ba7f";
@@ -23,6 +24,7 @@ async fn offline_instance(dir_name: &str) -> (InstanceManager, Db, i64, PathBuf)
 		TaskRegistry::new(bus),
 		Arc::new(JavaManager::new(db.clone(), paths.clone())),
 		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.expect("metrics"),
 	);
 	sqlx::query("INSERT INTO users (username, password_hash, is_admin, instance_limit) VALUES ('owner', 'x', 0, 5)")
 		.execute(db.pool())

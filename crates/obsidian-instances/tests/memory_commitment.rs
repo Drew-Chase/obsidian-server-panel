@@ -5,6 +5,7 @@ use obsidian_common::{EventBus, Paths, TaskRegistry};
 use obsidian_db::Db;
 use obsidian_instances::InstanceManager;
 use obsidian_java::JavaManager;
+use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 
 async fn add(db: &Db, id: i64, memory_max: i64, auto_start: bool) {
@@ -40,6 +41,7 @@ async fn only_servers_that_start_with_the_panel_are_counted() {
 		TaskRegistry::new(bus),
 		Arc::new(JavaManager::new(db.clone(), paths.clone())),
 		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.expect("metrics"),
 	);
 
 	let all = manager.memory_commitment(None).await.expect("commitment");

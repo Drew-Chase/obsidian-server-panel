@@ -8,6 +8,7 @@ use obsidian_db::Db;
 use obsidian_instances::{CreateInstance, InstanceManager, PortUse, UpdateInstance};
 use obsidian_java::JavaManager;
 use obsidian_maps::{MapKind, MapSettings};
+use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 use tokio::sync::Mutex;
 
@@ -44,6 +45,7 @@ async fn open(dir_name: &str) -> (Arc<InstanceManager>, Db, i64) {
 		TaskRegistry::new(bus),
 		Arc::new(JavaManager::new(db.clone(), paths.clone())),
 		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.expect("metrics"),
 	);
 	sqlx::query("INSERT INTO users (username, password_hash, is_admin, instance_limit) VALUES ('owner', 'x', 1, 100)")
 		.execute(db.pool())
