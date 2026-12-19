@@ -126,7 +126,7 @@ impl AuthService {
 				self.notify(row.id, "security", "SFTP sign-in refused", &body).await?;
 				return Err(CommonError::Unauthorized("this address has not been verified yet".into()));
 			}
-			self.trust_new_ip(&row, client, "notified").await?;
+			self.trust_new_ip(row.id, client, "notified").await?;
 		}
 		self.record_event(Some(row.id), "sftp_login", Some(&client.ip), None).await?;
 		let user = self.user(row.id).await?.ok_or_else(|| CommonError::Unauthorized("the account no longer exists".into()))?;

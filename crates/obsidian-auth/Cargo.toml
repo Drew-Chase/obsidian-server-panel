@@ -23,8 +23,15 @@ sqlx = { workspace = true }
 ssh-key = { workspace = true }
 tokio = { workspace = true }
 totp-rs = { workspace = true }
+webauthn-rs = { workspace = true }
+webauthn-rs-proto = { workspace = true }
+moka = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+base64 = "0.22"
+p256 = "0.14"
+serde_cbor_2 = "0.13"
+sha2 = "0.10"

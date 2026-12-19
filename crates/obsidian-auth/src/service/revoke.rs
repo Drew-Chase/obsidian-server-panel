@@ -39,7 +39,7 @@ impl AuthService {
 			.execute(&mut *conn)
 			.await?;
 		if !keep.tokens_and_keys {
-			for table in ["api_tokens", "ssh_keys"] {
+			for table in ["api_tokens", "ssh_keys", "user_passkeys"] {
 				let sql = format!("DELETE FROM {table} WHERE user_id = ?");
 				sqlx::query(sqlx::AssertSqlSafe(sql)).bind(user_id).execute(&mut *conn).await?;
 			}

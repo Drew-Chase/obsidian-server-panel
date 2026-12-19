@@ -1,4 +1,5 @@
 mod model;
+mod passkey;
 mod password;
 mod permission;
 mod policy;
@@ -10,9 +11,10 @@ mod token;
 mod user;
 
 pub use model::{
-	AccountConflict, ApiTokenInfo, ApiTokenRequest, ClientInfo, Invite, LoginRequest, NewApiToken, NewUser, Notification,
+	AccountConflict, ApiTokenInfo, ApiTokenRequest, ClientInfo, Invite, LoginRequest, NewApiToken, NewUser, Notification, PasskeyInfo,
 	SecurityEvent, SessionInfo, SshKeyInfo, TotpSetup, TrustedIp, UserProfile, UserUpdate,
 };
+pub use passkey::{PublicKeyCredential, RegisterPublicKeyCredential, RelyingParty};
 pub use password::{hash_password, verify_password};
 pub use permission::{PERMISSION_NAMES, Permission};
 pub use policy::{TWO_FACTOR_POLICY_KEY, TwoFactorPolicy};

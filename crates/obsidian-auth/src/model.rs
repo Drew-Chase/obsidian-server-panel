@@ -231,6 +231,20 @@ pub struct SshKeyInfo {
 	pub last_used_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
+pub struct PasskeyInfo {
+	pub id: i64,
+	pub name: String,
+	/// The domain the passkey was created for. It signs in only while the public URL uses this domain.
+	pub rp_id: String,
+	#[serde(serialize_with = "serialize_timestamp")]
+	#[schema(value_type = String)]
+	pub created_at: i64,
+	#[serde(serialize_with = "serialize_optional_timestamp")]
+	#[schema(value_type = Option<String>)]
+	pub last_used_at: Option<i64>,
+}
+
 impl ApiTokenRequest {
 	pub fn named(name: impl Into<String>) -> Self {
 		Self { name: name.into(), ..Self::default() }

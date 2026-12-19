@@ -80,6 +80,8 @@ hocon = { version = "0.9", default-features = false }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 totp-rs = { version = "6", features = ["gen_secret", "otpauth"] }
+webauthn-rs = { version = "0.6", features = ["conditional-ui"] }
+webauthn-rs-proto = "0.6"
 include_dir = "0.7.4"
 ipnet = { version = "2", features = ["serde"] }
 piston-mc = "0.1.5-beta"

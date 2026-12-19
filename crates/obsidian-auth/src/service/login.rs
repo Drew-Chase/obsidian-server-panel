@@ -68,7 +68,7 @@ impl AuthService {
 				Step::Verified(method) => method,
 			};
 			if !self.refresh_trusted_ip(row.id, client).await? {
-				self.trust_new_ip(&row, client, method).await?;
+				self.trust_new_ip(row.id, client, method).await?;
 			}
 		}
 		let session_token = self.start_session(row.id, client).await?;
@@ -155,7 +155,7 @@ impl AuthService {
 				.bind(user_id)
 				.fetch_one(self.pool())
 				.await?;
-		self.trust_new_ip(&row, client, "email_failed").await?;
+		self.trust_new_ip(row.id, client, "email_failed").await?;
 		let body = format!(
 			"The sign-in code for a login from {} could not be emailed, so the sign-in was allowed without it: {reason}. Fix the email settings in Settings.",
 			client.ip
@@ -179,17 +179,17 @@ impl AuthService {
 		Ok(())
 	}
 
-	pub(super) async fn trust_new_ip(&self, row: &LoginRow, client: &ClientInfo, method: &str) -> Result<()> {
-		self.trust_ip(row.id, client).await?;
-		self.record_event(Some(row.id), "new_ip_login", Some(&client.ip), Some(method))
+	pub(super) async fn trust_new_ip(&self, user_id: UserId, client: &ClientInfo, method: &str) -> Result<()> {
+		self.trust_ip(user_id, client).await?;
+		self.record_event(Some(user_id), "new_ip_login", Some(&client.ip), Some(method))
 			.await?;
 		if matches!(method, "notified" | "email_failed") {
 			let body = format!(
 				"Signed in from {} without a second factor. Revoke the address in Account if this was not you.",
 				client.ip
 			);
-			self.notify(row.id, "security", "New sign-in location", &body).await?;
-			self.notify_admins_except(Some(row.id), "security", "New sign-in location", &body)
+			self.notify(user_id, "security", "New sign-in location", &body).await?;
+			self.notify_admins_except(Some(user_id), "security", "New sign-in location", &body)
 				.await?;
 		}
 		Ok(())

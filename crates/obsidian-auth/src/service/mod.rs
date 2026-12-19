@@ -5,6 +5,7 @@ mod events;
 mod invites;
 mod login;
 mod notifications;
+mod passkeys;
 mod provisioning;
 mod recovery;
 mod revoke;
@@ -28,6 +29,7 @@ use obsidian_common::{CommonError, EventBus, InstanceId, Result, UserId};
 use obsidian_db::Db;
 use sqlx::{SqliteConnection, SqlitePool};
 
+use crate::passkey::Ceremonies;
 use crate::policy::pending_sql;
 use crate::{
 	AuthUser, ClientInfo, NewUser, Permission, SecretBox, UserProfile, hash_password, hash_token, verify_password,
@@ -68,11 +70,12 @@ pub struct AuthService {
 	bus: EventBus,
 	secrets: SecretBox,
 	environment_token: Arc<RwLock<Option<blake3::Hash>>>,
+	ceremonies: Ceremonies,
 }
 
 impl AuthService {
 	pub fn new(db: Db, bus: EventBus, secrets: SecretBox) -> Self {
-		Self { db, bus, secrets, environment_token: Arc::default() }
+		Self { db, bus, secrets, environment_token: Arc::default(), ceremonies: Ceremonies::default() }
 	}
 
 	fn pool(&self) -> &SqlitePool {
