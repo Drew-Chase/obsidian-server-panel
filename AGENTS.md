@@ -496,6 +496,27 @@ Examples of what to record:
   - Suspension lives in `users.suspended_at` and `instances.suspended_at`. `AuthService::instance_permission` masks non-admins to `Permission::SUSPENDED` when the server, its owner or the caller is suspended, which also hides the server from SFTP within 5 s. `InstanceManager::start` refuses suspended servers (checked again after `reserve`), auto-start skips them, `ensure_quota` refuses suspended owners, and the scheduler records their runs as missed through `ActionExecutor::is_suspended`. Administrators can't be suspended, because they could lift it.
   - There is no DNS service yet; when one exists, suspension must remove the server's records.
 - **UPnP:** `obsidian-net` keeps a lease per (port, protocol), and `UpnpManager::map` only errors for a refused port (RCON). A failed attempt is retried by the lease's own task (30 s doubling to 1 h), and `Router::run` searches for the router again when a request fails at the transport level. A discovery failure is cached for 30 s, because a search on a host without UPnP blocks for 10 s. Routers that answer 725 or 402 get lease 0 (permanent), remembered per found router. `nat::classify` judges the router's own WAN address (private means a second NAT, 100.64/10 means CGNAT).
+- **Sleeping servers (wake on join):** `obsidian-instances/src/sleep/`.
+  - With `instances.wake_on_join`, `InstanceManager::rest` runs a listener on
+    the game port of an inactive, unsuspended server (its `server-ip`, else
+    IPv4 plus IPv6). It answers status pings, the pre-1.7 ping and logins. A
+    login the whitelist or bans would refuse does not wake it; any other calls
+    `power(Start)` and is refused with a retry hint from the last startup time.
+  - Port hand-over: `start` takes `hold_sleeper` before anything checks or
+    binds the port, and calls `rest` again if the start fails. `rest` runs after
+    every stop (end of `watch`), update, halt, unsuspend, and at boot after
+    auto-start (`rest_all`). Call it from any new path that changes whether a
+    stopped server may run. Deletion uses `retire_sleeper`.
+  - `rest` and holds share one async mutex per server. `wake` returns a boxed
+    future, because start → rest → listener → wake → start is a cycle the
+    compiler cannot size.
+  - The listener replays the server's last status reply, kept in
+    `.obsidian/sleep.json` once per run by the monitor without the player
+    sample, so modded clients see their version and mods.
+  - `on_detached` keeps the game port's UPnP mapping when wake on join is on,
+    and `map_upnp` skips a port that is already mapped.
+  - A future hostname proxy should call `wake` for a sleeping server instead of
+    opening its own listener.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

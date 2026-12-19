@@ -582,6 +582,15 @@ permanent ones, which the panel removes when the server stops. The UPnP panel
 warns when the router reports a private or shared (CGNAT) internet address,
 because a second router in front of it needs the forward too.
 
+A server with **Settings → Sleep → Wake when a player joins** keeps its game
+port open while it is stopped. The panel answers there itself, so the server
+list shows it as sleeping, and a player who joins starts it and is asked to join
+again a moment later (the Java client gives up waiting after about 30 seconds,
+which is too short for a server to start). Players the server's whitelist or
+bans would turn away don't wake it. The UPnP forward of the game port stays in
+place while it sleeps. Pair it with the **Stop when empty** schedule so an idle
+server goes back to sleep.
+
 The Map tab reaches a web map through the panel, so that map's port
 needs forwarding only if players should open it directly.
 
