@@ -65,7 +65,7 @@ async fn instance_crud_round_trip() {
 
 	let expected = manager.next_free_port(alice).await.expect("next port");
 	let first = manager.create(request("First", None), alice).await.expect("create first");
-	assert_eq!(first.port, expected);
+	assert!(first.port >= expected, "the first free port, or a later one if another test took it meanwhile");
 	assert_eq!(first.directory, paths.instance_dir(first.id));
 	let second = manager.create(request("Second", None), alice).await.expect("create second");
 	assert!(second.port > first.port);

@@ -146,7 +146,7 @@ async fn extra_ports_come_from_the_owners_range() {
 	let (manager, db) = open("extra-range").await;
 	let alice = add_user(&db, "alice").await;
 	let bob = add_user(&db, "bob").await;
-	let range = PortRange::new(42000, 42003).expect("range");
+	let range = PortRange::new(22000, 22003).expect("range");
 	manager.set_port_range(alice, Some(range)).await.expect("set range");
 	let server = manager.create(custom("Alice", None), alice).await.expect("server");
 
@@ -155,16 +155,16 @@ async fn extra_ports_come_from_the_owners_range() {
 	assert_ne!(voice.port, server.port, "a pick prefers a number free in both protocols");
 	assert!(matches!(
 		manager.add_extra_port(server.id, extra("Outside", Protocol::Udp, Some(24454))).await,
-		Err(CommonError::Invalid(message)) if message.contains("42000-42003")
+		Err(CommonError::Invalid(message)) if message.contains("22000-22003")
 	));
 	let bobs = manager.create(custom("Bob", None), bob).await.expect("bob's server");
-	conflict_about(manager.add_extra_port(bobs.id, extra("Poach", Protocol::Udp, Some(42003))).await, "another user");
+	conflict_about(manager.add_extra_port(bobs.id, extra("Poach", Protocol::Udp, Some(22003))).await, "another user");
 
 	let overview = manager.port_overview(alice).await.expect("overview");
 	let listed = overview.used.iter().find(|used| used.purpose == format!("extra:{}", voice.id)).expect("listed");
 	assert_eq!((listed.name.as_deref(), listed.protocol.as_str()), (Some("Voice"), "udp"));
 
-	manager.set_port_range(alice, Some(PortRange::new(42100, 42110).expect("range"))).await.expect("move the range");
+	manager.set_port_range(alice, Some(PortRange::new(22100, 22110).expect("range"))).await.expect("move the range");
 	let left = manager.extra_ports(server.id).await.expect("list");
 	assert_eq!(left[0].port, voice.port, "extra ports are never moved, since their mod's config is not ours");
 	assert!(left[0].conflict.as_deref().is_some_and(|conflict| conflict.contains("outside the port range")));
