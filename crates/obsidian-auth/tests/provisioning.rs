@@ -74,6 +74,21 @@ async fn repeating_a_provisioning_call_changes_nothing() {
 }
 
 #[tokio::test]
+async fn provisioning_cannot_take_over_a_promoted_administrator() {
+	let f = fixture().await;
+	let (_, account) = profile(f.auth.provision_account("client-1", &spec("first-password", None), "billing").await.unwrap());
+	sqlx::query("UPDATE users SET is_admin = 1 WHERE id = ?").bind(account.id).execute(f.db.pool()).await.unwrap();
+
+	let (_, same) = profile(f.auth.provision_account("client-1", &spec("first-password", Some(2)), "billing").await.unwrap());
+	assert_eq!(same.instance_limit, 2, "unchanged credentials still apply");
+	let new_password = f.auth.provision_account("client-1", &spec("other-password", None), "billing").await;
+	assert!(matches!(new_password, Err(CommonError::Conflict(_))));
+	let new_email = AccountSpec { email: Some("attacker@example.com".into()), ..spec("first-password", None) };
+	assert!(matches!(f.auth.provision_account("client-1", &new_email, "billing").await, Err(CommonError::Conflict(_))));
+	assert_eq!(f.auth.profile(account.id).await.unwrap().email.as_deref(), Some("customer@example.com"));
+}
+
+#[tokio::test]
 async fn service_tokens_resolve_until_revoked() {
 	let f = fixture().await;
 	let created = f.auth.create_service_token(f.admin, "billing").await.unwrap();
@@ -121,7 +136,7 @@ async fn suspension_is_idempotent_and_limits_members() {
 		.execute(f.db.pool())
 		.await
 		.unwrap();
-	let as_user = |profile: &obsidian_auth::UserProfile| AuthUser { id: profile.id, username: profile.username.clone(), is_admin: false };
+	let as_user = |profile: &obsidian_auth::UserProfile| AuthUser { id: profile.id, username: profile.username.clone(), two_factor_pending: false, is_admin: false };
 	assert!(f.auth.instance_permission(&as_user(&member), 1).await.unwrap().contains(Permission::POWER_START));
 
 	assert!(f.auth.suspend_user(owner.id, Some("Unpaid invoice"), "billing").await.unwrap());
@@ -131,7 +146,7 @@ async fn suspension_is_idempotent_and_limits_members() {
 	assert_eq!(suspended.suspension_reason.as_deref(), Some("Unpaid invoice"));
 	assert_eq!(f.auth.instance_permission(&as_user(&owner), 1).await.unwrap(), Permission::SUSPENDED);
 	assert_eq!(f.auth.instance_permission(&as_user(&member), 1).await.unwrap(), Permission::CONSOLE_READ);
-	let admin = AuthUser { id: f.admin, username: "admin".into(), is_admin: true };
+	let admin = AuthUser { id: f.admin, username: "admin".into(), is_admin: true, two_factor_pending: false };
 	assert_eq!(f.auth.instance_permission(&admin, 1).await.unwrap(), Permission::all());
 
 	let promote = obsidian_auth::UserUpdate { email: None, is_admin: Some(true), instance_limit: None };

@@ -107,11 +107,27 @@ impl AuthService {
 			current.email.as_deref().map_or(!email.is_empty(), |old| !old.eq_ignore_ascii_case(email))
 		});
 		let changed_limit = spec.instance_limit.is_some_and(|limit| limit.max(0) != current.instance_limit);
-		let changed_password = match spec.password.as_deref() {
-			Some(password) => self.replace_provisioned_password(current.id, password).await?,
+		let replaces_password = match spec.password.as_deref() {
+			Some(password) => !self.verify_user_password(current.id, password).await?,
 			None => false,
 		};
+		// A service token must not be able to take over an administrator through their password or reset email.
+		if current.is_admin && (changed_email || replaces_password) {
+			return Err(CommonError::Conflict(
+				"this account is an administrator, so its email and password can't be changed through provisioning".into(),
+			));
+		}
+		let new_hash = match spec.password.as_deref() {
+			Some(password) if replaces_password => Some(self.hash_new_password(password).await?),
+			_ => None,
+		};
 		let (_, profile) = self.apply_user_update(current.id, &update).await?;
+		let changed_password = new_hash.is_some();
+		if let Some(hash) = new_hash {
+			let mut tx = self.pool().begin().await?;
+			self.replace_password(&mut tx, current.id, &hash, Keep::default()).await?;
+			tx.commit().await?;
+		}
 		if changed_email || changed_limit || changed_password {
 			let details = json!({
 				"by": by,
@@ -123,18 +139,6 @@ impl AuthService {
 			self.record_event(Some(current.id), "account_reprovisioned", None, Some(&details)).await?;
 		}
 		Ok(profile)
-	}
-
-	/// Replaces the password unless it is already the current one, so a repeated call keeps the user signed in.
-	async fn replace_provisioned_password(&self, id: UserId, password: &str) -> Result<bool> {
-		if self.verify_user_password(id, password).await? {
-			return Ok(false);
-		}
-		let hash = self.hash_new_password(password).await?;
-		let mut tx = self.pool().begin().await?;
-		self.replace_password(&mut tx, id, &hash, Keep::default()).await?;
-		tx.commit().await?;
-		Ok(true)
 	}
 
 	/// Deletes an account that owns no servers. Returns its username.
