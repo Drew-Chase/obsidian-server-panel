@@ -22,6 +22,9 @@ export interface SettingsView {
   public_url_source: "config" | "panel" | null;
   smtp: SmtpView | null;
   smtp_source: "config" | "panel" | null;
+  backups_dir: string;
+  default_backups_dir: string;
+  backups_dir_source: "env" | "panel" | null;
 }
 
 export interface SmtpInput {
@@ -43,8 +46,8 @@ export interface SettingsUpdateInput {
 
 export const settingsKey = ["settings"] as const;
 
-export function useSettings() {
-  return useQuery({ queryKey: settingsKey, queryFn: () => api.get<SettingsView>("/settings") });
+export function useSettings(enabled = true) {
+  return useQuery({ queryKey: settingsKey, queryFn: () => api.get<SettingsView>("/settings"), enabled });
 }
 
 export function useUpdateSettings() {
@@ -60,6 +63,18 @@ export function useRemoveSmtp() {
   return useMutation({
     mutationFn: () => api.delete("/settings/smtp"),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: settingsKey }),
+  });
+}
+
+export interface BackupLocationInput {
+  /** Empty goes back to the default folder. */
+  path: string;
+  move_existing: boolean;
+}
+
+export function useChangeBackupsDir() {
+  return useMutation({
+    mutationFn: (body: BackupLocationInput) => api.post<{ task_id: number }>("/settings/backups-dir", body),
   });
 }
 

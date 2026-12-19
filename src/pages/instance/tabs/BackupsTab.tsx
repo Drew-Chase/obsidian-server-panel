@@ -11,6 +11,7 @@ import {
   type BackupStarted,
 } from "../../../api/backups";
 import { useTasks, type TaskView } from "../../../api/tasks";
+import { BackupLocation } from "../../../components/backups/BackupLocation";
 import { BackupPolicyEditor } from "../../../components/backups/BackupPolicyEditor";
 import { SnapshotBrowser } from "../../../components/backups/SnapshotBrowser";
 import { SnapshotList } from "../../../components/backups/SnapshotList";
@@ -70,6 +71,7 @@ export function BackupsTab() {
             <StoreStats stats={stats.data} />
           </div>
         )}
+        <BackupLocation />
         {task && <TaskLine task={task} />}
         {failure && <p className="mb-3 text-sm text-rose">{failure.message}</p>}
         {!snapshots.data ? (
