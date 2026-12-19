@@ -45,10 +45,12 @@ impl InstanceManager {
 	}
 
 	pub async fn resume_saves(&self, id: InstanceId) -> Result<()> {
-		let loader = self.get(id).await?.loader;
-		if self.is_active_instance(id) && !loader.is_proxy() {
-			let command = if loader.is_bedrock() { crate::bedrock::RESUME_SAVES } else { "save-on" };
-			self.send_command(id, command).await?;
+		if self.is_active_instance(id) {
+			let loader = self.get(id).await?.loader;
+			if !loader.is_proxy() {
+				let command = if loader.is_bedrock() { crate::bedrock::RESUME_SAVES } else { "save-on" };
+				self.send_command(id, command).await?;
+			}
 		}
 		self.clear_paused_saves(id).await;
 		Ok(())
