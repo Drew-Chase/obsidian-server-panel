@@ -244,6 +244,19 @@ Examples of what to record:
     itself, as WebSocket revalidation, the map proxy and SFTP do.
   - `AuthGate` shows `TwoFactorSetupPage` instead of the app for a pending
     user. `sessions.last_seen_at` is refreshed at most once a minute.
+- **Backup locks and limits:** `obsidian-backups/src/quota.rs` and
+  `store/quota.rs`.
+  - A lock is a `<id>.locked` file beside the manifest. It wins over
+    `backup_snapshots.locked`, which `reconcile` resets from disk. Delete,
+    retention, pre-restore pruning and limit cleanup all skip locked snapshots.
+    Discarding a deleted server's backups ignores locks.
+  - Limits are per server (`backup_limits`) and per owner
+    (`user_backup_limits`, summed over every server they own). The count leaves
+    out pre-restore snapshots, and the size is stored bytes after dedup.
+  - `snapshot()` takes `OverLimit`. Scheduled backups pass `RemoveOldest`,
+    which removes only that server's oldest unlocked backups, and only when
+    that is enough to fit. Everything else passes `Refuse`, and the create
+    route calls `check_room` before it starts the task.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
