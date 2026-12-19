@@ -10,8 +10,10 @@ use crate::platform::{ContentPlatform, Kind, Platform};
 const BASE_URL: &str = "https://api.spiget.org/v2";
 const ICON_BASE: &str = "https://www.spigotmc.org/";
 const PAGE_LIMIT: u32 = 50;
-/// SpigotMC's "Bungee - Proxy" category, which holds BungeeCord and Waterfall plugins.
+/// SpigotMC's "Bungee - Proxy" category, which holds BungeeCord and Waterfall plugins. Most of them sit in its
+/// subcategories (9 to 13), and "Universal" (21) plugins run on proxies too.
 const PROXY_CATEGORY: u64 = 3;
+const PROXY_CATEGORIES: [u64; 7] = [PROXY_CATEGORY, 9, 10, 11, 12, 13, 21];
 
 pub struct Spiget {
 	http: reqwest::Client,
@@ -65,7 +67,7 @@ impl ContentPlatform for Spiget {
 		let page_full = resources.len() == size as usize;
 		let items: Vec<Project> = resources
 			.into_iter()
-			.filter(|resource| !proxy || resource.category.as_ref().is_some_and(|category| category.id == PROXY_CATEGORY))
+			.filter(|resource| !proxy || resource.runs_on_proxies())
 			.map(to_project)
 			.collect();
 		let has_more = u64::from(page_full);
@@ -125,6 +127,12 @@ struct Resource {
 #[derive(Deserialize)]
 struct CategoryRef {
 	id: u64,
+}
+
+impl Resource {
+	fn runs_on_proxies(&self) -> bool {
+		self.category.as_ref().is_some_and(|category| PROXY_CATEGORIES.contains(&category.id))
+	}
 }
 
 #[derive(Deserialize)]
@@ -193,4 +201,33 @@ fn sanitize(value: &str) -> String {
 			}
 		})
 		.collect()
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn in_category(id: u64) -> Resource {
+		Resource {
+			id: 1,
+			name: String::new(),
+			tag: String::new(),
+			downloads: 0,
+			icon: None,
+			premium: false,
+			external: false,
+			tested_versions: Vec::new(),
+			category: Some(CategoryRef { id }),
+		}
+	}
+
+	#[test]
+	fn proxy_plugins_include_the_proxy_subcategories() {
+		for id in [3, 9, 10, 11, 12, 13, 21] {
+			assert!(in_category(id).runs_on_proxies(), "{id}");
+		}
+		for id in [2, 4, 5, 14, 25] {
+			assert!(!in_category(id).runs_on_proxies(), "{id}");
+		}
+	}
 }
