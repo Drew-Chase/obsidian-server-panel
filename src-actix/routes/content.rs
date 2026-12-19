@@ -6,7 +6,7 @@ use obsidian_auth::Permission;
 use obsidian_common::{CommonError, Loader};
 use obsidian_content::{
 	PublicBase,
-	ContentRelations, ContentUpdate, Facets, InstallRequest, InstalledContent, Kind, Platform, Project, ProjectDetail,
+	ContentRelations, Facets, InstallRequest, InstalledContent, Kind, Platform, Project, ProjectDetail,
 	ProjectVersion, QuickAdded, SearchPage, SearchQuery, Side, VersionFilter, icon_mime,
 };
 use serde::{Deserialize, Serialize};
@@ -33,9 +33,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(list_content)
 		.service(install_content)
 		.service(quick_add)
-		.service(content_updates)
-		.service(update_all_content)
-		.service(update_content)
 		.service(upload_content)
 		.service(remove_content)
 		.service(toggle_content)
@@ -85,11 +82,6 @@ pub struct VersionParams {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct ToggleRequest {
 	pub enabled: bool,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct UpdateRequest {
-	pub version_id: String,
 }
 
 #[utoipa::path(
@@ -328,82 +320,6 @@ pub async fn install_content(
 		.await?;
 	record_content(&state, &user, id, Action::ContentInstall, &installed);
 	Ok(HttpResponse::Created().json(installed))
-}
-
-#[utoipa::path(
-	get,
-	path = "/api/v1/instances/{id}/content/updates",
-	tag = "content",
-	params(("id" = i64, Path, description = "Instance id")),
-	responses(
-		(status = 200, description = "Installed items with a newer version available", body = Vec<ContentUpdate>),
-		(status = 403, description = "Missing files.read permission"),
-	)
-)]
-#[get("/instances/{id}/content/updates")]
-pub async fn content_updates(
-	state: web::Data<AppState>,
-	user: AuthUser,
-	path: web::Path<i64>,
-) -> ApiResult<web::Json<Vec<ContentUpdate>>> {
-	let id = path.into_inner();
-	require_instance_perm(&state, &user, id, Permission::FILES_READ).await?;
-	Ok(web::Json(state.content.updates(id).await?))
-}
-
-#[utoipa::path(
-	post,
-	path = "/api/v1/instances/{id}/content/updates",
-	tag = "content",
-	params(("id" = i64, Path, description = "Instance id")),
-	responses(
-		(status = 200, description = "Every item that was updated to its latest compatible version", body = Vec<InstalledContent>),
-		(status = 403, description = "Missing content.install permission"),
-	)
-)]
-#[post("/instances/{id}/content/updates")]
-pub async fn update_all_content(
-	state: web::Data<AppState>,
-	user: AuthUser,
-	path: web::Path<i64>,
-) -> ApiResult<web::Json<Vec<InstalledContent>>> {
-	let id = path.into_inner();
-	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	let updated = state.content.update_all(id, Some(user.id)).await?;
-	for item in &updated {
-		record_content(&state, &user, id, Action::ContentUpdate, item);
-	}
-	Ok(web::Json(updated))
-}
-
-#[utoipa::path(
-	post,
-	path = "/api/v1/instances/{id}/content/{mod_id}/update",
-	tag = "content",
-	params(
-		("id" = i64, Path, description = "Instance id"),
-		("mod_id" = i64, Path, description = "Installed content id"),
-	),
-	request_body = UpdateRequest,
-	responses(
-		(status = 200, description = "Updated content", body = InstalledContent),
-		(status = 400, description = "Content is not linked to a platform"),
-		(status = 403, description = "Missing content.install permission"),
-		(status = 404, description = "Not installed"),
-	)
-)]
-#[post("/instances/{id}/content/{mod_id}/update")]
-pub async fn update_content(
-	state: web::Data<AppState>,
-	user: AuthUser,
-	path: web::Path<(i64, i64)>,
-	web::Json(request): web::Json<UpdateRequest>,
-) -> ApiResult<web::Json<InstalledContent>> {
-	let (id, mod_id) = path.into_inner();
-	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	let updated = state.content.apply_update(id, mod_id, &request.version_id, Some(user.id)).await?;
-	record_content(&state, &user, id, Action::ContentUpdate, &updated);
-	Ok(web::Json(updated))
 }
 
 #[utoipa::path(
@@ -705,7 +621,7 @@ pub async fn associate_content(
 	))
 }
 
-fn record_content(state: &AppState, user: &AuthUser, id: i64, action: Action, item: &InstalledContent) {
+pub(super) fn record_content(state: &AppState, user: &AuthUser, id: i64, action: Action, item: &InstalledContent) {
 	let entry = NewActivity::new(id, user.actor(), action);
 	let entry = match &item.name {
 		Some(name) => entry.target(name.clone()).details(item.filename.clone()),

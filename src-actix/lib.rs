@@ -11,7 +11,7 @@ mod public_url;
 mod routes;
 mod schedule_executor;
 mod service;
-mod resource_pack_start;
+mod start_hook;
 mod restore_recovery;
 mod security_headers;
 mod setup_code;
