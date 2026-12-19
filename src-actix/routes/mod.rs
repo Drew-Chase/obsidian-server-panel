@@ -6,6 +6,7 @@ pub mod content_matching;
 pub mod content_targets;
 pub mod resource_packs;
 pub mod database;
+pub mod deleted_backups;
 pub mod files;
 pub mod health;
 pub mod imports;
@@ -62,6 +63,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(serverpack::configure)
 			.configure(imports::configure)
 			.configure(backups::configure)
+			.configure(deleted_backups::configure)
 			.configure(migration::configure)
 			.configure(schedules::configure)
 			.configure(members::configure)

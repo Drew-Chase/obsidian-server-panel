@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { useDeletedServers } from "../../api/backups";
+import { DeletedServersPanel } from "../../components/backups/DeletedServersPanel";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { InstallProgress } from "../../components/instance/create/InstallProgress";
@@ -20,6 +22,9 @@ export function CreateInstancePage() {
   const create = useCreateInstance();
   const created = create.data;
   const [importing, setImporting] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const deleted = useDeletedServers();
+  const hasDeleted = (deleted.data?.length ?? 0) > 0;
 
   const patch = (next: Partial<CreateDraft>) => setDraft((current) => withDependentResets(current, next));
 
@@ -30,6 +35,11 @@ export function CreateInstancePage() {
         subtitle="Pick the software, version and resources. Everything can be changed later."
         actions={
           <>
+            {(hasDeleted || restoring) && (
+              <GhostButton onPress={() => setRestoring((value) => !value)}>
+                {restoring ? "Set up a new server" : "Restore deleted server"}
+              </GhostButton>
+            )}
             <GhostButton onPress={() => setImporting(true)}>Import server zip</GhostButton>
             <GhostButton onPress={() => navigate("/")}>Cancel</GhostButton>
           </>
@@ -37,7 +47,11 @@ export function CreateInstancePage() {
       />
       <ImportServerModal isOpen={importing} onClose={() => setImporting(false)} />
       <div className="px-4 sm:px-8 pb-10">
-        {created ? (
+        {restoring && !created ? (
+          <div className="mx-auto max-w-4xl">
+            <DeletedServersPanel />
+          </div>
+        ) : created ? (
           <div className="mx-auto max-w-2xl space-y-4">
             {created.error && <p className="text-sm text-amber">{created.error}</p>}
             {created.installStarted ? (

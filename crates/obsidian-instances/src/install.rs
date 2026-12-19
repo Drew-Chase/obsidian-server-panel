@@ -161,6 +161,11 @@ fn launch_jar(args: &[String]) -> Option<&str> {
 		.or_else(|| args.iter().find_map(|arg| arg.strip_prefix('@')))
 }
 
+/// Whether the files in `dir` can start the server as they are, so no loader install is needed.
+pub fn is_installed(dir: &Path) -> bool {
+	dir.join(LAUNCH_FILE).is_file()
+}
+
 pub(crate) async fn load_launch(dir: &Path) -> Result<Vec<String>> {
 	let bytes = tokio::fs::read(dir.join(LAUNCH_FILE))
 		.await

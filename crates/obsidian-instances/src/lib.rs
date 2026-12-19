@@ -31,6 +31,7 @@ mod software;
 mod store;
 mod ticks;
 
+pub use install::is_installed;
 pub use hooks::{CrashHook, CrashOutcome, PreStartHook};
 pub use live::{ConsoleFilter, ConsoleLine};
 pub use manager::InstanceManager;
