@@ -87,7 +87,7 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
           description={
             urlLocked
               ? "Set by the environment or config file, so it is read-only here."
-              : "Used in invite and password reset links. Leave blank to clear."
+              : "Used in invite and password reset links. Passkeys need it to be HTTPS on a domain name. Leave blank to clear."
           }
         />
         <SwitchRow

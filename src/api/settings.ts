@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { healthKey } from "./session";
 import type { TwoFactorPolicy } from "./types";
 
 export type SmtpTlsMode = "none" | "starttls" | "tls";
@@ -90,6 +91,7 @@ export function useUpdateSettings() {
     onSuccess: (view) => {
       queryClient.setQueryData(settingsKey, view);
       void queryClient.invalidateQueries({ queryKey: ["system", "disk"] });
+      void queryClient.invalidateQueries({ queryKey: healthKey });
     },
   });
 }
@@ -98,7 +100,10 @@ export function useRemoveSmtp() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => api.delete("/settings/smtp"),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: settingsKey }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: settingsKey });
+      void queryClient.invalidateQueries({ queryKey: healthKey });
+    },
   });
 }
 
