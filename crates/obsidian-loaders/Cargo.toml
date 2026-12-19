@@ -8,6 +8,8 @@ publish = false
 [dependencies]
 async-trait = { workspace = true }
 backon = { workspace = true }
+base64 = "0.22"
+zip = { workspace = true }
 moka = { workspace = true }
 obsidian-common = { workspace = true }
 piston-mc = { workspace = true }

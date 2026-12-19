@@ -23,5 +23,5 @@ pub async fn read_launch_override(dir: &Path) -> Result<Option<LaunchSpec>> {
 		return Ok(None);
 	};
 	let file: LaunchOverride = serde_json::from_slice(&bytes)?;
-	Ok(Some(LaunchSpec { args: file.args }))
+	Ok(Some(LaunchSpec { program: None, args: file.args }))
 }

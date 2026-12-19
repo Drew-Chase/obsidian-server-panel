@@ -67,6 +67,11 @@ pub async fn fetch_verified(url: &str, destination: &Path, checksum: Option<&Che
 	Ok(partial.commit(destination).await?)
 }
 
+/// A server that sends `Content-MD5` lets a download with no published checksum be verified anyway.
+fn content_md5(response: &reqwest::Response) -> Option<Checksum> {
+	response.headers().get("content-md5")?.to_str().ok().and_then(Checksum::from_content_md5)
+}
+
 fn partial_path(destination: &Path) -> PathBuf {
 	let id = PARTIAL_ID.fetch_add(1, Ordering::Relaxed);
 	let mut name = destination.file_name().unwrap_or_default().to_os_string();
@@ -81,6 +86,8 @@ async fn transfer(
 	checksum: Option<&Checksum>,
 	on_progress: &impl Fn(f32),
 ) -> reqwest::Result<Result<()>> {
+	let announced = checksum.is_none().then(|| content_md5(&response)).flatten();
+	let checksum = checksum.or(announced.as_ref());
 	let total = response.content_length().filter(|total| *total > 0);
 	let folder = partial.parent().unwrap_or(partial);
 	if let Some(total) = total
@@ -136,13 +143,17 @@ mod tests {
 	const HELLO_SHA256: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 	async fn serve_once() -> String {
+		serve_with("").await
+	}
+
+	async fn serve_with(extra_header: &'static str) -> String {
 		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 		let url = format!("http://{}/file.jar", listener.local_addr().unwrap());
 		tokio::spawn(async move {
 			let (mut socket, _) = listener.accept().await.unwrap();
 			let mut request = [0u8; 1024];
 			let _ = socket.read(&mut request).await.unwrap();
-			let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", BODY.len());
+			let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n{extra_header}Connection: close\r\n\r\n", BODY.len());
 			socket.write_all(head.as_bytes()).await.unwrap();
 			socket.write_all(BODY).await.unwrap();
 		});
@@ -167,6 +178,16 @@ mod tests {
 		assert!(error.to_string().contains("does not match"));
 		assert!(!target.exists());
 		assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+	}
+
+	#[tokio::test]
+	async fn a_content_md5_header_verifies_a_download_without_a_published_checksum() {
+		let dir = tempfile::tempdir().unwrap();
+		let target = dir.path().join("server.zip");
+		fetch_file(&serve_with("Content-MD5: XUFAKrxLKna5cZ2REBfFkg==\r\n").await, &target, |_| {}).await.unwrap();
+		assert!(target.exists());
+		let error = fetch_file(&serve_with("Content-MD5: AAAAAAAAAAAAAAAAAAAAAA==\r\n").await, &target, |_| {}).await.unwrap_err();
+		assert!(error.to_string().contains("md5"));
 	}
 
 	#[tokio::test]

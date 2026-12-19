@@ -13,11 +13,15 @@ use crate::error::ApiResult;
 	get,
 	path = "/api/v1/loaders",
 	tag = "loaders",
-	responses((status = 200, description = "Supported server loader kinds", body = Vec<String>))
+	responses((status = 200, description = "Server loader kinds this host can run. Bedrock is listed only on Linux and Windows on x86-64.", body = Vec<String>))
 )]
 #[get("/loaders")]
 pub async fn list_loaders(_user: AuthUser) -> ApiResult<HttpResponse> {
-	let kinds: Vec<String> = LOADER_KINDS.iter().map(ToString::to_string).collect();
+	let kinds: Vec<String> = LOADER_KINDS
+		.iter()
+		.filter(|kind| !kind.is_bedrock() || obsidian_loaders::bedrock_supported())
+		.map(ToString::to_string)
+		.collect();
 	Ok(HttpResponse::Ok().json(kinds))
 }
 

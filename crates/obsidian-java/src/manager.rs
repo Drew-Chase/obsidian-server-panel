@@ -68,6 +68,9 @@ impl JavaManager {
 
 	/// A proxy's version is its own, so its Java comes from the proxy's release data rather than Mojang's manifest.
 	pub async fn requirement_for(&self, loader: Loader, version: &str) -> Result<JavaRequirement> {
+		if loader.is_bedrock() {
+			return Err(CommonError::Invalid("Bedrock Dedicated Server does not run on Java".into()));
+		}
 		if !loader.is_proxy() {
 			return self.requirement_for_mc(version).await;
 		}

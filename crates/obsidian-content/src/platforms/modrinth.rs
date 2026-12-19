@@ -329,7 +329,7 @@ fn loader_categories(loader: Loader) -> &'static [&'static str] {
 		Loader::Velocity => &["velocity"],
 		Loader::Waterfall => &["waterfall", "bungeecord"],
 		Loader::BungeeCord => &["bungeecord"],
-		Loader::Vanilla | Loader::Custom => &[],
+		Loader::Vanilla | Loader::Bedrock | Loader::Custom => &[],
 	}
 }
 

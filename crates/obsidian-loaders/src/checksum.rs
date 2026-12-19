@@ -61,6 +61,13 @@ impl Checksum {
 		Self::new(algorithm, digest)
 	}
 
+	/// Reads the base64 MD5 a server sends in its `Content-MD5` header, which minecraft.net does for Bedrock archives.
+	pub fn from_content_md5(header: &str) -> Option<Self> {
+		use base64::Engine;
+		let bytes = base64::engine::general_purpose::STANDARD.decode(header.trim()).ok()?;
+		Self::new(Algorithm::Md5, &hex::encode(bytes)).ok()
+	}
+
 	pub fn algorithm(&self) -> Algorithm {
 		self.algorithm
 	}
@@ -166,6 +173,13 @@ mod tests {
 		assert!(Checksum::new(Algorithm::Sha256, "").is_err());
 		assert!(Checksum::new(Algorithm::Sha256, HELLO_SHA1).is_err());
 		assert!(Checksum::new(Algorithm::Sha1, &"z".repeat(40)).is_err());
+	}
+
+	#[test]
+	fn a_content_md5_header_is_a_checksum() {
+		assert_eq!(Checksum::from_content_md5("XUFAKrxLKna5cZ2REBfFkg==").unwrap().digest(), HELLO_MD5);
+		assert!(Checksum::from_content_md5("not base64!").is_none());
+		assert!(Checksum::from_content_md5("aGVsbG8=").is_none());
 	}
 
 	#[test]

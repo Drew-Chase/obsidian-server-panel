@@ -1,3 +1,4 @@
+mod bedrock;
 mod buildtools;
 mod bungeecord;
 mod cache;
@@ -23,6 +24,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 
+pub use bedrock::{UNSUPPORTED_HOST as BEDROCK_UNSUPPORTED_HOST, bedrock_program, bedrock_supported};
 pub use checksum::{Algorithm, Checksum};
 pub use http::{fetch_file, fetch_verified, get_json};
 pub use progress::Stage;
@@ -46,16 +48,22 @@ pub struct InstallRequest {
 
 #[derive(Debug, Clone, Default)]
 pub struct LaunchSpec {
+	/// A native program in the server folder that runs instead of Java, such as Bedrock Dedicated Server.
+	pub program: Option<String>,
 	pub args: Vec<String>,
 }
 
 impl LaunchSpec {
 	pub fn jar(name: &str) -> Self {
-		Self { args: vec!["-jar".into(), name.into()] }
+		Self { program: None, args: vec!["-jar".into(), name.into()] }
 	}
 
 	pub fn args_file(path: &str) -> Self {
-		Self { args: vec![format!("@{path}")] }
+		Self { program: None, args: vec![format!("@{path}")] }
+	}
+
+	pub fn program(name: &str) -> Self {
+		Self { program: Some(name.into()), args: Vec::new() }
 	}
 }
 
@@ -95,7 +103,7 @@ pub trait ServerLoader: Send + Sync {
 	async fn install(&self, request: &InstallRequest, task: &TaskHandle) -> Result<LaunchSpec>;
 }
 
-pub const LOADER_KINDS: [Loader; 14] = [
+pub const LOADER_KINDS: [Loader; 15] = [
 	Loader::Vanilla,
 	Loader::Fabric,
 	Loader::Quilt,
@@ -109,6 +117,7 @@ pub const LOADER_KINDS: [Loader; 14] = [
 	Loader::Velocity,
 	Loader::Waterfall,
 	Loader::BungeeCord,
+	Loader::Bedrock,
 	Loader::Custom,
 ];
 
@@ -127,6 +136,7 @@ pub fn loader(kind: Loader) -> Arc<dyn ServerLoader> {
 		Loader::Velocity => Arc::new(fill::VELOCITY),
 		Loader::Waterfall => Arc::new(fill::WATERFALL),
 		Loader::BungeeCord => Arc::new(bungeecord::BungeeCord),
+		Loader::Bedrock => Arc::new(bedrock::Bedrock),
 		Loader::Custom => Arc::new(custom::Custom),
 	}
 }

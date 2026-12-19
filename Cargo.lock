@@ -5229,6 +5229,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "backon",
+ "base64 0.22.1",
  "hex",
  "md-5",
  "moka",
@@ -5243,6 +5244,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "zip",
 ]
 
 [[package]]
