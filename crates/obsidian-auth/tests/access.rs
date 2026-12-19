@@ -26,6 +26,8 @@ async fn fixture() -> Fixture {
 		instance_limit: None,
 	};
 	let id = auth.create_first_admin(&admin).await.unwrap().id;
+	let code = auth.request_email_verification(id).await.unwrap().code;
+	auth.confirm_email(id, &code).await.unwrap();
 	Fixture { _dir: dir, auth, id, password }
 }
 

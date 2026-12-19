@@ -133,6 +133,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
 	state.db.spawn_daily_copies();
 	announce_recovery(&state).await;
+	announce_account_conflicts(&state).await;
 	if let Err(error) = state.instances.reattach_all().await {
 		tracing::error!(%error, "failed to reattach running servers");
 	}
@@ -209,6 +210,28 @@ async fn announce_recovery(state: &AppState) {
 	);
 	if let Err(error) = state.auth.notify_admins("database", "The panel database was recovered", &body).await {
 		tracing::warn!(%error, "could not notify the administrators about the recovered database");
+	}
+}
+
+async fn announce_account_conflicts(state: &AppState) {
+	match state.auth.report_account_conflicts().await {
+		Ok(conflicts) => {
+			for conflict in conflicts {
+				match conflict.replacement {
+					Some(replacement) => tracing::warn!(
+						user = conflict.user_id,
+						"username {} matched another account, so it was renamed to {replacement}",
+						conflict.previous
+					),
+					None => tracing::warn!(
+						user = conflict.user_id,
+						"email address {} was also set on another account, so it was removed from this one",
+						conflict.previous
+					),
+				}
+			}
+		}
+		Err(error) => tracing::warn!(%error, "could not report duplicate usernames and email addresses"),
 	}
 }
 

@@ -14,13 +14,14 @@ pub struct PasswordResetRequest {
 }
 
 impl AuthService {
-	/// Returns `None` for unknown addresses so the caller can respond identically either way.
+	/// Returns `None` for unknown or unconfirmed addresses so the caller can respond identically either way.
 	pub async fn request_password_reset(&self, email: &str) -> Result<Option<PasswordResetRequest>> {
-		let found: Option<(i64, String)> =
-			sqlx::query_as("SELECT id, email FROM users WHERE lower(email) = lower(?) LIMIT 1")
-				.bind(email.trim())
-				.fetch_optional(self.pool())
-				.await?;
+		let found: Option<(i64, String)> = sqlx::query_as(
+			"SELECT id, email FROM users WHERE email = ? COLLATE NOCASE AND email_verified_at IS NOT NULL",
+		)
+		.bind(email.trim())
+		.fetch_optional(self.pool())
+		.await?;
 		let Some((user_id, to)) = found else {
 			return Ok(None);
 		};

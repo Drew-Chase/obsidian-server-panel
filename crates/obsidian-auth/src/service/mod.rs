@@ -1,4 +1,6 @@
 mod accounts;
+mod conflicts;
+mod email;
 mod events;
 mod invites;
 mod login;
@@ -23,6 +25,7 @@ use crate::{
 
 use revoke::Keep;
 
+pub use email::{EmailChange, EmailVerification};
 pub use login::LoginOutcome;
 pub use recovery::PasswordResetRequest;
 pub use sftp::{SftpCredential, SftpLogin};
@@ -30,6 +33,19 @@ pub use sftp::{SftpCredential, SftpLogin};
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 const DEFAULT_INSTANCE_LIMIT: i64 = 5;
 const TOKEN_TOUCH_INTERVAL_SECS: i64 = 60;
+
+macro_rules! profile_select {
+	($tail:literal) => {
+		concat!(
+			"SELECT id, username, email, email_verified_at IS NOT NULL AS email_verified, ",
+			"(SELECT v.email FROM email_verifications v WHERE v.user_id = users.id AND v.used_at IS NULL ",
+			"ORDER BY v.id DESC LIMIT 1) AS pending_email, ",
+			"is_admin, instance_limit, totp_enabled, created_at FROM users ",
+			$tail
+		)
+	};
+}
+use profile_select;
 
 #[derive(Debug, Clone)]
 pub struct AuthService {
@@ -99,13 +115,11 @@ impl AuthService {
 	}
 
 	pub async fn profile(&self, user_id: UserId) -> Result<UserProfile> {
-		sqlx::query_as(
-			"SELECT id, username, email, is_admin, instance_limit, totp_enabled, created_at FROM users WHERE id = ?",
-		)
-		.bind(user_id)
-		.fetch_optional(self.pool())
-		.await?
-		.ok_or_else(|| CommonError::NotFound(format!("user {user_id}")))
+		sqlx::query_as(profile_select!("WHERE id = ?"))
+			.bind(user_id)
+			.fetch_optional(self.pool())
+			.await?
+			.ok_or_else(|| CommonError::NotFound(format!("user {user_id}")))
 	}
 
 	pub async fn user_for_session(&self, token: &str) -> Result<Option<AuthUser>> {
@@ -179,7 +193,7 @@ impl AuthService {
 	pub async fn reset_password(&self, username: &str, password: &str) -> Result<()> {
 		let hash = offload_hash(password.to_owned()).await?;
 		let mut tx = self.pool().begin().await?;
-		let user_id: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
+		let user_id: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE username = ? COLLATE NOCASE")
 			.bind(username)
 			.fetch_optional(&mut *tx)
 			.await?;
@@ -249,24 +263,19 @@ pub(crate) async fn insert_user(
 	instance_limit: i64,
 ) -> Result<UserId> {
 	validate::username(&user.username)?;
-	if let Some(email) = &user.email {
-		validate::email(email)?;
-	}
+	let email = validate::normalize_email(user.email.as_deref())?;
 	sqlx::query_scalar(
 		"INSERT INTO users (username, email, password_hash, is_admin, instance_limit) \
 		 VALUES (?, ?, ?, ?, ?) RETURNING id",
 	)
 	.bind(&user.username)
-	.bind(&user.email)
+	.bind(email)
 	.bind(password_hash)
 	.bind(is_admin)
 	.bind(instance_limit)
 	.fetch_one(conn)
 	.await
-	.map_err(|error| match error.as_database_error() {
-		Some(db) if db.is_unique_violation() => CommonError::Conflict("username is already taken".into()),
-		_ => error.into(),
-	})
+	.map_err(conflicts::taken)
 }
 
 pub(crate) fn default_instance_limit(requested: Option<i64>) -> i64 {

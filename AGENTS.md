@@ -222,6 +222,16 @@ Examples of what to record:
 - **Access log:** `src-actix/lib.rs` excludes `/map/<kind>/t/` from
   `middleware::Logger`, because the map proxy's token sits in the path. Exclude
   any new route that carries a secret in its path the same way.
+- **Unique accounts:**
+  - Usernames and emails are unique regardless of case through `COLLATE NOCASE`
+    indexes (migration 0020). Look them up with `= ? COLLATE NOCASE`, or the
+    index is skipped and case variants miss.
+  - With SMTP set up, a new address waits in `email_verifications` until its
+    emailed code is confirmed (`obsidian-auth/src/service/email.rs`). Password
+    resets go only to confirmed addresses (`email_verified_at`). An entered
+    sign-in code confirms the address too.
+  - Duplicates the migration resolved are kept in `account_conflicts` and
+    reported once at boot (`announce_account_conflicts` in `src-actix/lib.rs`).
 - **RCON and the tick probe:**
   - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
     `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites

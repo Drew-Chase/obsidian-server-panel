@@ -11,6 +11,7 @@ use crate::state::AppState;
 pub const SMTP_SETTING: &str = "smtp";
 const APP_NAME: &str = "Obsidian";
 const CODE_LIFETIME_MINUTES: u32 = 10;
+const VERIFICATION_LIFETIME_MINUTES: u32 = 30;
 
 /// SMTP from the environment or config file wins; otherwise the panel-managed setting applies.
 pub async fn effective_smtp(state: &AppState) -> ApiResult<Option<SmtpConfig>> {
@@ -26,6 +27,14 @@ pub async fn send_login_code(state: &AppState, to: &str, code: &str) -> ApiResul
 		 If you did not try to sign in, change your password."
 	);
 	send(state, to, &format!("{APP_NAME} sign-in code"), &body).await
+}
+
+pub async fn send_email_verification(state: &AppState, to: &str, code: &str) -> ApiResult<()> {
+	let body = format!(
+		"Your {APP_NAME} confirmation code is {code}.\n\nEnter it under Settings, Account to confirm this address. \
+		 It expires in {VERIFICATION_LIFETIME_MINUTES} minutes. If you did not add this address to an {APP_NAME} account, ignore this email."
+	);
+	send(state, to, &format!("Confirm your {APP_NAME} email address"), &body).await
 }
 
 pub async fn send_password_reset(state: &AppState, to: &str, link: &str) -> ApiResult<()> {

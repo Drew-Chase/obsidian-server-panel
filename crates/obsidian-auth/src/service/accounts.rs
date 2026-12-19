@@ -1,7 +1,7 @@
 use obsidian_common::{CommonError, Result, UserId};
 
+use super::AuthService;
 use super::revoke::Keep;
-use super::{AuthService, validate};
 use crate::{ClientInfo, hash_token};
 
 impl AuthService {
@@ -27,20 +27,5 @@ impl AuthService {
 		tx.commit().await?;
 		self.record_event(Some(user_id), "password_changed", Some(&client.ip), None)
 			.await
-	}
-
-	pub async fn update_email(&self, user_id: UserId, password: &str, email: Option<&str>) -> Result<()> {
-		if !self.verify_user_password(user_id, password).await? {
-			return Err(CommonError::Invalid("password is incorrect".into()));
-		}
-		if let Some(email) = email {
-			validate::email(email)?;
-		}
-		sqlx::query("UPDATE users SET email = ? WHERE id = ?")
-			.bind(email)
-			.bind(user_id)
-			.execute(self.pool())
-			.await?;
-		Ok(())
 	}
 }

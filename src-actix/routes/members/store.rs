@@ -23,7 +23,7 @@ pub async fn owner(pool: &SqlitePool, instance: InstanceId) -> sqlx::Result<Opti
 }
 
 pub async fn user_by_name(pool: &SqlitePool, username: &str) -> sqlx::Result<Option<UserRef>> {
-	sqlx::query_as("SELECT id, username FROM users WHERE username = ?")
+	sqlx::query_as("SELECT id, username FROM users WHERE username = ? COLLATE NOCASE")
 		.bind(username)
 		.fetch_optional(pool)
 		.await

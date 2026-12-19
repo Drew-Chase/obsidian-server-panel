@@ -64,11 +64,12 @@ impl AuthService {
 		client: &ClientInfo,
 		failure: &str,
 	) -> Result<LoginRow> {
-		let row: Option<LoginRow> =
-			sqlx::query_as("SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE username = ?")
-				.bind(&req.username)
-				.fetch_optional(self.pool())
-				.await?;
+		let row: Option<LoginRow> = sqlx::query_as(
+			"SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE username = ? COLLATE NOCASE",
+		)
+		.bind(&req.username)
+		.fetch_optional(self.pool())
+		.await?;
 		let hash = row.as_ref().map(|row| row.password_hash.clone());
 		let password = req.password.clone();
 		let valid = offload(move || verify_password(&password, hash.as_deref().unwrap_or(&DUMMY_HASH))).await?;
@@ -114,6 +115,7 @@ impl AuthService {
 					self.record_email_code_failure(row.id, client).await?;
 					return Err(CommonError::Unauthorized("invalid verification code".into()));
 				}
+				self.mark_email_verified(row.id).await?;
 				Ok(Step::Verified("email"))
 			}
 			_ => Ok(Step::Verified("notified")),
@@ -225,7 +227,7 @@ impl AuthService {
 		self.notify_admins_except(None, kind, title, body).await
 	}
 
-	async fn notify_admins_except(&self, except: Option<UserId>, kind: &str, title: &str, body: &str) -> Result<()> {
+	pub(super) async fn notify_admins_except(&self, except: Option<UserId>, kind: &str, title: &str, body: &str) -> Result<()> {
 		let admins: Vec<UserId> = sqlx::query_scalar("SELECT id FROM users WHERE is_admin = 1 AND id IS NOT ?")
 			.bind(except)
 			.fetch_all(self.pool())

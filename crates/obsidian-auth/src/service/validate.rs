@@ -43,3 +43,27 @@ pub fn email(value: &str) -> Result<()> {
 		Err(CommonError::Invalid("email address is not valid".into()))
 	}
 }
+
+/// Trims the address, treats an empty one as none and validates the rest.
+pub fn normalize_email(value: Option<&str>) -> Result<Option<String>> {
+	match value.map(str::trim).filter(|value| !value.is_empty()) {
+		Some(value) => {
+			email(value)?;
+			Ok(Some(value.to_owned()))
+		}
+		None => Ok(None),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn normalize_email_trims_and_drops_blank_addresses() {
+		assert_eq!(normalize_email(Some("  a@b.io ")).unwrap().as_deref(), Some("a@b.io"));
+		assert_eq!(normalize_email(Some("   ")).unwrap(), None);
+		assert_eq!(normalize_email(None).unwrap(), None);
+		assert!(normalize_email(Some("not-an-address")).is_err());
+	}
+}
