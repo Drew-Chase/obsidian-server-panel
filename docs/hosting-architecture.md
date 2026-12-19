@@ -24,7 +24,9 @@ panel   ──► agent panel API (per-account token)
 - Account containers share one bridge network, `obsidian-hosting`, created with
   `com.docker.network.bridge.enable_icc=false`. Accounts cannot connect to each other.
   Traffic between the host and a container is not inter-container traffic, so the routers still
-  reach every container. Step 3's ignored Docker test must assert both directions.
+  reach every container. The ignored test `docker_network_isolates_accounts_but_not_the_host`
+  (`cargo test -p obsidian-host -- --ignored docker`) checks both directions; it passed on Docker
+  29.1 on 2026-12-19.
 - A panel reaches the agent at the `obsidian-hosting` bridge's gateway address, which the agent
   reads from the network and injects as `OBSIDIAN_HOST_AGENT_URL`. The agent binds its panel API
   to that address only, never to a public interface, and a host firewall must accept that port
@@ -209,7 +211,9 @@ The shipped `tiers.toml` holds placeholder numbers until real ones are chosen.
   system libraries. It cannot read the panel's database, secrets, or other servers' folders (and
   so their RCON passwords). On kernels with Landlock ABI 4 (Linux 6.7+), TCP bind is limited to
   the server's own ports. On older kernels the panel shows a warning. Docker's default seccomp
-  profile must allow the `landlock_*` syscalls. The sandbox reports when it cannot apply, rather
+  profile allows the `landlock_*` syscalls on Docker 29.1 (older releases may not). Checked with every
+  capability dropped, as the agent starts account containers: writes outside the allowed folders were
+  refused. The sandbox reports when it cannot apply, rather
   than failing open silently.
 - **Allowed paths are not a way out.** `/proc` is readable, but Landlock also refuses ptrace
   access outside the server's own domain, so `/proc/<pid>/environ`, `fd` and `mem` of the panel
