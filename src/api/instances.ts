@@ -288,14 +288,18 @@ export function useUpdateInstance(id: number) {
   });
 }
 
+export type BackupsOnDelete = "keep" | "delete";
+
 export function useDeleteInstance(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.delete(`/instances/${id}`),
+    mutationFn: (backups: BackupsOnDelete) => api.delete(`/instances/${id}?backups=${backups}`),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["backups", "deleted"] });
       queryClient.removeQueries({ queryKey: instanceKey(id) });
       queryClient.setQueryData<InstanceView[]>(instancesKey, (list) => list?.filter((item) => item.id !== id));
     },
+    onError: () => queryClient.invalidateQueries({ queryKey: instancesKey }),
   });
 }
 

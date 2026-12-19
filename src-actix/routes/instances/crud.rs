@@ -1,9 +1,12 @@
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use futures_util::future::try_join_all;
 use obsidian_auth::{AuthUser as User, Permission};
+use obsidian_backups::ServerRecord;
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_instances::{CreateInstance, Instance, UpdateInstance};
+use serde::Deserialize;
 use serde_json::json;
+use utoipa::{IntoParams, ToSchema};
 
 use super::dto::InstanceView;
 use crate::auth::AuthUser;
@@ -104,14 +107,32 @@ pub async fn update_instance(
 	Ok(HttpResponse::Ok().json(view(&state, instance, permissions).await?))
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupsOnDelete {
+	/// Set the backups aside, so they can be restored to a new server later.
+	#[default]
+	Keep,
+	Delete,
+}
+
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DeleteQuery {
+	/// What happens to the server's backups. They are kept unless this says otherwise.
+	#[serde(default)]
+	pub backups: BackupsOnDelete,
+}
+
 #[utoipa::path(
 	delete,
 	path = "/api/v1/instances/{id}",
 	tag = "instances",
+	params(DeleteQuery),
 	responses(
-		(status = 204, description = "Instance and its files deleted"),
+		(status = 204, description = "Instance and its files deleted; its backups kept or removed as asked"),
 		(status = 403, description = "Only the owner or an administrator may delete"),
-		(status = 409, description = "The server is running or installing"),
+		(status = 409, description = "The server is running, installing or being backed up"),
 	)
 )]
 #[delete("/instances/{id}")]
@@ -119,14 +140,39 @@ pub async fn delete_instance(
 	state: web::Data<AppState>,
 	user: AuthUser,
 	path: web::Path<InstanceId>,
+	query: web::Query<DeleteQuery>,
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	let instance = state.instances.get(id).await?;
 	if instance.owner_id != user.id && !user.is_admin {
 		return Err(ApiError::from(CommonError::Forbidden("only the owner can delete this server".into())));
 	}
+	let _backups = state.backups.try_exclusive(id)?;
 	state.instances.delete(id).await?;
+	let outcome = match query.backups {
+		BackupsOnDelete::Keep => state.backups.keep_deleted(id, &server_record(&instance)).await.map(drop),
+		BackupsOnDelete::Delete => state.backups.discard_deleted(id).await,
+	};
+	outcome.map_err(|error| {
+		tracing::error!(%error, instance = id, "the server was deleted but its backups could not be handled");
+		CommonError::Other(format!("the server was deleted, but its backups could not be handled: {error}"))
+	})?;
 	Ok(HttpResponse::NoContent().finish())
+}
+
+fn server_record(instance: &Instance) -> ServerRecord {
+	ServerRecord {
+		name: instance.name.clone(),
+		owner_id: Some(instance.owner_id),
+		loader: Some(instance.loader.to_string()),
+		mc_version: Some(instance.mc_version.clone()),
+		loader_version: instance.loader_version.clone(),
+		imported: instance.imported,
+		memory_min_mb: Some(instance.memory_min_mb),
+		memory_max_mb: Some(instance.memory_max_mb),
+		jvm_args: Some(instance.jvm_args.clone()),
+		minecraft_args: Some(instance.minecraft_args.clone()),
+	}
 }
 
 #[utoipa::path(
