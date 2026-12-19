@@ -122,12 +122,15 @@ Each account owns two records. Servers need none of their own.
 - **Record limits.** Free Cloudflare zones created on or after 2024-09-01 hold 200 records. Older
   free zones hold 1,000, and Pro holds 3,500. Two records per account fits about 100 accounts on a
   new free zone, and **with IPv6 it is four records, so about 50 accounts**. Some accounts now get
-  an account-wide quota instead. The agent reads the zone's limit from the API and refuses new
-  accounts before it is reached.
+  an account-wide quota instead. The API does not report the limit, so the agent takes it from
+  `cloudflare.record_limit` (default 200), counts the zone's records before each new account, and
+  refuses the account when its records would not fit.
 - **API rate limit.** Cloudflare allows 1,200 requests per 5 minutes per user. The agent's client
   (`governor`) stays below 1,000.
 - **Drift repair.** Every 15 minutes the agent compares the records with its registry and fixes
-  any difference.
+  any difference. Records it creates carry the comment `managed by obsidian-host`. It deletes
+  only marked records, apart from strays on an account's own names, and adopts an unmarked record
+  on an account's name by updating it.
 - **Host IP change.** The host's addresses come from the agent's configuration, or from the
   default-route interface when unset. When they change, the next drift pass re-points every
   account's records: 200 updates fit in one rate-limit window. A fixed or floating IP avoids the
@@ -236,6 +239,7 @@ Paths are constants in `obsidian_hosting_api::paths`. Every request carries
 | Billing | `POST /api/v1/accounts`                 | `AccountSpec` → account              |
 | Billing | `GET`, `DELETE /api/v1/accounts/{slug}` |                                      |
 | Billing | `PUT /api/v1/accounts/{slug}/tier`      |                                      |
+| Billing | `POST /api/v1/accounts/{slug}/rename`   | `{ "slug" }` → account, restarted    |
 | Billing | `POST /api/v1/accounts/{slug}/suspend`, `/resume` |                            |
 | Billing | `GET /api/v1/tiers`, `GET /api/v1/ports`|                                      |
 
@@ -245,3 +249,34 @@ Paths are constants in `obsidian_hosting_api::paths`. Every request carries
   must be optional (`#[serde(default)]`). Unknown fields are ignored. Enums the panel reads
   (`RouteState`, `PortPurpose`) fall back to `Unknown`.
 - The environment the agent injects is listed in `obsidian_hosting_api::env`.
+- A rename stops the container, recreates it under the new name on the same volume, and holds
+  the old name for 7 days for that account only. A deleted account's name is held for 7 days for
+  everyone.
+- Every billing call is idempotent: repeating a create, tier change, rename or delete after a
+  timeout finishes the first attempt instead of failing.
+
+## Running the agent
+
+`crates/obsidian-host` is the agent. `obsidian-host serve` reads `/etc/obsidian-host/host.toml`
+(or `--config`, or `OBSIDIAN_HOST_CONFIG`), then `OBSIDIAN_HOST_*` variables with `__` between
+section and key. `packaging/host/host.example.toml` lists every setting, and `obsidian-host
+check-config` validates one without starting anything.
+
+- **Secrets.** `OBSIDIAN_HOST_SERVICE_TOKEN` (32+ characters) and `CF_API_TOKEN` (or
+  `OBSIDIAN_HOST_CLOUDFLARE__API_TOKEN`) come from the environment.
+- **State.** `{data_dir}/registry.db` (SQLite) holds accounts, slug holds, port leases, route sets
+  and hashed panel tokens. Docker labels carry a fingerprint of each container's settings, so a
+  changed setting recreates the container on the next tier change, resume or rename. A restart of
+  the agent never recreates a running container.
+- **Containers** get a fixed address on the network, so routes survive restarts, and run with every
+  capability dropped, `no-new-privileges`, a PID limit and swap off. The volume is named after the
+  account's number, not its name, so a rename keeps it.
+- **Panel tokens** are issued whenever a container is created, so a recreated container gets a new
+  one and the old one stops working. The admin bootstrap variables are only passed on the first
+  create; a recreated panel is already set up.
+- **TLS modes.** `acme` (needs Cloudflare and `tls.acme_terms_agreed = true`), `manual` (reads
+  `{data_dir}/tls/fullchain.pem` and `privkey.pem`, reloading when they change) and `self-signed`
+  (development).
+- `docker-compose.hosting.yml` runs the agent with host networking and the Docker socket.
+  `just host-dev` runs it locally at `https://{account}.obsidian.localhost:8443` with a
+  self-signed certificate and no DNS.

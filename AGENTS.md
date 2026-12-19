@@ -801,6 +801,21 @@ Examples of what to record:
     rustls-acme's ready-made configs.
   - `https::tests` serves a stored self-signed certificate over TLS through a
     real Actix listener, with no network. Use it instead of live ACME runs.
+- **Host agent (`crates/obsidian-host`):** the `obsidian-host` binary. The
+  registry (`registry/`, its own SQLite and migrations) is the desired state;
+  `Host::apply` makes Docker match it, so every billing call can be repeated.
+  - Lock `slug:{name}` before `id:{n}` (`Host::lock`), never the other way.
+  - A container's settings minus secrets are hashed into the
+    `obsidian.host.fingerprint` label. Start-up reconcile uses
+    `Recreate::Never`, so an agent update never restarts customers' servers.
+  - A panel token is issued on every container create and only its SHA-256
+    is stored. Admin bootstrap variables go only into the first create.
+  - DNS deletes only records commented `managed by obsidian-host`. The record
+    limit is `cloudflare.record_limit`, because the API does not report it.
+  - instant-acme only speaks HTTPS by default, so `acme_tests.rs` passes a
+    plain hyper-util client through `AcmeClient::with_http` to a wiremock CA
+    that signs the CSR with rcgen.
+  - Docker-daemon tests are `#[ignore]` and need `busybox:latest` locally.
 
 ---
 
@@ -882,6 +897,7 @@ Workspace crates in `crates/`:
 | `obsidian-hosting-api`| Contract between the `obsidian-host` agent and hosted panels: slugs, host names, routes, tiers, API paths, env names              |
 | `obsidian-router`     | The host agent's edge: Minecraft hostname router (25565, PROXY v2), HTTPS reverse proxy with WebSockets, port-80 redirect    |
 | `obsidian-sandbox`    | Landlock isolation for servers: the `sandbox-exec` CLI, the rules a server gets, and what the running kernel supports        |
+| `obsidian-host`       | The host agent binary: account registry, Docker containers (bollard), Cloudflare DNS, ACME wildcard certificate, billing and panel APIs, the edge   |
 
 Other folders in the monorepo are not part of the panel build:
 
