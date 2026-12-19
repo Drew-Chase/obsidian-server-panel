@@ -2,6 +2,7 @@ import { firewallCommands, useExtraPorts } from "../../../../api/extraPorts";
 import { hasPermission, type InstanceView } from "../../../../api/instances";
 import { isBedrock } from "../../../../api/loaders";
 import { useInstancePorts } from "../../../../api/ports";
+import { useIsolation } from "../../../../api/system";
 import { CopyButton } from "../../../ui/CopyButton";
 import { Panel } from "../../../ui/Panel";
 import { AddExtraPort } from "./AddExtraPort";
@@ -11,6 +12,7 @@ export function ExtraPortsPanel({ view }: { view: InstanceView }) {
   const canEdit = hasPermission(view, "settings.edit");
   const ports = useExtraPorts(view.id);
   const overview = useInstancePorts(view.id, canEdit);
+  const { data: isolation } = useIsolation();
   const extras = ports.data ?? [];
   const rules = firewallCommands(view.port, extras, isBedrock(view.loader) ? "udp" : "tcp");
 
@@ -20,6 +22,7 @@ export function ExtraPortsPanel({ view }: { view: InstanceView }) {
         <p className="text-xs leading-relaxed text-ink-3">
           Voice chat, Geyser, Votifier and similar mods and plugins listen on ports of their own. Reserve them here so no other server
           takes them, then set the same port in the mod&apos;s config.
+          {isolation?.tcp_bind && " Servers may only listen on their own TCP ports, so reserve a TCP port here before the start that needs it."}
         </p>
         {ports.isError && <p className="text-sm text-rose">{ports.error.message}</p>}
         {extras.length > 0 && (

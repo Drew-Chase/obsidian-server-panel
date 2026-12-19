@@ -80,3 +80,22 @@ export function useInstanceDisk(id: number): InstanceDisk | undefined {
   const { data } = useDiskUsage();
   return data?.instances.find((entry) => entry.id === id);
 }
+
+/** How servers started from now on are confined to their own folder (Linux Landlock). */
+export interface IsolationView {
+  platform_supported: boolean;
+  enabled: boolean;
+  landlock_abi: number;
+  filesystem: boolean;
+  tcp_bind: boolean;
+  signals: boolean;
+  unix_sockets: boolean;
+}
+
+export function useIsolation() {
+  return useQuery({
+    queryKey: ["system", "isolation"],
+    queryFn: () => api.get<IsolationView>("/system/isolation"),
+    staleTime: Infinity,
+  });
+}

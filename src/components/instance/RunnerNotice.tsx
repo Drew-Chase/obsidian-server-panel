@@ -21,10 +21,16 @@ export function RunnerNotice({ view }: { view: InstanceView }) {
       <Icon icon="lucide:refresh-ccw-dot" width={18} height={18} className="mt-0.5 shrink-0 text-amber" />
       <div className="min-w-0 flex-1 space-y-1">
         <p className="font-mono text-[11px] tracking-wider text-amber uppercase">Restart suggested</p>
-        <p className="text-sm text-ink-1">
-          This server was started by {started}
-          {current}. It keeps working, but restart it when convenient so it runs under the updated supervisor.
-        </p>
+        {runner.isolation_pending ? (
+          <p className="text-sm text-ink-1">
+            This server started without isolation, so it can still write outside its own folder. Restart it when convenient to confine it.
+          </p>
+        ) : (
+          <p className="text-sm text-ink-1">
+            This server was started by {started}
+            {current}. It keeps working, but restart it when convenient so it runs under the updated supervisor.
+          </p>
+        )}
         {power.error && <p className="text-xs text-rose">{power.error.message}</p>}
       </div>
       {hasPermission(view, "power.restart") && (

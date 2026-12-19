@@ -20,6 +20,10 @@ export interface InstanceStatus {
 export interface RunnerVersion {
   protocol: number;
   build: string | null;
+  /** The server runs confined to its own folder. */
+  sandboxed: boolean;
+  /** The panel confines the servers it starts, but this one started unconfined. */
+  isolation_pending: boolean;
   restart_suggested: boolean;
 }
 

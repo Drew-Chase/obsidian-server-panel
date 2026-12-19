@@ -6,6 +6,7 @@ import { BannerPanel } from "../../../components/instance/settings/BannerPanel";
 import { DangerZone } from "../../../components/instance/settings/DangerZone";
 import { GeneralSettings } from "../../../components/instance/settings/GeneralSettings";
 import { GeyserPanel } from "../../../components/instance/settings/GeyserPanel";
+import { IsolationNotice } from "../../../components/instance/settings/IsolationNotice";
 import { IconPanel } from "../../../components/instance/settings/IconPanel";
 import { MapSettingsCard } from "../../../components/instance/settings/MapSettingsCard";
 import { ExtraPortsPanel } from "../../../components/instance/settings/extraports/ExtraPortsPanel";
@@ -31,6 +32,7 @@ export function SettingsTab() {
 
   return (
     <div className="space-y-5 px-4 sm:px-8 pb-8">
+      <IsolationNotice />
       <GeneralSettings view={view} />
       <UpnpPanel view={view} />
       {!bedrock && <SleepPanel view={view} />}
