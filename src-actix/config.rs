@@ -6,6 +6,7 @@ use figment::providers::{Env, Format, Serialized, Toml};
 use figment::Figment;
 use ipnet::IpNet;
 use obsidian_auth::TwoFactorPolicy;
+use obsidian_instances::{PortRange, parse_port_ranges};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -50,6 +51,10 @@ pub struct Config {
 	pub database_limit: Option<u32>,
 	/// Environment override for who must use two-factor (`optional`, `required`, `every_login`). `None` defers to the panel.
 	pub two_factor: Option<TwoFactorPolicy>,
+	/// Port ranges pinned by username, as a TOML table or the `alice=30000-30019,bob=30020-30039` string
+	/// `OBSIDIAN_PORT_RANGES` provides. They win over the ranges set in the panel.
+	#[serde(skip_serializing, deserialize_with = "deserialize_port_ranges")]
+	pub port_ranges: Vec<(String, PortRange)>,
 }
 
 impl Default for Config {
@@ -73,6 +78,7 @@ impl Default for Config {
 			database_host: None,
 			database_limit: None,
 			two_factor: None,
+			port_ranges: Vec::new(),
 		}
 	}
 }
@@ -101,6 +107,22 @@ fn deserialize_proxies<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec
 				.map_err(D::Error::custom)
 		})
 		.collect()
+}
+
+fn deserialize_port_ranges<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<(String, PortRange)>, D::Error> {
+	#[derive(Deserialize)]
+	#[serde(untagged)]
+	enum Ranges {
+		Table(std::collections::BTreeMap<String, String>),
+		Csv(String),
+	}
+	match Ranges::deserialize(deserializer)? {
+		Ranges::Table(table) => table
+			.into_iter()
+			.map(|(username, range)| range.parse().map(|range| (username, range)).map_err(D::Error::custom))
+			.collect(),
+		Ranges::Csv(csv) => parse_port_ranges(&csv).map_err(D::Error::custom),
+	}
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +225,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_DATABASE_HOST", "mysql://root:secret@127.0.0.1:3306");
 			jail.set_env("OBSIDIAN_DATABASE_LIMIT", "4");
 			jail.set_env("OBSIDIAN_TWO_FACTOR", "every_login");
+			jail.set_env("OBSIDIAN_PORT_RANGES", "alice=30000-30019,bob=30020");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -221,6 +244,8 @@ mod tests {
 			assert_eq!(config.database_host.as_deref(), Some("mysql://root:secret@127.0.0.1:3306"));
 			assert_eq!(config.database_limit, Some(4));
 			assert_eq!(config.two_factor, Some(TwoFactorPolicy::EveryLogin));
+			assert_eq!(config.port_ranges.len(), 2);
+			assert_eq!(config.port_ranges[1], ("bob".to_owned(), PortRange { start: 30020, end: 30020 }));
 			Ok(())
 		});
 	}

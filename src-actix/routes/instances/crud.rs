@@ -273,11 +273,11 @@ pub struct NextPort {
 	get,
 	path = "/api/v1/instances/next-port",
 	tag = "instances",
-	responses((status = 200, description = "The port a new instance gets when none is requested", body = NextPort))
+	responses((status = 200, description = "The port a new instance of yours gets when none is requested; it lies inside your port range when you have one", body = NextPort))
 )]
 #[get("/instances/next-port")]
-pub async fn next_port(_user: AuthUser, state: web::Data<AppState>) -> ApiResult<HttpResponse> {
-	let port = state.instances.next_free_port().await?;
+pub async fn next_port(user: AuthUser, state: web::Data<AppState>) -> ApiResult<HttpResponse> {
+	let port = state.instances.next_free_port(user.id).await?;
 	Ok(HttpResponse::Ok().json(NextPort { port }))
 }
 

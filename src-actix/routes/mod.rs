@@ -27,6 +27,7 @@ pub mod modpacks;
 pub mod serverpack;
 pub mod streaming;
 pub mod notifications;
+pub mod ports;
 pub mod schedules;
 pub mod settings;
 pub mod setup;
@@ -64,6 +65,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(content_targets::configure)
 			.configure(resource_packs::configure)
 			.configure(maps::configure)
+			.configure(ports::configure)
 			.configure(worldmap::configure)
 			.configure(map_proxy::configure)
 			.configure(content_matching::configure)

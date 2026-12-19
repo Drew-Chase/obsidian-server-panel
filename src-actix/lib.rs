@@ -143,8 +143,10 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let (sftp_ip, sftp_port): (IpAddr, u16) = (config.bind.parse()?, config.sftp_port);
 	let state = AppState::new(config).await?;
 	routes::settings::seed_from_config(&state).await?;
+	state.instances.pin_port_ranges(&state.config.port_ranges)?;
 	state.instances.reserve_system_ports(&[(PortUse::Panel, port), (PortUse::Sftp, sftp_port)]).await?;
 	state.instances.reconcile_ports().await;
+	state.instances.apply_pinned_port_ranges().await;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
 	warn_about_stop_grace(&state).await;
 	let shutdown_sequence = Shutdown::default();
