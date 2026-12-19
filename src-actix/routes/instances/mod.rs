@@ -2,6 +2,7 @@ pub mod crud;
 pub mod history;
 pub mod dto;
 pub mod extra_ports;
+pub mod geyser;
 pub mod launch;
 pub mod media;
 pub mod players;
@@ -43,6 +44,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(extra_ports::add_extra_port)
 		.service(extra_ports::update_extra_port)
 		.service(extra_ports::remove_extra_port)
+		.service(geyser::geyser_status)
+		.service(geyser::setup_geyser)
+		.service(geyser::remove_geyser)
 		.service(launch::launch_preview)
 		.service(players::list_players)
 		.service(players::player_lookup)

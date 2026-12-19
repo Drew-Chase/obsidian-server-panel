@@ -89,7 +89,7 @@ impl ContentManager {
 		}
 	}
 
-	async fn quick_install(
+	pub(super) async fn quick_install(
 		&self,
 		instance_id: i64,
 		platform: Platform,
