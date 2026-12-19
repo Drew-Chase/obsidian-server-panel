@@ -36,6 +36,59 @@ static RULES: LazyLock<Vec<(Regex, Hinter)>> = LazyLock::new(|| {
 		rule(r"(?i)\bduplicate mods?\b", |_| {
 			"Duplicate copies of the same mod are installed; remove the extra jar from Content".to_owned()
 		}),
+		rule(r"(?:Could not reserve enough space for (?:object heap|\d+KB)|Invalid maximum heap size)", |_| {
+			"Java could not reserve the memory this server asks for; lower the maximum memory in Settings or free memory on the host"
+				.to_owned()
+		}),
+		rule(r"Unsupported Java detected \(([\d.]+)\)", |c| {
+			format!("This server software does not support Java {}; pick a different Java for this instance in Settings", &c[1])
+		}),
+		rule(r"Unsupported class file major version (\d+)", |c| {
+			let java = c[1].parse::<u32>().unwrap_or_default().saturating_sub(44);
+			format!("A mod or plugin needs Java {java}; select Java {java} or newer for this instance in Settings")
+		}),
+		rule(r"Unable to access jarfile|Invalid or corrupt jarfile|Error: Unable to initialize main class", |_| {
+			"The server jar is missing or damaged; reinstall the server software in Settings".to_owned()
+		}),
+		rule(r"(?i)no space left on device|not enough space on the disk", |_| {
+			"The disk is full; free some space or delete old backups".to_owned()
+		}),
+		rule(r"(?i)BindException: Cannot assign requested address", |_| {
+			"The server-ip in server.properties is not an address of this machine; leave it empty".to_owned()
+		}),
+		rule(r"(?i)session\.lock|check session lock|another process (?:is )?using the world", |_| {
+			"Another server process is using this world folder; stop it before starting this one".to_owned()
+		}),
+		rule(r"A single server tick took ([\d.]+) seconds", |c| {
+			format!(
+				"The server froze for {} seconds and the watchdog stopped it; a heavy mod, a large entity farm or a slow disk is the usual cause",
+				&c[1]
+			)
+		}),
+		rule(r"Ticking (entity|block entity)", |c| {
+			format!(
+				"A {} crashed the server while it was ticking; the crash report names it and its coordinates, so remove it or the mod that adds it",
+				&c[1]
+			)
+		}),
+		rule(r"Incompatible mods? (?:set )?found", |_| {
+			"Some mods do not fit this Minecraft or loader version, or each other; the lines after this message name them".to_owned()
+		}),
+		rule(r"Could not load 'plugins/([^']+)'", |c| {
+			format!("The plugin {} failed to load; check that it supports this server version, or update or remove it", &c[1])
+		}),
+		rule(r"Unknown/missing dependency plugins: \[([^\]]+)\]", |c| {
+			format!("A plugin needs {}, which is missing; install it from Content", &c[1])
+		}),
+		rule(r"java\.lang\.(?:NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|AbstractMethodError)", |_| {
+			"A mod or plugin was built for a different Minecraft or loader version than this server; update or remove it".to_owned()
+		}),
+		rule(r"(?i)(?:AccessDeniedException|IOException:.*permission denied)", |_| {
+			"The server cannot write to its folder; check the file ownership and permissions".to_owned()
+		}),
+		rule(r"(?i)(?:failed to (?:load|read)|exception (?:reading|loading)).*(?:level\.dat|world data)", |_| {
+			"The world's level.dat looks damaged; restore a backup, or level.dat_old if it exists".to_owned()
+		}),
 		rule(
 			r"Mixin apply for mod ([\w.-]+) failed|Mixin apply failed.*?from mod ([\w.-]+)|from mod ([\w.-]+) failed injection check",
 			|c| format!("{} is likely incompatible with this Minecraft or loader version; update or remove it", first(c, 1)),
@@ -156,6 +209,31 @@ mod tests {
 		assert_eq!(hints, ["iris is likely incompatible with this Minecraft or loader version; update or remove it"]);
 		let hints = hints_for("Mixin apply for mod sodium failed sodium.mixins.json:SomeMixin");
 		assert_eq!(hints, ["sodium is likely incompatible with this Minecraft or loader version; update or remove it"]);
+	}
+
+	#[test]
+	fn plain_language_hints_for_common_failures() {
+		let cases = [
+			("Error occurred during initialization of VM\nCould not reserve enough space for 8388608KB object heap", "lower the maximum memory"),
+			("Unsupported Java detected (17.0). Only Java versions 21 are supported", "does not support Java 17.0"),
+			("java.lang.IllegalArgumentException: Unsupported class file major version 65", "needs Java 21"),
+			("Error: Unable to access jarfile server.jar", "jar is missing or damaged"),
+			("java.io.IOException: No space left on device", "disk is full"),
+			("java.net.BindException: Cannot assign requested address", "server-ip"),
+			("Failed to check session lock, aborting", "Another server process"),
+			("A single server tick took 60.00 seconds (should be max 0.05)", "froze for 60.00 seconds"),
+			("-- Head --\nThread: Server thread\nDescription: Ticking entity", "entity crashed the server"),
+			("Incompatible mods found!", "do not fit"),
+			("Could not load 'plugins/Foo.jar' in folder 'plugins'", "Foo.jar failed to load"),
+			("Unknown/missing dependency plugins: [Vault, Essentials]", "needs Vault, Essentials"),
+			("java.lang.NoSuchMethodError: net.minecraft.Foo.bar()V", "different Minecraft or loader"),
+			("java.nio.file.AccessDeniedException: ./world/level.dat", "cannot write"),
+			("Failed to load level.dat, trying backup", "level.dat looks damaged"),
+		];
+		for (text, expected) in cases {
+			let hints = hints_for(text);
+			assert!(hints.iter().any(|hint| hint.contains(expected)), "{text}: {hints:?}");
+		}
 	}
 
 	#[test]
