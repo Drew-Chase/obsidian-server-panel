@@ -410,6 +410,23 @@ Examples of what to record:
   - `JavaManager::major_for` resolves the major from a runtime id, a Mojang component or a Minecraft version, so the UI never parses versions. Presets are only text filled into `jvm_args`; the select shows "Custom" when the flags no longer match, for example after the heap crosses 12 GB.
   - `obsidian-java/src/advice.rs` produces the memory warnings. `InstanceManager::memory_commitment` counts the heap of other servers that are running or auto-start.
 - **Ownership transfer:** `InstanceManager::transfer` (`obsidian-instances/src/transfer.rs`) changes `owner_id`, drops the new owner's member row and optionally keeps the old owner as a member, in one transaction that also enforces the new owner's instance limit and fails if the owner changed since the caller authorised. Ports, files and backups belong to the instance, so they follow it. The panel has no subdomain or DNS feature yet, so a future one must hang off the instance, not the owner. Only the owner or an admin may call `POST /instances/{id}/transfer`.
+- **Performance history:** `obsidian-metrics` keeps it in its own on-disk
+  SQLite file, `data/metrics.db`, never in the panel database: that one is held
+  in memory, and its commit hook marks it dirty, so a write every minute would
+  rewrite the whole file every 30 s. The file has its own migrations in
+  `crates/obsidian-metrics/migrations`.
+  - `Live::history` collects minute buckets: `monitor.rs` adds CPU, memory and
+    players, `ticks/probe.rs` adds TPS and MSPT. Each monitor tick hands the
+    finished minutes to a writer task (`history.rs`), which also rolls them up.
+  - Tiers are in `tiers.rs`: minutes for 2 days, 10 minutes for 14 days, hours
+    for 90 days. Roll-ups weight averages by sample count, wait 2 minutes past
+    a period's end, and run before pruning, so nothing is dropped unrolled.
+  - A history answer ends with finer buckets that are not rolled up yet.
+  - An unreadable file is renamed `metrics.db.broken-<time>`. If no file works,
+    the history stays in memory, so the panel still starts.
+  - `/api/v1/metrics` is off by default (`metrics_enabled` setting or
+    `OBSIDIAN_METRICS_ENABLED`). Labels are `server_id` and `server`, because
+    Prometheus owns `instance`. It is kept out of the access log.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
@@ -546,6 +563,7 @@ Workspace crates in `crates/`:
 | `obsidian-migration`  | Server software migration: compatibility scan, guarded upgrade with optional backup, rollback                                      |
 | `obsidian-activity`   | Per-server activity log: who did what and when, filters, age-based pruning                                                       |
 | `obsidian-worlds`     | World management: list, upload, download, reset with a seed, create, switch and delete worlds, each with an optional backup first |
+| `obsidian-metrics`    | Performance history on disk (`metrics.db`) with downsampled tiers, and the Prometheus/OpenMetrics text for `/api/v1/metrics`       |
 
 Other folders in the monorepo are not part of the panel build:
 
