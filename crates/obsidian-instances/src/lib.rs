@@ -1,7 +1,7 @@
 mod args;
 mod banner;
-mod copies;
 mod bans;
+mod copies;
 mod crash;
 mod entries;
 pub mod file_search;

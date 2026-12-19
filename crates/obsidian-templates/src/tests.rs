@@ -206,3 +206,24 @@ async fn clones_respect_the_instance_limit_and_the_eula() {
 	let unaccepted = CloneRequest { accept_eula: false, ..clone_request() };
 	assert!(matches!(setup.templates.begin_clone(source, unaccepted, owner).await, Err(CommonError::Invalid(_))));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clone_moves_its_web_map_off_the_source_port() {
+	let setup = setup().await;
+	let owner = add_user(&setup.db, "alice").await;
+	let source = source_server(&setup, owner).await;
+	let dir = setup.instances.get(source).await.unwrap().directory;
+	write(&dir, "plugins/squaremap-paper-1.3.4.jar", b"");
+	write(&dir, "plugins/squaremap/config.yml", b"settings:\n  internal-webserver:\n    enabled: true\n    port: 8080\n");
+	assert_eq!(setup.instances.maps(source).await.unwrap()[0].port_conflict, None);
+
+	let pending = setup.templates.begin_clone(source, clone_request(), owner).await.unwrap();
+	let task_id = pending.task_id();
+	setup.templates.run_clone(pending).await;
+	let result = finished(&setup, task_id).await;
+	assert_eq!(result["notes"], serde_json::json!([]));
+	let maps = setup.instances.maps(result["instance_id"].as_i64().unwrap()).await.unwrap();
+	assert_ne!(maps[0].settings.port, 8080);
+	assert_eq!(maps[0].port_conflict, None);
+	assert_eq!(setup.instances.maps(source).await.unwrap()[0].settings.port, 8080, "the source keeps its port");
+}
