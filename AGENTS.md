@@ -275,6 +275,26 @@ Examples of what to record:
     which removes only that server's oldest unlocked backups, and only when
     that is enough to fit. Everything else passes `Refuse`, and the create
     route calls `check_room` before it starts the task.
+- **Off-site backups:** `obsidian-backups/src/offsite/` and `store/offsite.rs`,
+  `store/offsite_pull.rs`; jobs and admin notices in `src-actix/offsite_jobs.rs`.
+  - S3 goes through `rusty-s3` presigned requests on reqwest, behind the
+    `Objects` trait, so tests use `MemoryObjects`. A throwaway example against
+    `s3s-fs` confirmed SigV4, dedup, the bandwidth cap and restore.
+  - Encryption is Argon2id into XChaCha20-Poly1305. The salt and a check value
+    sit in `<prefix>/obsidian-backups.json`. Chunk object names are keyed
+    hashes, and manifests are sealed with `snapshot:<folder>/<id>` as AAD.
+    A server's folder is `<id>-<instances.created_at>`.
+  - `offsite_snapshots` only indexes the bucket. `offsite_list` checks the
+    bucket once per start or on `refresh`, so polling sends no requests.
+  - Uploads, pulls, deletes and the remote sweep take one async lock per
+    server folder. A pull writes `<id>.pulling` first, which
+    `referenced_chunks` counts, so a local sweep keeps the arriving chunks;
+    `open()` drops stale ones.
+  - Retention runs over every label and skips backups locked in the panel.
+    Discarding a deleted server's backups purges its folders in the background;
+    keeping them leaves the bucket alone.
+  - `OBSIDIAN_S3_*` pins the target. Its text fields are read from the
+    environment as written, because figment turns all-digit values into numbers.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
