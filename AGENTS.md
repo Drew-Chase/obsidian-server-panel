@@ -373,6 +373,7 @@ Examples of what to record:
   - `obsidian-java/src/presets.rs` builds the JVM flag presets (Aikar's, generational ZGC, low memory) from the Java major and the max heap. It never sets `-Xms` or `-Xmx`, which the panel adds itself. Aikar's flags switch values above 12 GB. ZGC needs Java 21+ and drops `-XX:+ZGenerational` from Java 23.
   - `JavaManager::major_for` resolves the major from a runtime id, a Mojang component or a Minecraft version, so the UI never parses versions. Presets are only text filled into `jvm_args`; the select shows "Custom" when the flags no longer match, for example after the heap crosses 12 GB.
   - `obsidian-java/src/advice.rs` produces the memory warnings. `InstanceManager::memory_commitment` counts the heap of other servers that are running or auto-start.
+- **Ownership transfer:** `InstanceManager::transfer` (`obsidian-instances/src/transfer.rs`) changes `owner_id`, drops the new owner's member row and optionally keeps the old owner as a member, in one transaction that also enforces the new owner's instance limit. Ports, files and backups belong to the instance, so they follow it. The panel has no subdomain or DNS feature yet, so a future one must hang off the instance, not the owner. Only the owner or an admin may call `POST /instances/{id}/transfer`.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

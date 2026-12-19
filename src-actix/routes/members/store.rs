@@ -29,14 +29,21 @@ pub async fn user_by_name(pool: &SqlitePool, username: &str) -> sqlx::Result<Opt
 		.await
 }
 
-pub async fn candidates(pool: &SqlitePool, instance: InstanceId, prefix: &str, limit: u32) -> sqlx::Result<Vec<String>> {
+pub async fn candidates(
+	pool: &SqlitePool,
+	instance: InstanceId,
+	prefix: &str,
+	include_members: bool,
+	limit: u32,
+) -> sqlx::Result<Vec<String>> {
 	sqlx::query_scalar(
 		"SELECT u.username FROM users u WHERE u.username LIKE ? ESCAPE '\\' \
-		 AND u.id NOT IN (SELECT user_id FROM instance_members WHERE instance_id = ?) \
+		 AND (? OR u.id NOT IN (SELECT user_id FROM instance_members WHERE instance_id = ?)) \
 		 AND u.id NOT IN (SELECT owner_id FROM instances WHERE id = ?) \
 		 ORDER BY u.username LIMIT ?",
 	)
 	.bind(format!("{}%", escape_like(prefix)))
+	.bind(include_members)
 	.bind(instance)
 	.bind(instance)
 	.bind(limit)

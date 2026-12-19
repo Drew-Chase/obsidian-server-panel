@@ -305,6 +305,20 @@ export function useDeleteInstance(id: number) {
   });
 }
 
+export interface TransferInput {
+  username: string;
+  keepAccessAs: string | null;
+}
+
+export function useTransferInstance(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ username, keepAccessAs }: TransferInput) =>
+      api.post<void>(`/instances/${id}/transfer`, { username, keep_access_as: keepAccessAs }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: instancesKey }),
+  });
+}
+
 export function useReinstallInstance(id: number) {
   const queryClient = useQueryClient();
   return useMutation({

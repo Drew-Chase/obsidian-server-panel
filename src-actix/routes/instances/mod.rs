@@ -5,6 +5,7 @@ pub mod media;
 pub mod players;
 pub mod power;
 pub mod properties;
+pub mod transfer;
 pub mod upnp;
 
 use actix_web::web;
@@ -16,6 +17,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(crud::get_instance)
 		.service(crud::update_instance)
 		.service(crud::delete_instance)
+		.service(transfer::transfer_instance)
 		.service(crud::reinstall_instance)
 		.service(crud::install_scripts)
 		.service(power::power)

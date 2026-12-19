@@ -9,6 +9,7 @@ import { FormField } from "../FormField";
 import { GhostButton } from "../../ui/GhostButton";
 import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
+import { TransferOwnership } from "./TransferOwnership";
 import { ScriptRiskDialog } from "../../ui/ScriptRiskDialog";
 import { useReinstallWithReview } from "../useReinstallWithReview";
 import { isActive } from "../status";
@@ -57,6 +58,8 @@ export function DangerZone({ view }: { view: InstanceView }) {
             onClose={review.cancel}
           />
         )}
+
+        {canDelete && <TransferOwnership view={view} />}
 
         {canDelete && (
           <div className="space-y-3 border-t border-line pt-5">

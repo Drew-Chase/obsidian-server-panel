@@ -1,7 +1,7 @@
 mod access;
 pub mod handlers;
 pub mod model;
-mod store;
+pub(crate) mod store;
 
 use actix_web::{get, web};
 use obsidian_auth::{PERMISSION_NAMES, Role};

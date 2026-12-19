@@ -18,6 +18,8 @@ const CANDIDATE_LIMIT: u32 = 10;
 pub struct CandidateQuery {
 	#[serde(default)]
 	pub q: String,
+	#[serde(default)]
+	pub include_members: bool,
 }
 
 #[utoipa::path(
@@ -27,6 +29,7 @@ pub struct CandidateQuery {
 	params(
 		("id" = i64, Path, description = "Instance id"),
 		("q" = Option<String>, Query, description = "Username prefix, at least two characters"),
+		("include_members" = Option<bool>, Query, description = "Also suggest users who already are members"),
 	),
 	responses(
 		(status = 200, description = "Up to ten panel usernames that can be invited", body = Vec<String>),
@@ -48,7 +51,7 @@ pub async fn member_candidates(
 	if prefix.chars().count() < MIN_CANDIDATE_PREFIX {
 		return Ok(web::Json(Vec::new()));
 	}
-	Ok(web::Json(store::candidates(state.db.pool(), instance, prefix, CANDIDATE_LIMIT).await?))
+	Ok(web::Json(store::candidates(state.db.pool(), instance, prefix, query.include_members, CANDIDATE_LIMIT).await?))
 }
 
 #[utoipa::path(

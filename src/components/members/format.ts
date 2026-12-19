@@ -13,6 +13,7 @@ const GROUP_LABELS: Record<string, string> = {
 };
 
 const ROLE_LABELS: Record<string, string> = {
+  none: "No access",
   owner: "Owner",
   viewer: "Viewer",
   operator: "Operator",

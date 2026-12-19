@@ -30,6 +30,7 @@ mod saves;
 pub mod settings;
 mod software;
 mod store;
+mod transfer;
 mod ticks;
 
 pub use install::is_installed;
@@ -48,4 +49,5 @@ pub use model::{
 	BanDetails, BanOptions, CreateInstance, Instance, InstanceStats, InstanceStatus, IpBan, Player, PlayerAction, PlayerLookup,
 	RunnerVersion, SoftwareState, UpdateInstance, UuidSource,
 };
+pub use transfer::Transferred;
 pub use ticks::{MsptStat, TickSample, TickSource, TickStats, TickStatus};

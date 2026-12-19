@@ -49,11 +49,14 @@ export function useMembers(instanceId: number) {
   });
 }
 
-export function useMemberCandidates(instanceId: number, prefix: string) {
+export function useMemberCandidates(instanceId: number, prefix: string, includeMembers = false) {
   const trimmed = prefix.trim();
   return useQuery({
-    queryKey: ["instances", instanceId, "member-candidates", trimmed],
-    queryFn: () => api.get<string[]>(`/instances/${instanceId}/member-candidates?q=${encodeURIComponent(trimmed)}`),
+    queryKey: ["instances", instanceId, "member-candidates", trimmed, includeMembers],
+    queryFn: () =>
+      api.get<string[]>(
+        `/instances/${instanceId}/member-candidates?q=${encodeURIComponent(trimmed)}&include_members=${includeMembers}`,
+      ),
     enabled: trimmed.length >= 2,
     staleTime: 15_000,
   });
