@@ -183,8 +183,10 @@ mod tests {
 		assert_eq!(java_home(&inside, &[]).unwrap(), real(&runtime_home));
 		assert_eq!(java_home(&inside, &[&server]).unwrap(), real(&inside));
 
-		assert_eq!(java_home(Path::new("/obsidian-missing/bin/java"), &[]).unwrap(), Path::new("/obsidian-missing/bin/java"));
-		assert_eq!(java_home(Path::new("/obsidian-missing-java"), &[]).unwrap(), Path::new("/obsidian-missing-java"));
+		for missing in ["/obsidian-missing/bin/java", "/obsidian-missing-java"] {
+			let missing = Path::new(missing);
+			assert_eq!(java_home(missing, &[]).unwrap(), std::path::absolute(missing).unwrap());
+		}
 	}
 
 	fn runtime(home: &Path) -> PathBuf {
