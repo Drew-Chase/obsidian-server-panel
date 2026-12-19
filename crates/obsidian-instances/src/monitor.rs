@@ -4,34 +4,24 @@ use std::time::Duration;
 use chrono::Utc;
 use obsidian_common::InstanceId;
 use obsidian_runner::RunState;
-use serde_json::Value;
 use sysinfo::{Pid, ProcessesToUpdate, System};
-use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 
 use crate::history;
 use crate::live::{is_active, stats_topic};
 use crate::manager::InstanceManager;
 use crate::model::InstanceStats;
-use crate::roster::ANONYMOUS_UUID;
+use crate::ping::{Probe, probe_server};
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(2);
 const PROBE_EVERY_TICKS: u64 = 5;
-const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-const LOCALHOST: &str = "127.0.0.1";
 
 pub(crate) struct Target {
 	id: InstanceId,
 	pid: u32,
 	port: u16,
 	running: bool,
-}
-
-struct Probe {
-	online: u32,
-	max: u32,
-	motd: String,
-	names: Vec<String>,
+	awaiting_ready: bool,
 }
 
 pub fn spawn(manager: InstanceManager) {
@@ -74,17 +64,22 @@ pub fn spawn(manager: InstanceManager) {
 			};
 			let probe = tick.is_multiple_of(PROBE_EVERY_TICKS);
 			let mut probes = JoinSet::new();
-			for target in targets.iter().filter(|target| probe && target.running) {
+			for target in targets.iter().filter(|target| (probe && target.running) || target.awaiting_ready) {
 				let (id, port) = (target.id, target.port);
 				probes.spawn(async move { (id, probe_server(port).await) });
 			}
 			let mut results: HashMap<InstanceId, Option<Probe>> = probes.join_all().await.into_iter().collect();
+			for target in targets.iter().filter(|target| target.awaiting_ready) {
+				if results.get(&target.id).is_some_and(|result| result.as_ref().is_some_and(|probe| probe.modern)) {
+					manager.mark_ready(target.id, target.port).await;
+				}
+			}
 			for target in targets {
 				let resources = system
 					.process(Pid::from_u32(target.pid))
 					.map(|process| (process.cpu_usage() / cores, process.memory()));
 				let (cpu, memory) = resources.unwrap_or_default();
-				let probed = results.remove(&target.id);
+				let probed = results.remove(&target.id).filter(|result| target.running || result.is_some());
 				let players = probed.as_ref().and_then(|result| result.as_ref().map(|probe| probe.online));
 				manager.remember_sample(target.id, now, resources, players);
 				let stats = manager.update_stats(target.id, |stats| {
@@ -109,42 +104,6 @@ pub fn spawn(manager: InstanceManager) {
 	});
 }
 
-async fn probe_server(port: u16) -> Option<Probe> {
-	let attempt = async {
-		let mut stream = TcpStream::connect((LOCALHOST, port)).await.ok()?;
-		let response =
-			craftping::tokio::ping(&mut stream, LOCALHOST, port, craftping::PROTOCOL_VERSION_NOT_SET).await.ok()?;
-		Some(Probe {
-			online: response.online_players as u32,
-			max: response.max_players as u32,
-			motd: response.description.as_ref().map(plain_text).unwrap_or_default(),
-			names: response
-				.sample
-				.unwrap_or_default()
-				.into_iter()
-				.filter(|player| player.id != ANONYMOUS_UUID)
-				.map(|player| player.name)
-				.collect(),
-		})
-	};
-	tokio::time::timeout(PROBE_TIMEOUT, attempt).await.ok().flatten()
-}
-
-fn plain_text(value: &Value) -> String {
-	match value {
-		Value::String(text) => text.clone(),
-		Value::Array(parts) => parts.iter().map(plain_text).collect(),
-		Value::Object(object) => {
-			let mut text = object.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
-			if let Some(Value::Array(extra)) = object.get("extra") {
-				text.extend(extra.iter().map(plain_text));
-			}
-			text
-		}
-		_ => String::new(),
-	}
-}
-
 impl InstanceManager {
 	pub(crate) fn sample_targets(&self) -> Vec<Target> {
 		self.live()
@@ -156,6 +115,7 @@ impl InstanceManager {
 					pid: live.status.pid?,
 					port: live.port,
 					running: live.status.state == RunState::Running,
+					awaiting_ready: live.status.state == RunState::Starting && live.ping_readiness,
 				})
 			})
 			.collect()

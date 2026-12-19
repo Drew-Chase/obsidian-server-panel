@@ -44,6 +44,8 @@ impl fmt::Debug for ConsoleFilter {
 pub struct Live {
 	pub status: InstanceStatus,
 	pub port: u16,
+	/// Whether a status ping may mark the server ready. Off when another program held the port at launch.
+	pub ping_readiness: bool,
 	pub console: VecDeque<String>,
 	pub console_filter: Option<ConsoleFilter>,
 	pub stats: InstanceStats,

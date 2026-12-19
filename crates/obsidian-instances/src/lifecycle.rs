@@ -17,6 +17,7 @@ use crate::live::{self, ConsoleLine, console_topic, status_topic};
 use crate::manager::InstanceManager;
 use crate::model::{Instance, InstanceStats, InstanceStatus, RunnerVersion};
 use crate::monitor;
+use crate::ports;
 use crate::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY};
 use crate::ticks;
 
@@ -79,7 +80,7 @@ impl InstanceManager {
 		self.ensure_rcon_port(id).await?;
 		let instance = self.get(id).await?;
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
-		self.reserve(id, instance.port)?;
+		self.reserve(id, instance.port, ports::bindable(instance.port))?;
 		if let Err(error) = self.ensure_startable(id) {
 			self.set_status(id, InstanceStatus::default());
 			return Err(error);
@@ -180,7 +181,7 @@ impl InstanceManager {
 					let Ok(instance) = self.get(id).await else {
 						continue;
 					};
-					if self.reserve(id, instance.port).is_ok() {
+					if self.reserve(id, instance.port, true).is_ok() {
 						self.watch(id, events);
 						self.resume_interrupted_saves(id).await;
 						self.map_upnp(&instance).await;
@@ -266,7 +267,7 @@ impl InstanceManager {
 		}
 	}
 
-	fn reserve(&self, id: InstanceId, port: u16) -> Result<()> {
+	fn reserve(&self, id: InstanceId, port: u16, ping_readiness: bool) -> Result<()> {
 		let status = {
 			let mut live = self.live();
 			let entry = live.entry(id).or_default();
@@ -274,6 +275,7 @@ impl InstanceManager {
 				return Err(CommonError::Conflict("the server is already running".into()));
 			}
 			entry.port = port;
+			entry.ping_readiness = ping_readiness;
 			entry.console.clear();
 			entry.stats = InstanceStats::default();
 			entry.status = InstanceStatus {
@@ -383,7 +385,7 @@ impl InstanceManager {
 		}
 	}
 
-	fn on_status(&self, id: InstanceId, status: InstanceStatus) {
+	pub(crate) fn on_status(&self, id: InstanceId, status: InstanceStatus) {
 		let start_probe = {
 			let mut live = self.live();
 			let entry = live.entry(id).or_default();
@@ -483,7 +485,7 @@ impl InstanceManager {
 			.map_err(|_| CommonError::Conflict("the server supervisor is not reachable".into()))
 	}
 
-	async fn command(&self, id: InstanceId, message: &ClientMsg) -> Result<()> {
+	pub(crate) async fn command(&self, id: InstanceId, message: &ClientMsg) -> Result<()> {
 		let protocol = self.live().get(&id).and_then(|live| live.status.runner.as_ref().map(|runner| runner.protocol));
 		if protocol.is_some_and(|protocol| message.min_protocol() > protocol) {
 			return Err(CommonError::Conflict("restart the server first: its runner is from an older panel version".into()));

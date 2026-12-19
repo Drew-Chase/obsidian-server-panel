@@ -27,6 +27,10 @@ pub use ranges::UserPortRange;
 pub use table::PortUse;
 
 const DEFAULT_PORT: u16 = 25565;
+
+pub(crate) fn bindable(port: u16) -> bool {
+	host::free(port, Protocol::Tcp)
+}
 pub(crate) const ALLOCATION_ATTEMPTS: usize = 8;
 
 pub(crate) fn validate(port: u16) -> Result<()> {

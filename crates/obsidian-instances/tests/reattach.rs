@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,8 +42,9 @@ async fn eventually(what: &str, mut check: impl AsyncFnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
-	let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("instances-reattach");
-	let _ = std::fs::remove_dir_all(&dir);
+	// A short path, because Unix socket paths are limited to about 100 bytes.
+	let temp = tempfile::tempdir().expect("temp dir");
+	let dir = temp.path().to_path_buf();
 	let paths = Paths::new(&dir).expect("paths");
 	let db = Db::open(&paths).await.expect("db");
 	sqlx::query("INSERT INTO users (username, password_hash) VALUES ('owner', 'x')").execute(db.pool()).await.expect("user");
