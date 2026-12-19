@@ -30,7 +30,7 @@ bitflags! {
 	}
 }
 
-pub const PERMISSION_NAMES: [(&str, Permission); 23] = [
+pub const PERMISSION_NAMES: [(&str, Permission); 24] = [
 	("console.read", Permission::CONSOLE_READ),
 	("console.send", Permission::CONSOLE_SEND),
 	("power.start", Permission::POWER_START),
