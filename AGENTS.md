@@ -356,6 +356,11 @@ Examples of what to record:
   - File-manager extraction is the `file_extract` task. The editor's save route
     has its own JSON limit (`WRITE_TEXT_BODY_LIMIT`), because escaping can make a
     2 MiB file several times larger.
+- **Frontend and browser tests:**
+  - Unit tests are Vitest `src/**/*.test.ts` (`vitest.config.ts`, node environment). Keep them on pure modules.
+  - Browser tests are Playwright in `e2e/`. `e2e/support/panel.ts` starts the debug binary on a free port with a temp data dir, `OBSIDIAN_EMBEDDED_UI=1` (debug builds otherwise proxy to Vite on 3000) and a `JAVA_HOME` whose `bin/java` is a shell script that answers the version probe, prints `Done (`, and replies to `list`, `save-all` and `stop`. Inherited `OBSIDIAN_*` vars are dropped.
+  - `server.spec.ts` creates a server, which accepts the EULA, so it is skipped unless `MINECRAFT_EULA=true`. CI passes the repository variable. Never run it with that set unless Drew agrees.
+  - The console is `getByRole("log", { name: "Server console" })`; toasts are also `role="log"`.
 
 ---
 
@@ -891,7 +896,9 @@ Port those designs to HeroUI v3 tokens and Tailwind v4 in `src/css/index.css`.
 
 - **`.github/workflows/ci.yml`** (push / PR): `cargo clippy --workspace -- -D warnings`,
   `cargo test --workspace`, `pnpm tsc --noEmit`, and the frontend build, on
-  Linux, Windows, and macOS. It also runs `cargo audit` and `pnpm audit`.
+  Linux, Windows, and macOS. It also runs `cargo audit` and `pnpm audit`, the
+  Vitest unit tests (`pnpm test`), the 750-line limit (`just lines`), and the
+  Playwright browser tests (`pnpm run test:e2e`) on Linux.
   Exceptions live in `.cargo/audit.toml`, each with its reason.
 - **`.github/workflows/release.yml`** (on `v*` tags) builds and publishes:
   - **Windows:** x86_64 `.msi` installer (`cargo-wix`).

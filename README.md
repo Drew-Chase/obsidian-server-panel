@@ -787,12 +787,22 @@ Requirements:
 | `just docker-build`   | Build the Docker image as `obsidian-server-panel:dev`              |
 | `just docker-run`     | Build and run the image on ports 1421 and 2022                     |
 | `just docker-smoke`   | Set up the image and run test servers in it (see below)            |
-| `just ci`             | Clippy, tests, type check, frontend build and the line limit       |
+| `just test-frontend`  | Frontend unit tests (Vitest)                                       |
+| `just e2e`            | Browser tests (Playwright) against a debug build (see below)       |
+| `just ci`             | Clippy, tests, type checks, frontend build, line limit, browser tests |
 
 `just docker-smoke` downloads and runs real Minecraft servers, so it only works
 with `MINECRAFT_EULA=true`, which accepts the
 [Minecraft EULA](https://aka.ms/MinecraftEULA). Releases run the same test on
 every platform and need a repository variable with that name and value.
+
+`just e2e` starts a fresh panel with a throwaway data dir and drives it in
+Chromium: setup, sign-in, creating, starting and using a server, uploads, and a
+backup and restore. The server is a stand-in script, so no Minecraft or Java is
+downloaded, but creating it still accepts the EULA, so those tests are skipped
+unless `MINECRAFT_EULA=true`. Run `pnpm exec playwright install chromium`
+once first, or point `OBSIDIAN_E2E_CHROME` at an installed Chrome. CI runs
+them on Linux with the same repository variable.
 
 Builds go to `target/release/obsidian`. The Vite dev server for `just dev`
 needs port 3000 free.

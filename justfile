@@ -86,9 +86,20 @@ tsc: install
 test *filter:
     cargo test --workspace {{ filter }}
 
-# Everything CI runs: clippy, tests, tsc, frontend build, line limit
+# Run the frontend unit tests
 [group('check')]
-ci: clippy test tsc build-frontend lines
+test-frontend: install
+    pnpm test
+
+# Browser tests against a debug build with the UI embedded; the server tests need MINECRAFT_EULA=true
+[group('check')]
+e2e *args: build-frontend
+    cargo build --bin obsidian
+    pnpm run test:e2e {{ args }}
+
+# Everything CI runs: clippy, tests, tsc, frontend build and tests, line limit, browser tests
+[group('check')]
+ci: clippy test tsc test-frontend build-frontend lines e2e
 
 # Build the frontend into target/wwwroot
 [group('build')]
