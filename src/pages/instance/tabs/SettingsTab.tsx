@@ -1,10 +1,11 @@
 import { hasPermission, useInstance } from "../../../api/instances";
-import { isProxy } from "../../../api/loaders";
+import { isBedrock, isProxy } from "../../../api/loaders";
 import { useMaps } from "../../../api/maps";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 import { BannerPanel } from "../../../components/instance/settings/BannerPanel";
 import { DangerZone } from "../../../components/instance/settings/DangerZone";
 import { GeneralSettings } from "../../../components/instance/settings/GeneralSettings";
+import { GeyserPanel } from "../../../components/instance/settings/GeyserPanel";
 import { IconPanel } from "../../../components/instance/settings/IconPanel";
 import { MapSettingsCard } from "../../../components/instance/settings/MapSettingsCard";
 import { ExtraPortsPanel } from "../../../components/instance/settings/extraports/ExtraPortsPanel";
@@ -25,17 +26,20 @@ export function SettingsTab() {
   if (!instance.data) return <p className="px-4 sm:px-8 text-sm text-ink-3">Loading settings…</p>;
   const view = instance.data;
   const proxy = isProxy(view.loader);
+  const bedrock = isBedrock(view.loader);
+  const java = !proxy && !bedrock;
 
   return (
     <div className="space-y-5 px-4 sm:px-8 pb-8">
       <GeneralSettings view={view} />
       <UpnpPanel view={view} />
-      <SleepPanel view={view} />
+      {!bedrock && <SleepPanel view={view} />}
+      {!bedrock && <GeyserPanel view={view} />}
       <ExtraPortsPanel view={view} />
-      {!proxy && <RconPanel view={view} />}
+      {java && <RconPanel view={view} />}
       <WebhooksPanel instanceId={id} />
-      {!proxy && <WorldMapSettingsCard instanceId={id} rconEnabled={view.rcon_enabled} />}
-      {(proxy ? [] : (maps.data ?? [])).map((map) => (
+      {java && <WorldMapSettingsCard instanceId={id} rconEnabled={view.rcon_enabled} />}
+      {(java ? (maps.data ?? []) : []).map((map) => (
         <MapSettingsCard
           key={`${map.kind}-${map.settings.enabled}-${map.settings.port}-${map.settings.bind ?? ""}`}
           instanceId={id}
