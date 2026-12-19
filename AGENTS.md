@@ -387,6 +387,23 @@ Examples of what to record:
   - Browser tests are Playwright in `e2e/`. `e2e/support/panel.ts` starts the debug binary on a free port with a temp data dir, `OBSIDIAN_EMBEDDED_UI=1` (debug builds otherwise proxy to Vite on 3000) and a `JAVA_HOME` whose `bin/java` is a shell script that answers the version probe, prints `Done (`, and replies to `list`, `save-all` and `stop`. Inherited `OBSIDIAN_*` vars are dropped.
   - `server.spec.ts` creates a server, which accepts the EULA, so it is skipped unless `MINECRAFT_EULA=true`. CI passes the repository variable. Never run it with that set unless Drew agrees.
   - The console is `getByRole("log", { name: "Server console" })`; toasts are also `role="log"`.
+- **Per-server databases:** `crates/obsidian-databases` creates MySQL and MariaDB
+  databases on hosts an administrator configures.
+  - Host admin passwords and database passwords are sealed with `SecretBox`.
+  - MySQL can't bind identifiers or `IDENTIFIED BY`, so the SQL is built only
+    from generated parts: `s{instance}_{name}`, `u{instance}_{random}` and
+    alphanumeric passwords.
+  - `OBSIDIAN_DATABASE_HOST` is synced on every boot as the `managed` host,
+    which is read-only in the UI.
+  - Deleting a server drops its databases through
+    `InstanceManager::set_delete_hook`. A failing host never blocks the
+    deletion; administrators get a notification instead.
+  - Backups run `mariadb-dump` or `mysqldump` (when on `PATH`) into
+    `.obsidian/databases/<name>.sql` before the snapshot. Anyone with
+    `files.read` can see those dumps.
+  - Anyone with `files.write` can edit a dump, so "Load dump" runs the client
+    as the database's own account with `--binary-mode` (no `\!`, `source` or
+    `tee`) and `--local-infile=0`. Never import with the host admin account.
 
 ---
 
