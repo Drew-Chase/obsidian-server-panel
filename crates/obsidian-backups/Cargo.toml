@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 blake3 = { workspace = true }
 chrono = { workspace = true }
+dunce = "1"
 fastcdc = "5"
 ignore = "0.4"
 obsidian-common = { workspace = true }

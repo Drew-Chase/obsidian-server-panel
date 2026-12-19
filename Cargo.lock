@@ -4581,6 +4581,7 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "chrono",
+ "dunce",
  "fastcdc",
  "ignore",
  "obsidian-common",

@@ -144,3 +144,42 @@ async fn store_round_trips_through_database() -> Result<()> {
 	assert_eq!(store.list(1).await?.len(), 2, "a damaged snapshot can be deleted");
 	Ok(())
 }
+
+#[tokio::test]
+async fn relocation_moves_or_leaves_snapshots() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let paths = Paths::new(dir.path().join("data"))?;
+	let db = Db::open(&paths).await?;
+	sqlx::query("INSERT INTO users (username, password_hash) VALUES ('owner', 'hash')").execute(db.pool()).await?;
+	sqlx::query(
+		"INSERT INTO instances (id, owner_id, name, loader, mc_version, directory) \
+		 VALUES (1, 1, 'test', 'vanilla', '1.21.4', 'instances/1')",
+	)
+	.execute(db.pool())
+	.await?;
+	let source = dir.path().join("server");
+	fs::create_dir_all(&source)?;
+	fs::write(source.join("level.dat"), vec![3u8; 4000])?;
+	let task = TaskRegistry::new(EventBus::new()).create("test", "test", None);
+	let store = BackupStore::open(&paths.backups_dir, db.clone()).await?;
+	let taken = store.snapshot(1, source.clone(), "manual", &task).await?;
+
+	let elsewhere = dir.path().join("elsewhere");
+	assert!(store.check_location(paths.backups_dir.join("inner"), true).await.is_err(), "nested folders are refused");
+	assert!(store.check_location("relative".into(), true).await.is_err(), "relative folders are refused");
+	store.relocate(elsewhere.clone(), true, true, &task).await?;
+	assert_eq!(store.location(), fs::canonicalize(&elsewhere)?);
+	assert_eq!(BackupStore::saved_location(&db).await?, Some(fs::canonicalize(&elsewhere)?));
+	assert!(!paths.backups_dir.join("1").exists());
+	assert_eq!(store.list(1).await?.len(), 1);
+	let restored = dir.path().join("restored");
+	store.restore(1, &taken.id, restored.clone(), None, &task).await?;
+	assert_eq!(fs::read(restored.join("level.dat"))?, vec![3u8; 4000]);
+
+	store.relocate(paths.backups_dir.clone(), false, false, &task).await?;
+	assert_eq!(BackupStore::saved_location(&db).await?, None);
+	assert!(store.list(1).await?.is_empty(), "snapshots left behind drop out of the panel");
+	store.relocate(elsewhere, false, true, &task).await?;
+	assert_eq!(store.list(1).await?.len(), 2, "pointing back at the old folder brings them back");
+	Ok(())
+}

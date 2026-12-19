@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use obsidian_common::{CommonError, InstanceId, Result};
@@ -170,6 +171,35 @@ pub(crate) async fn save_policy(pool: &SqlitePool, instance: InstanceId, policy:
 			.bind(excludes)
 			.execute(pool)
 			.await?;
+		}
+	}
+	Ok(())
+}
+
+const LOCATION_KEY: &str = "backups_dir";
+
+pub(crate) async fn load_location(pool: &SqlitePool) -> Result<Option<PathBuf>> {
+	let value: Option<String> =
+		sqlx::query_scalar("SELECT value FROM settings WHERE key = ?").bind(LOCATION_KEY).fetch_optional(pool).await?;
+	Ok(value.filter(|value| !value.is_empty()).map(PathBuf::from))
+}
+
+pub(crate) async fn save_location(pool: &SqlitePool, location: Option<&Path>) -> Result<()> {
+	match location {
+		Some(path) => {
+			let value = path
+				.to_str()
+				.ok_or_else(|| CommonError::Invalid("the backup folder path must be valid UTF-8".into()))?;
+			sqlx::query(
+				"INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+			)
+			.bind(LOCATION_KEY)
+			.bind(value)
+			.execute(pool)
+			.await?;
+		}
+		None => {
+			sqlx::query("DELETE FROM settings WHERE key = ?").bind(LOCATION_KEY).execute(pool).await?;
 		}
 	}
 	Ok(())

@@ -3,6 +3,7 @@ mod index;
 mod locked;
 mod manifest;
 mod model;
+mod relocate;
 mod restore;
 mod retention;
 mod safe_restore;

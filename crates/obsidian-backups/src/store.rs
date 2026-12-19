@@ -2,19 +2,20 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
 use obsidian_db::Db;
-use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, OwnedRwLockReadGuard, RwLock as AsyncRwLock};
 use tokio::task::spawn_blocking;
 
 use crate::chunks::{ChunkStore, dir_size};
 use crate::manifest;
 use crate::model::{BackupPolicy, PruneReport, RetentionPolicy, SnapshotInfo, StoreStats, TreeEntry};
 use crate::safe_restore::{self, Files, SAFETY_LABEL};
-use crate::{index, restore, retention, snapshot};
+use crate::{index, relocate, restore, retention, snapshot};
 
 const CHUNKS_DIR: &str = "chunks";
 const SNAPSHOTS_DIR: &str = "snapshots";
@@ -23,7 +24,10 @@ const SNAPSHOT_STAMP: &str = "%Y%m%d%H%M%S";
 
 #[derive(Clone)]
 pub struct BackupStore {
-	root: Arc<PathBuf>,
+	root: Arc<AsyncRwLock<PathBuf>>,
+	// A copy of `root` that can be read while a relocation holds `root` for writing.
+	location: Arc<Mutex<PathBuf>>,
+	relocating: Arc<AtomicBool>,
 	db: Db,
 	locks: Arc<Mutex<HashMap<InstanceId, Locks>>>,
 	damaged: Arc<Mutex<HashMap<InstanceId, Vec<SnapshotInfo>>>>,
@@ -37,12 +41,12 @@ struct Locks {
 
 // Snapshots and restores hold `lock` for reading and sweeps hold it for writing, so a sweep never
 // deletes a chunk that an in-flight snapshot is about to reference.
-#[derive(Clone)]
 struct Repo {
 	dir: PathBuf,
 	chunks: ChunkStore,
 	snapshots: PathBuf,
 	lock: Arc<RwLock<()>>,
+	_root: OwnedRwLockReadGuard<PathBuf>,
 }
 
 impl Repo {
@@ -55,8 +59,15 @@ impl BackupStore {
 	pub async fn open(root: impl Into<PathBuf>, db: Db) -> Result<Self> {
 		let root = root.into();
 		tokio::fs::create_dir_all(&root).await?;
-		let store = Self { root: Arc::new(root), db, locks: Arc::default(), damaged: Arc::default() };
-		store.reconcile().await?;
+		let store = Self {
+			root: Arc::new(AsyncRwLock::new(root.clone())),
+			location: Arc::new(Mutex::new(root.clone())),
+			relocating: Arc::default(),
+			db,
+			locks: Arc::default(),
+			damaged: Arc::default(),
+		};
+		store.reconcile(&root).await?;
 		Ok(store)
 	}
 
@@ -72,7 +83,7 @@ impl BackupStore {
 		task: &TaskHandle,
 	) -> Result<SnapshotInfo> {
 		let (policy_id, policy) = index::load_policy(self.db.pool(), instance).await?;
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let id = new_snapshot_id();
 		let label = label.to_owned();
 		let task = task.clone();
@@ -101,7 +112,7 @@ impl BackupStore {
 
 	pub async fn tree(&self, instance: InstanceId, id: &str, path: &str) -> Result<Vec<TreeEntry>> {
 		manifest::check_id(id)?;
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let id = id.to_owned();
 		let path = path.to_owned();
 		blocking(move || {
@@ -120,7 +131,7 @@ impl BackupStore {
 		task: &TaskHandle,
 	) -> Result<()> {
 		manifest::check_id(id)?;
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let id = id.to_owned();
 		let task = task.clone();
 		let (safety, outcome) = blocking(move || {
@@ -137,7 +148,7 @@ impl BackupStore {
 
 	/// Instances whose last restore was cut off, which leaves them with a mix of old and new files.
 	pub async fn interrupted_restores(&self) -> Result<Vec<InstanceId>> {
-		let root = self.root.to_path_buf();
+		let root = self.root.read().await.clone();
 		blocking(move || {
 			let dirs = fs::read_dir(root)?.filter_map(|dir| dir.ok());
 			Ok(dirs
@@ -150,7 +161,7 @@ impl BackupStore {
 
 	/// Finishes the restore that was cut off, or puts the previous files back if that fails.
 	pub async fn resume_restore(&self, instance: InstanceId, target: PathBuf, task: &TaskHandle) -> Result<()> {
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let task = task.clone();
 		blocking(move || {
 			let _guard = read_guard(&repo.lock);
@@ -173,7 +184,7 @@ impl BackupStore {
 		W: Write + Send + 'static,
 	{
 		manifest::check_id(id)?;
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let id = id.to_owned();
 		blocking(move || {
 			let _guard = read_guard(&repo.lock);
@@ -188,7 +199,7 @@ impl BackupStore {
 		if !self.is_damaged(instance, id) {
 			index::find(self.db.pool(), instance, id).await?;
 		}
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let owned = id.to_owned();
 		blocking(move || {
 			let _guard = write_guard(&repo.lock);
@@ -210,7 +221,7 @@ impl BackupStore {
 		if expired.is_empty() {
 			return Ok(PruneReport::default());
 		}
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let doomed = expired.clone();
 		let freed_bytes = blocking(move || {
 			let _guard = write_guard(&repo.lock);
@@ -229,7 +240,7 @@ impl BackupStore {
 
 	pub async fn stats(&self, instance: InstanceId) -> Result<StoreStats> {
 		let (snapshots, total_bytes) = index::totals(self.db.pool(), instance).await?;
-		let repo = self.repo(instance);
+		let repo = self.repo(instance).await;
 		let stored_bytes = blocking(move || Ok(repo.chunks.size() + dir_size(&repo.snapshots))).await?;
 		let dedup_ratio = if stored_bytes == 0 { 0.0 } else { total_bytes as f64 / stored_bytes as f64 };
 		Ok(StoreStats { snapshots, total_bytes, stored_bytes, dedup_ratio })
@@ -244,10 +255,70 @@ impl BackupStore {
 		index::save_policy(self.db.pool(), instance, policy).await
 	}
 
-	fn repo(&self, instance: InstanceId) -> Repo {
-		let dir = self.root.join(instance.to_string());
+	/// The folder chosen in the panel, if any. The environment and the default apply otherwise.
+	pub async fn saved_location(db: &Db) -> Result<Option<PathBuf>> {
+		index::load_location(db.pool()).await
+	}
+
+	pub fn location(&self) -> PathBuf {
+		self.location.lock().unwrap_or_else(PoisonError::into_inner).clone()
+	}
+
+	pub fn is_relocating(&self) -> bool {
+		self.relocating.load(Ordering::Acquire)
+	}
+
+	/// Creates `target` and checks it can take the backups, so a relocation fails before it starts a task.
+	pub async fn check_location(&self, target: PathBuf, move_existing: bool) -> Result<PathBuf> {
+		if self.is_relocating() {
+			return Err(already_relocating());
+		}
+		let current = self.location();
+		blocking(move || relocate::prepare(&current, &target, move_existing)).await
+	}
+
+	/// Points the store at `target`, after every running backup operation has finished. With `move_existing` the
+	/// snapshots come along; otherwise they stay where they are and drop out of the panel until it points there again.
+	/// `remember` saves the folder in the panel settings; without it the saved folder is cleared.
+	pub async fn relocate(&self, target: PathBuf, move_existing: bool, remember: bool, task: &TaskHandle) -> Result<()> {
+		if self.relocating.swap(true, Ordering::AcqRel) {
+			return Err(already_relocating());
+		}
+		let outcome = self.switch_root(target, move_existing, remember, task).await;
+		self.relocating.store(false, Ordering::Release);
+		outcome
+	}
+
+	async fn switch_root(&self, target: PathBuf, move_existing: bool, remember: bool, task: &TaskHandle) -> Result<()> {
+		let mut root = self.root.write().await;
+		let current = root.clone();
+		let checked = target.clone();
+		let target = blocking(move || relocate::prepare(&current, &checked, move_existing)).await?;
+		if move_existing {
+			let (from, to, mover) = (root.clone(), target.clone(), task.clone());
+			blocking(move || relocate::move_all(&from, &to, &mover)).await?;
+			task.allow_cancel(false);
+		}
+		// The snapshots have already moved, so the store follows them even if the setting cannot be saved.
+		let saved = index::save_location(self.db.pool(), remember.then_some(target.as_path())).await;
+		if saved.is_ok()
+			&& let Err(error) = self.db.flush().await
+		{
+			tracing::warn!(%error, "could not save the database after changing the backup folder");
+		}
+		*root = target.clone();
+		*self.location.lock().unwrap_or_else(PoisonError::into_inner) = target.clone();
+		self.damaged().clear();
+		task.progress(1.0, "Indexing backups");
+		self.reconcile(&target).await?;
+		saved
+	}
+
+	async fn repo(&self, instance: InstanceId) -> Repo {
+		let root = Arc::clone(&self.root).read_owned().await;
+		let dir = root.join(instance.to_string());
 		let lock = self.locks(instance).files;
-		Repo { chunks: ChunkStore::new(dir.join(CHUNKS_DIR)), snapshots: dir.join(SNAPSHOTS_DIR), dir, lock }
+		Repo { chunks: ChunkStore::new(dir.join(CHUNKS_DIR)), snapshots: dir.join(SNAPSHOTS_DIR), dir, lock, _root: root }
 	}
 
 	fn locks(&self, instance: InstanceId) -> Locks {
@@ -262,15 +333,15 @@ impl BackupStore {
 		self.damaged().get(&instance).is_some_and(|snapshots| snapshots.iter().any(|snapshot| snapshot.id == id))
 	}
 
-	async fn reconcile(&self) -> Result<()> {
+	async fn reconcile(&self, root: &Path) -> Result<()> {
 		let indexed = index::indexed_ids(self.db.pool()).await?;
-		let root = self.root.to_path_buf();
-		let on_disk = blocking(move || disk_snapshots(&root)).await?;
+		let scanned = root.to_path_buf();
+		let on_disk = blocking(move || disk_snapshots(&scanned)).await?;
 		for (instance, id) in indexed.difference(&on_disk) {
 			index::remove(self.db.pool(), *instance, id).await?;
 		}
 		let missing: Vec<(InstanceId, String)> = on_disk.difference(&indexed).cloned().collect();
-		let root = self.root.to_path_buf();
+		let root = root.to_path_buf();
 		let manifests = blocking(move || {
 			Ok(missing
 				.into_iter()
@@ -339,6 +410,10 @@ fn read_guard(lock: &RwLock<()>) -> RwLockReadGuard<'_, ()> {
 
 fn write_guard(lock: &RwLock<()>) -> RwLockWriteGuard<'_, ()> {
 	lock.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn already_relocating() -> CommonError {
+	CommonError::Conflict("the backup folder is already being changed".into())
 }
 
 fn new_snapshot_id() -> String {
