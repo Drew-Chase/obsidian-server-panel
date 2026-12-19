@@ -11,6 +11,8 @@ import { MemoryRange } from "../../ui/MemoryRange";
 import { mergeEdits } from "../../ui/mergeEdits";
 import { LaunchPreview } from "./LaunchPreview";
 import { quotesError } from "./quotes";
+import { StartupPresetSelect } from "../startup/StartupPresetSelect";
+import { MemoryAdviceList } from "../startup/MemoryAdviceList";
 
 interface Form {
   name: string;
@@ -86,6 +88,13 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const memoryMin = Number(form.memoryMinMb);
   const memoryMax = Number(form.memoryMaxMb);
 
+  const applyPreset = (args: string, pinMemory: boolean) =>
+    setForm((current) => ({
+      ...current,
+      jvmArgs: args,
+      memoryMinMb: pinMemory ? current.memoryMaxMb : current.memoryMinMb,
+    }));
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (dirty && valid) update.mutate(patch);
@@ -124,8 +133,16 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
               <div className="h-16 animate-pulse rounded-control bg-input/60" />
             )}
             {!memoryOk && <p className="text-xs text-rose">Min must be positive and not above max.</p>}
+            <MemoryAdviceList memoryMaxMb={memoryMax} instanceId={view.id} />
           </div>
         </div>
+        <StartupPresetSelect
+          source={{ runtimeId: form.javaRuntimeId, component: null, mcVersion: view.mc_version }}
+          memoryMaxMb={memoryMax}
+          jvmArgs={form.jvmArgs}
+          isDisabled={update.isPending}
+          onApply={applyPreset}
+        />
         <FormField
           label="JVM arguments"
           multiline

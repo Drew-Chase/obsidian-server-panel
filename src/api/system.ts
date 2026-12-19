@@ -23,3 +23,21 @@ export function useNextPort(enabled: boolean) {
     staleTime: 0,
   });
 }
+
+export interface MemoryAdvice {
+  severity: "info" | "warning" | "error";
+  code: string;
+  message: string;
+}
+
+export function useMemoryAdvice(memoryMaxMb: number, instanceId?: number) {
+  const params = new URLSearchParams({ memory_max_mb: String(memoryMaxMb) });
+  if (instanceId !== undefined) params.set("instance_id", String(instanceId));
+  return useQuery({
+    queryKey: ["system", "memory-advice", params.toString()],
+    queryFn: () => api.get<MemoryAdvice[]>(`/system/memory-advice?${params}`),
+    enabled: Number.isInteger(memoryMaxMb) && memoryMaxMb > 0,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  });
+}

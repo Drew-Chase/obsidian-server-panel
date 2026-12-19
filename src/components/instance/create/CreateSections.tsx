@@ -7,6 +7,9 @@ import { LoaderVersionSelect } from "../../runtime/LoaderVersionSelect";
 import { VersionSelect } from "../../runtime/VersionSelect";
 import { SwitchGroup, SwitchRow } from "../../ui/SwitchRow";
 import { FormSection } from "./FormSection";
+import { StartupPresetSelect } from "../startup/StartupPresetSelect";
+import { MemoryAdviceList } from "../startup/MemoryAdviceList";
+import { quotesError } from "../settings/quotes";
 import { isCustom, isMemoryRange, isPortValid, type CreateDraft } from "./draft";
 
 export interface SectionProps {
@@ -115,6 +118,28 @@ export function DetailsSection({ draft, patch }: SectionProps) {
             <div className="h-16 animate-pulse rounded-control bg-input/60" />
           )}
           {!memoryOk && <p className="text-xs text-rose">The minimum must be at least 1 MB and not above the maximum.</p>}
+          <MemoryAdviceList memoryMaxMb={draft.memoryMaxMb} />
+        </div>
+        <div className="space-y-5 md:col-span-3">
+          <StartupPresetSelect
+            source={{
+              runtimeId: draft.java.kind === "runtime" ? draft.java.id : null,
+              component: draft.java.kind === "download" ? draft.java.component : null,
+              mcVersion: draft.mcVersion,
+            }}
+            memoryMaxMb={draft.memoryMaxMb}
+            jvmArgs={draft.jvmArgs}
+            onApply={(jvmArgs, pinMemory) => patch(pinMemory ? { jvmArgs, memoryMinMb: draft.memoryMaxMb } : { jvmArgs })}
+          />
+          <FormField
+            label="JVM arguments"
+            multiline
+            rows={3}
+            value={draft.jvmArgs}
+            onChange={(jvmArgs) => patch({ jvmArgs })}
+            error={quotesError(draft.jvmArgs)}
+            hint="Optional. Extra flags passed to Java before the server jar. Quote values that contain spaces."
+          />
         </div>
       </div>
     </FormSection>

@@ -369,6 +369,10 @@ Examples of what to record:
     The warning is a boot log line, a log line on settings save, and
     `stop_timeout_exceeds_grace` in `SettingsView`, shown under the field in
     General settings.
+- **Startup presets and memory advice:**
+  - `obsidian-java/src/presets.rs` builds the JVM flag presets (Aikar's, generational ZGC, low memory) from the Java major and the max heap. It never sets `-Xms` or `-Xmx`, which the panel adds itself. Aikar's flags switch values above 12 GB. ZGC needs Java 21+ and drops `-XX:+ZGenerational` from Java 23.
+  - `JavaManager::major_for` resolves the major from a runtime id, a Mojang component or a Minecraft version, so the UI never parses versions. Presets are only text filled into `jvm_args`; the select shows "Custom" when the flags no longer match, for example after the heap crosses 12 GB.
+  - `obsidian-java/src/advice.rs` produces the memory warnings. `InstanceManager::memory_commitment` counts the heap of other servers that are running or auto-start.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

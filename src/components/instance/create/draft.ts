@@ -1,6 +1,7 @@
 import type { CreateInstanceInput, UpdateInstanceInput } from "../../../api/instances";
 import type { LoaderKind } from "../../../api/loaders";
 import type { JavaChoice } from "../../runtime/JavaSelect";
+import { quotesError } from "../settings/quotes";
 
 export interface CreateDraft {
   loader: LoaderKind | null;
@@ -12,6 +13,7 @@ export interface CreateDraft {
   port: string;
   memoryMinMb: number;
   memoryMaxMb: number;
+  jvmArgs: string;
   upnpEnabled: boolean;
   autoStart: boolean;
   acceptEula: boolean;
@@ -27,6 +29,7 @@ export const INITIAL_DRAFT: CreateDraft = {
   port: "",
   memoryMinMb: 1024,
   memoryMaxMb: 4096,
+  jvmArgs: "",
   upnpEnabled: false,
   autoStart: false,
   acceptEula: false,
@@ -63,6 +66,8 @@ export function missingField(draft: CreateDraft): string | null {
   if (!draft.name.trim()) return "Give the server a name.";
   if (!isPortValid(draft.port)) return "Enter a port between 1 and 65535.";
   if (!isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb)) return "Minimum memory must be positive and not above the maximum.";
+  const argsError = quotesError(draft.jvmArgs);
+  if (argsError) return `JVM arguments: ${argsError}`;
   if (!draft.acceptEula) return "Accept the Minecraft EULA to continue.";
   return null;
 }
@@ -85,6 +90,7 @@ export function settingsPatch(draft: CreateDraft): UpdateInstanceInput {
   return {
     memory_min_mb: draft.memoryMinMb,
     memory_max_mb: draft.memoryMaxMb,
+    ...(draft.jvmArgs.trim() ? { jvm_args: draft.jvmArgs.trim() } : {}),
     auto_start: draft.autoStart,
   };
 }

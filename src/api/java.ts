@@ -85,3 +85,38 @@ export function useJavaRequirement(mcVersion: string | null) {
     staleTime: Infinity,
   });
 }
+
+export type StartupPresetId = "aikar" | "generational_zgc" | "low_memory";
+
+export interface StartupPreset {
+  id: StartupPresetId;
+  label: string;
+  description: string;
+  args: string;
+  available: boolean;
+  unavailable_reason: string | null;
+  recommended: boolean;
+  pin_memory: boolean;
+}
+
+export interface StartupPresetSource {
+  runtimeId: number | null;
+  component: string | null;
+  mcVersion: string | null;
+}
+
+export function useStartupPresets(source: StartupPresetSource, memoryMaxMb: number) {
+  const params = new URLSearchParams({ memory_max_mb: String(memoryMaxMb) });
+  if (source.runtimeId !== null) params.set("runtime_id", String(source.runtimeId));
+  if (source.component) params.set("component", source.component);
+  if (source.mcVersion) params.set("mc_version", source.mcVersion);
+  const hasSource = source.runtimeId !== null || !!source.component || !!source.mcVersion;
+  return useQuery({
+    queryKey: [...javaKey, "startup-presets", params.toString()],
+    queryFn: () => api.get<StartupPreset[]>(`/java/startup-presets?${params}`),
+    enabled: hasSource && Number.isInteger(memoryMaxMb) && memoryMaxMb > 0,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    placeholderData: (previous) => previous,
+  });
+}
