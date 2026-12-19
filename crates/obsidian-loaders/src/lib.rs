@@ -1,12 +1,13 @@
 mod buildtools;
+mod bungeecord;
 mod cache;
 mod checksum;
 mod custom;
 mod fabric;
+mod fill;
 mod forge;
 mod http;
 pub mod import;
-mod paper;
 mod process;
 mod progress;
 mod purpur;
@@ -87,10 +88,14 @@ pub trait ServerLoader: Send + Sync {
 	async fn loader_versions(&self, mc_version: &str) -> Result<Vec<String>> {
 		Ok(self.loader_builds(mc_version).await?.into_iter().map(|build| build.version).collect())
 	}
+	/// The Java major version a proxy release needs. Game servers take theirs from Mojang's version manifest instead.
+	async fn java_major(&self, _version: &str) -> Result<Option<u8>> {
+		Ok(None)
+	}
 	async fn install(&self, request: &InstallRequest, task: &TaskHandle) -> Result<LaunchSpec>;
 }
 
-pub const LOADER_KINDS: [Loader; 10] = [
+pub const LOADER_KINDS: [Loader; 14] = [
 	Loader::Vanilla,
 	Loader::Fabric,
 	Loader::Quilt,
@@ -98,8 +103,12 @@ pub const LOADER_KINDS: [Loader; 10] = [
 	Loader::NeoForge,
 	Loader::Paper,
 	Loader::Purpur,
+	Loader::Folia,
 	Loader::Spigot,
 	Loader::CraftBukkit,
+	Loader::Velocity,
+	Loader::Waterfall,
+	Loader::BungeeCord,
 	Loader::Custom,
 ];
 
@@ -110,10 +119,14 @@ pub fn loader(kind: Loader) -> Arc<dyn ServerLoader> {
 		Loader::Quilt => Arc::new(fabric::QUILT),
 		Loader::Forge => Arc::new(forge::FORGE),
 		Loader::NeoForge => Arc::new(forge::NEOFORGE),
-		Loader::Paper => Arc::new(paper::Paper),
+		Loader::Paper => Arc::new(fill::PAPER),
 		Loader::Purpur => Arc::new(purpur::Purpur),
+		Loader::Folia => Arc::new(fill::FOLIA),
 		Loader::Spigot => Arc::new(buildtools::SPIGOT),
 		Loader::CraftBukkit => Arc::new(buildtools::CRAFTBUKKIT),
+		Loader::Velocity => Arc::new(fill::VELOCITY),
+		Loader::Waterfall => Arc::new(fill::WATERFALL),
+		Loader::BungeeCord => Arc::new(bungeecord::BungeeCord),
 		Loader::Custom => Arc::new(custom::Custom),
 	}
 }

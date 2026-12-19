@@ -33,7 +33,7 @@ impl InstanceManager {
 			None => {
 				let component = match self.java_component(instance.id).await.ok()? {
 					Some(component) => component,
-					None => self.java.requirement_for_mc(&instance.mc_version).await.ok()?.component,
+					None => self.java.requirement_for(instance.loader, &instance.mc_version).await.ok()?.component,
 				};
 				runtimes
 					.into_iter()

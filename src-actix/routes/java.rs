@@ -1,7 +1,8 @@
+use std::str::FromStr;
 use std::sync::Arc;
 
 use actix_web::{HttpResponse, delete, get, post, web};
-use obsidian_common::CommonError;
+use obsidian_common::{CommonError, Loader};
 use obsidian_java::{AvailableJava, JavaRequirement, JavaRuntime, PresetSuggestion, is_component, startup_presets};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -12,7 +13,10 @@ use crate::state::AppState;
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct RequirementQuery {
+	/// A Minecraft version, or a proxy's own version when `loader` names a proxy.
 	pub mc_version: String,
+	/// The server type, e.g. velocity. Without it the version is read as a Minecraft version.
+	pub loader: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -21,6 +25,7 @@ pub struct PresetQuery {
 	pub runtime_id: Option<i64>,
 	pub component: Option<String>,
 	pub mc_version: Option<String>,
+	pub loader: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -57,7 +62,11 @@ pub async fn requirement(
 	state: web::Data<AppState>,
 	query: web::Query<RequirementQuery>,
 ) -> ApiResult<HttpResponse> {
-	Ok(HttpResponse::Ok().json(state.java.requirement(&query.mc_version).await?))
+	let requirement = match parse_loader(query.loader.as_deref())? {
+		Some(loader) => state.java.requirement_for(loader, &query.mc_version).await?,
+		None => state.java.requirement(&query.mc_version).await?,
+	};
+	Ok(HttpResponse::Ok().json(requirement))
 }
 
 #[utoipa::path(
@@ -81,7 +90,8 @@ pub async fn startup_preset_list(
 	if query.runtime_id.is_none() && query.component.is_none() && mc_version.is_empty() {
 		return Err(CommonError::Invalid("give a runtime_id, a component or an mc_version".into()).into());
 	}
-	let major = state.java.major_for(query.runtime_id, query.component.as_deref(), mc_version).await?;
+	let loader = parse_loader(query.loader.as_deref())?;
+	let major = state.java.major_for(query.runtime_id, query.component.as_deref(), loader, mc_version).await?;
 	Ok(HttpResponse::Ok().json(startup_presets(major, query.memory_max_mb)))
 }
 
@@ -167,4 +177,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(install_runtime)
 		.service(detect_runtimes)
 		.service(remove_runtime);
+}
+
+fn parse_loader(loader: Option<&str>) -> Result<Option<Loader>, CommonError> {
+	loader
+		.filter(|loader| !loader.is_empty())
+		.map(|loader| Loader::from_str(loader).map_err(|_| CommonError::Invalid(format!("unknown loader '{loader}'"))))
+		.transpose()
 }

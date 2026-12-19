@@ -89,6 +89,16 @@ pub fn major_of_version(version: &str) -> Option<u8> {
 	if first == 1 { numbers.next()?.parse().ok() } else { Some(first) }
 }
 
+/// The oldest Mojang runtime that is at least `major`. Java 25 is the newest one Mojang ships.
+pub fn component_for_major(major: u8) -> &'static str {
+	match major {
+		0..=8 => "jre-legacy",
+		9..=17 => "java-runtime-gamma",
+		18..=21 => "java-runtime-delta",
+		_ => "java-runtime-epsilon",
+	}
+}
+
 impl JavaRuntime {
 	pub fn major(&self) -> Option<u8> {
 		major_of_version(&self.version)
@@ -97,7 +107,7 @@ impl JavaRuntime {
 
 #[cfg(test)]
 mod tests {
-	use super::major_of_version;
+	use super::{component_for_major, major_of_version};
 
 	#[test]
 	fn reads_the_major_from_both_version_schemes() {
@@ -106,5 +116,14 @@ mod tests {
 		assert_eq!(major_of_version("21"), Some(21));
 		assert_eq!(major_of_version("25-ea"), Some(25));
 		assert_eq!(major_of_version("garbage"), None);
+	}
+
+	#[test]
+	fn a_minimum_java_maps_to_the_oldest_runtime_that_meets_it() {
+		assert_eq!(component_for_major(8), "jre-legacy");
+		assert_eq!(component_for_major(11), "java-runtime-gamma");
+		assert_eq!(component_for_major(17), "java-runtime-gamma");
+		assert_eq!(component_for_major(21), "java-runtime-delta");
+		assert_eq!(component_for_major(25), "java-runtime-epsilon");
 	}
 }

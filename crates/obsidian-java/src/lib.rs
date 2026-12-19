@@ -10,7 +10,7 @@ mod temurin;
 pub use advice::{AdviceSeverity, MemoryAdvice, MemoryPlan, assess as assess_memory};
 pub use manager::JavaManager;
 pub use presets::{PresetSuggestion, StartupPreset, suggestions as startup_presets};
-pub use runtime::{AvailableJava, JavaRequirement, JavaRuntime, JavaSource, major_of_version};
+pub use runtime::{AvailableJava, JavaRequirement, JavaRuntime, JavaSource, component_for_major, major_of_version};
 
 pub const COMPONENTS: [&str; 7] = [
 	"java-runtime-alpha",

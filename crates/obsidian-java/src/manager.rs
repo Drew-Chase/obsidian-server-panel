@@ -4,20 +4,21 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use moka::future::Cache;
-use obsidian_common::{CommonError, Paths, Result, TaskHandle, ensure_room};
+use obsidian_common::{CommonError, Loader, Paths, Result, TaskHandle, ensure_room};
 use obsidian_db::Db;
 use tokio::sync::Mutex;
 
 use crate::detect::detect;
 use crate::piston;
 use crate::probe::{Probe, probe};
-use crate::runtime::{AvailableJava, JavaRequirement, JavaRow, JavaRuntime, JavaSource, major_of_version};
+use crate::runtime::{AvailableJava, JavaRequirement, JavaRow, JavaRuntime, JavaSource, component_for_major, major_of_version};
 use crate::is_component;
 
 const REQUIREMENT_TTL: Duration = Duration::from_secs(60 * 60);
 const REQUIREMENT_CAPACITY: u64 = 256;
 const FALLBACK_COMPONENT: &str = "jre-legacy";
 const FALLBACK_MAJOR: u8 = 8;
+const PROXY_FALLBACK_MAJOR: u8 = 21;
 const AVAILABLE_TTL: Duration = Duration::from_secs(60 * 60);
 const RUNTIME_ESTIMATE: u64 = 512 * 1024 * 1024;
 
@@ -65,7 +66,18 @@ impl JavaManager {
 		self.requirement_for_mc(mc_version).await
 	}
 
-	pub async fn major_for(&self, runtime_id: Option<i64>, component: Option<&str>, mc_version: &str) -> Result<u8> {
+	/// A proxy's version is its own, so its Java comes from the proxy's release data rather than Mojang's manifest.
+	pub async fn requirement_for(&self, loader: Loader, version: &str) -> Result<JavaRequirement> {
+		if !loader.is_proxy() {
+			return self.requirement_for_mc(version).await;
+		}
+		self.requirements
+			.try_get_with(format!("{loader}:{version}"), fetch_proxy_requirement(loader, version))
+			.await
+			.map_err(obsidian_loaders::unshare_error)
+	}
+
+	pub async fn major_for(&self, runtime_id: Option<i64>, component: Option<&str>, loader: Option<Loader>, mc_version: &str) -> Result<u8> {
 		if let Some(id) = runtime_id {
 			let runtime = self.list().await?.into_iter().find(|runtime| runtime.id == id);
 			return runtime
@@ -79,7 +91,11 @@ impl JavaManager {
 		{
 			return Ok(major);
 		}
-		Ok(self.requirement_for_mc(mc_version).await?.major_version)
+		let requirement = match loader {
+			Some(loader) => self.requirement_for(loader, mc_version).await?,
+			None => self.requirement_for_mc(mc_version).await?,
+		};
+		Ok(requirement.major_version)
 	}
 
 	pub async fn runtime_for_component(&self, component: &str) -> Result<JavaRuntime> {
@@ -96,6 +112,11 @@ impl JavaManager {
 
 	pub async fn runtime_for_mc(&self, mc_version: &str) -> Result<JavaRuntime> {
 		let requirement = self.requirement_for_mc(mc_version).await?;
+		self.ensure(&requirement.component, None).await
+	}
+
+	pub async fn runtime_for(&self, loader: Loader, version: &str) -> Result<JavaRuntime> {
+		let requirement = self.requirement_for(loader, version).await?;
 		self.ensure(&requirement.component, None).await
 	}
 
@@ -167,6 +188,11 @@ impl JavaManager {
 				.await?;
 		row.map(JavaRuntime::try_from).transpose()
 	}
+}
+
+async fn fetch_proxy_requirement(loader: Loader, version: &str) -> Result<JavaRequirement> {
+	let major = obsidian_loaders::loader(loader).java_major(version).await?.unwrap_or(PROXY_FALLBACK_MAJOR);
+	Ok(JavaRequirement { component: component_for_major(major).into(), major_version: major })
 }
 
 async fn fetch_requirement(mc_version: &str) -> Result<JavaRequirement> {

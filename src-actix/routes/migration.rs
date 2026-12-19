@@ -44,7 +44,7 @@ pub async fn scan(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	let report = state.migrations.scan(id, &body.into_inner()).await?;
-	let java = state.java.requirement(&report.target.mc_version).await.ok();
+	let java = state.java.requirement_for(report.target.loader, &report.target.mc_version).await.ok();
 	Ok(HttpResponse::Ok().json(ScanResponse {
 		report,
 		java_component: java.as_ref().map(|requirement| requirement.component.clone()),
