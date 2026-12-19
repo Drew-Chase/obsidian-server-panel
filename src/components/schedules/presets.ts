@@ -23,6 +23,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Daily restart",
       enabled: true,
+      missed: "skip",
       trigger: { kind: "daily", time: "04:00:00" },
       steps: [step({ type: "restart", countdown_secs: RESTART_COUNTDOWN }, { only_if_running: true })],
     },
@@ -35,6 +36,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Hourly backup",
       enabled: true,
+      missed: "skip",
       trigger: { kind: "interval", every: 1, unit: "hours" },
       steps: [step({ type: "backup" })],
     },
@@ -47,6 +49,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Weekly cleanup",
       enabled: true,
+      missed: "skip",
       trigger: { kind: "weekly", days: ["Sun"], time: "03:00:00" },
       steps: [
         step({ type: "backup" }),
@@ -62,6 +65,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Stop when empty",
       enabled: true,
+      missed: "skip",
       trigger: { kind: "empty_for", minutes: 15 },
       steps: [step({ type: "stop" }, { only_if_running: true })],
     },
@@ -74,6 +78,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Restart after crash",
       enabled: true,
+      missed: "skip",
       trigger: { kind: "on_crash" },
       steps: [step({ type: "start" }, { delay_secs: 30 })],
     },

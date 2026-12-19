@@ -30,11 +30,14 @@ export interface Step {
   only_if_running: boolean;
 }
 
+export type MissedPolicy = "skip" | "run_late";
+
 export interface Schedule {
   name: string;
   enabled: boolean;
   trigger: Trigger;
   steps: Step[];
+  missed: MissedPolicy;
 }
 
 export interface ScheduleRecord {
@@ -42,12 +45,13 @@ export interface ScheduleRecord {
   instance_id: number;
   description: string;
   schedule: Schedule;
+  expired: boolean;
   next_run_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
-export type RunStatus = "running" | "succeeded" | "failed";
+export type RunStatus = "running" | "succeeded" | "failed" | "missed";
 
 export interface ScheduleRun {
   id: number;

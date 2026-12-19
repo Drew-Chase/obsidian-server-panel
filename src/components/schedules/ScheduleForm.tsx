@@ -1,8 +1,10 @@
 import { Input, Label, TextField } from "@heroui/react";
 import { useState, type FormEvent } from "react";
-import type { Schedule } from "../../api/schedules";
+import type { MissedPolicy, Schedule } from "../../api/schedules";
 import { GhostButton } from "../ui/GhostButton";
 import { PrimaryButton } from "../ui/PrimaryButton";
+import { OptionSelect } from "../runtime/OptionSelect";
+import { MISSED_OPTIONS, isTimed } from "./model";
 import { SchedulePreview } from "./SchedulePreview";
 import { StepEditor } from "./StepEditor";
 import { TriggerEditor } from "./TriggerEditor";
@@ -34,6 +36,15 @@ export function ScheduleForm({ initial, submitLabel, pending, error, onSubmit, o
       </TextField>
 
       <TriggerEditor value={draft.trigger} onChange={(trigger) => setDraft({ ...draft, trigger })} />
+
+      {isTimed(draft.trigger) && (
+        <OptionSelect
+          label="If the panel is off at that time"
+          options={MISSED_OPTIONS}
+          value={draft.missed}
+          onChange={(missed) => missed && setDraft({ ...draft, missed: missed as MissedPolicy })}
+        />
+      )}
 
       <section className="space-y-2">
         <h3 className="text-sm font-medium text-ink-2">Then</h3>

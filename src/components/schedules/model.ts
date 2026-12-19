@@ -1,4 +1,4 @@
-import type { Action, Schedule, Step, Trigger, Weekday } from "../../api/schedules";
+import type { Action, MissedPolicy, Schedule, Step, Trigger, Weekday } from "../../api/schedules";
 
 export type TriggerKind = Trigger["kind"];
 export type ActionKind = Action["type"];
@@ -31,6 +31,11 @@ export const ACTION_OPTIONS: { id: ActionKind; label: string }[] = [
   { id: "update_content", label: "Update content" },
 ];
 
+export const MISSED_OPTIONS: { id: MissedPolicy; label: string }[] = [
+  { id: "skip", label: "Skip it and wait for the next run" },
+  { id: "run_late", label: "Run it late, as soon as the panel is back" },
+];
+
 export const UNIT_OPTIONS = [
   { id: "minutes", label: "Minutes" },
   { id: "hours", label: "Hours" },
@@ -60,6 +65,12 @@ const ACTION_FACTORIES: Record<ActionKind, () => Action> = {
   update_content: () => ({ type: "update_content" }),
 };
 
+const TIMED_KINDS: TriggerKind[] = ["interval", "daily", "weekly", "monthly", "once"];
+
+export function isTimed(trigger: Trigger): boolean {
+  return TIMED_KINDS.includes(trigger.kind);
+}
+
 export function defaultTrigger(kind: TriggerKind): Trigger {
   return TRIGGER_FACTORIES[kind]();
 }
@@ -69,7 +80,7 @@ export function newStep(kind: ActionKind): Step {
 }
 
 export function blankSchedule(): Schedule {
-  return { name: "", enabled: true, trigger: defaultTrigger("daily"), steps: [newStep("backup")] };
+  return { name: "", enabled: true, trigger: defaultTrigger("daily"), steps: [newStep("backup")], missed: "skip" };
 }
 
 export function describeStep(step: Step): string {
