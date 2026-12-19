@@ -74,9 +74,9 @@ pub async fn store(state: &AppState, update: &RetentionUpdate) -> ApiResult<()> 
 	Ok(())
 }
 
-/// An environment value is authoritative on every boot, so it cannot silently go stale.
 const LABELS: [&str; 3] = ["security events", "notifications", "schedule runs"];
 
+/// An environment value is authoritative on every boot, so it cannot silently go stale.
 pub async fn seed(state: &AppState) -> ApiResult<()> {
 	for ((key, env), what) in pinned(&state.config).into_iter().zip(LABELS) {
 		if let Some(days) = env {

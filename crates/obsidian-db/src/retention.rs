@@ -113,6 +113,8 @@ async fn purge(pool: &SqlitePool, table: &str, condition: &str, binds: &[i64]) -
 
 const RANKED_RUNS: &str =
 	"SELECT id, row_number() OVER (PARTITION BY schedule_id ORDER BY id DESC) AS position FROM schedule_runs";
+/// `previous_run_failed` reads the newest settled run, which may sit behind any number of missed ones.
+const NOT_LAST_SETTLED: &str = "id NOT IN (SELECT MAX(id) FROM schedule_runs WHERE status IN ('succeeded', 'failed') GROUP BY schedule_id)";
 
 impl Db {
 	pub async fn prune(&self) -> Result<Pruned> {
@@ -161,9 +163,10 @@ impl Db {
 	async fn prune_schedule_runs(&self, retention: &Retention, now: i64) -> Result<u64> {
 		let pool = self.pool();
 		let aged = format!(
-			"status <> 'running' AND started_at < ? AND id NOT IN (SELECT id FROM ({RANKED_RUNS}) WHERE position <= ?)"
+			"status <> 'running' AND started_at < ? AND {NOT_LAST_SETTLED} AND id NOT IN (SELECT id FROM ({RANKED_RUNS}) WHERE position <= ?)"
 		);
-		let capped = format!("status <> 'running' AND id IN (SELECT id FROM ({RANKED_RUNS}) WHERE position > ?)");
+		let capped =
+			format!("status <> 'running' AND {NOT_LAST_SETTLED} AND id IN (SELECT id FROM ({RANKED_RUNS}) WHERE position > ?)");
 		let cutoff = days_ago(now, retention.schedule_runs_days);
 		Ok(purge(pool, "schedule_runs", &aged, &[cutoff, KEPT_RUNS_PER_SCHEDULE]).await?
 			+ purge(pool, "schedule_runs", &capped, &[MAX_RUNS_PER_SCHEDULE]).await?)
