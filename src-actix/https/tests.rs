@@ -67,7 +67,7 @@ async fn serves_the_stored_certificate_and_redirects_plain_http() {
 
 	let client = reqwest::Client::builder()
 		.no_proxy()
-		.add_root_certificate(reqwest::Certificate::from_pem(cert_pem.as_bytes()).expect("root"))
+		.tls_certs_only([reqwest::Certificate::from_pem(cert_pem.as_bytes()).expect("root")])
 		.resolve(DOMAIN, tls_addr)
 		.redirect(reqwest::redirect::Policy::none())
 		.build()
