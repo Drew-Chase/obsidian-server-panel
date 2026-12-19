@@ -3,7 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useRegenerateRecoveryCodes, useTotpConfirm, useTotpDisable, useTotpSetup, type TotpSetup } from "../../api/auth";
 import { Chip } from "../../components/ui/Chip";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../components/ui/CopyButton";
 import { FormField } from "./FormField";
 import { errorMessage } from "./errorMessage";
 import { Feedback } from "./Feedback";

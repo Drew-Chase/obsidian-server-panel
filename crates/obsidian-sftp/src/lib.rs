@@ -4,5 +4,5 @@ mod server;
 mod session;
 
 pub use auth::{FileChange, SftpAccess, SftpAuth, SftpInstance, SftpLogin};
-pub use server::SftpServer;
+pub use server::{SftpServer, host_key_fingerprint};
 pub use session::folder_name;

@@ -9,6 +9,7 @@ mod recovery;
 mod revoke;
 mod settings;
 mod sftp;
+mod ssh_keys;
 mod tokens;
 mod totp;
 mod trusted;

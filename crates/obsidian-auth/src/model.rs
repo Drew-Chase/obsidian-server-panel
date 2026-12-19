@@ -158,3 +158,19 @@ pub struct AccountConflict {
 	/// The new username; `None` when the email address was removed.
 	pub replacement: Option<String>,
 }
+
+#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
+pub struct SshKeyInfo {
+	pub id: i64,
+	pub name: String,
+	/// `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ssh-rsa` and so on.
+	pub algorithm: String,
+	/// OpenSSH style `SHA256:...`.
+	pub fingerprint: String,
+	#[serde(serialize_with = "serialize_timestamp")]
+	#[schema(value_type = String)]
+	pub created_at: i64,
+	#[serde(serialize_with = "serialize_optional_timestamp")]
+	#[schema(value_type = Option<String>)]
+	pub last_used_at: Option<i64>,
+}

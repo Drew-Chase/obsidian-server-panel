@@ -8,7 +8,7 @@ use obsidian_auth::{Permission, generate_token};
 use obsidian_common::InstanceId;
 use obsidian_sftp::{FileChange, SftpAccess, SftpAuth, SftpInstance, SftpLogin, SftpServer};
 use russh::client::{self, Handle};
-use russh::keys::PublicKeyOrCertificate;
+use russh::keys::{Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::FileAttributes;
 use tokio::io::AsyncWriteExt;
@@ -20,11 +20,12 @@ static PASSWORD: LazyLock<String> = LazyLock::new(generate_token);
 struct StaticAuth {
 	access: Arc<Mutex<SftpAccess>>,
 	changes: Arc<Mutex<Vec<(InstanceId, FileChange)>>>,
+	key: Arc<Mutex<Option<String>>>,
 }
 
 impl StaticAuth {
 	fn new(instances: Vec<SftpInstance>) -> Self {
-		Self { access: Arc::new(Mutex::new(SftpAccess::Granted(instances))), changes: Arc::default() }
+		Self { access: Arc::new(Mutex::new(SftpAccess::Granted(instances))), changes: Arc::default(), key: Arc::default() }
 	}
 
 	fn set(&self, access: SftpAccess) {
@@ -40,6 +41,11 @@ impl StaticAuth {
 impl SftpAuth for StaticAuth {
 	async fn authenticate(&self, username: &str, password: &str, _peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
 		(username == USER && password == PASSWORD.as_str()).then(|| Arc::new(self.clone()) as Arc<dyn SftpLogin>)
+	}
+
+	async fn authenticate_key(&self, username: &str, fingerprint: &str, _peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
+		let registered = self.key.lock().unwrap().clone();
+		(username == USER && registered.as_deref() == Some(fingerprint)).then(|| Arc::new(self.clone()) as Arc<dyn SftpLogin>)
 	}
 }
 
@@ -198,4 +204,30 @@ async fn a_taken_port_fails_without_panicking_and_binds_once_freed() {
 	server.stop();
 	tokio::time::sleep(Duration::from_millis(50)).await;
 	assert!(server.is_finished());
+}
+
+#[tokio::test]
+async fn signs_in_with_a_registered_key_only() {
+	let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sftp-key");
+	let _ = std::fs::remove_dir_all(&base);
+	std::fs::create_dir_all(base.join("7")).unwrap();
+	let auth = Arc::new(StaticAuth::new(vec![instance(7, "Survival", &base.join("7"), Permission::FILES_READ | Permission::FILES_SFTP)]));
+	let server = SftpServer::start("127.0.0.1:0".parse().unwrap(), base.join("host_key"), auth.clone()).await.unwrap();
+
+	let registered = Arc::new(PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap());
+	let stranger = Arc::new(PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap());
+	*auth.key.lock().unwrap() = Some(registered.public_key().fingerprint(HashAlg::Sha256).to_string());
+
+	let addr = server.addr();
+	let attempt = |user: &'static str, key: Arc<PrivateKey>| async move {
+		let mut session = client::connect(Arc::new(client::Config::default()), addr, Client).await.unwrap();
+		session.authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, None)).await.unwrap().success()
+	};
+	assert!(attempt(USER, Arc::clone(&registered)).await);
+	assert!(!attempt(USER, stranger).await, "a key nobody registered must be refused");
+	assert!(!attempt("someone-else", registered).await, "a key belongs to one user");
+
+	let host_key = obsidian_sftp::host_key_fingerprint(base.join("host_key")).await.unwrap();
+	assert!(host_key.starts_with("SHA256:"));
+	server.stop();
 }

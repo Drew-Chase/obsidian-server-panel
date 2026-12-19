@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use obsidian_common::{CommonError, Result};
-use russh::keys::{Algorithm, PrivateKey, ssh_key::LineEnding};
-use russh::server::{Auth, Config, Handler, Msg, Server as _, Session};
+use russh::keys::{Algorithm, HashAlg, PrivateKey, ssh_key::LineEnding};
+use russh::server::{Auth, Config, Handler, Msg, Server as _, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, Disconnect, MethodKind, MethodSet};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
@@ -33,7 +33,7 @@ impl SftpServer {
 		let addr = listener.local_addr()?;
 		let config = Arc::new(Config {
 			keys: vec![key],
-			methods: MethodSet::from(&[MethodKind::Password][..]),
+			methods: MethodSet::from(&[MethodKind::PublicKey, MethodKind::Password][..]),
 			inactivity_timeout: Some(INACTIVITY_TIMEOUT),
 			..Config::default()
 		});
@@ -124,6 +124,20 @@ impl Handler for SshSession {
 		}
 	}
 
+	async fn auth_publickey(&mut self, user: &str, key: VerifiedPublicKey<'_>) -> std::result::Result<Auth, Self::Error> {
+		if matches!(key.algorithm, Algorithm::Rsa { hash: None }) {
+			return Ok(Auth::reject());
+		}
+		let fingerprint = key.public_key.fingerprint(HashAlg::Sha256).to_string();
+		match self.auth.authenticate_key(user, &fingerprint, self.peer).await {
+			Some(login) => {
+				self.login = Some(login);
+				Ok(Auth::Accept)
+			}
+			None => Ok(Auth::reject()),
+		}
+	}
+
 	async fn channel_open_session(
 		&mut self,
 		channel: Channel<Msg>,
@@ -160,3 +174,10 @@ impl Handler for SshSession {
 	}
 }
 
+
+/// The `SHA256:...` fingerprint clients are shown for the host key stored at `path`, or `None` while it does not exist yet.
+pub async fn host_key_fingerprint(path: impl AsRef<Path>) -> Option<String> {
+	let pem = tokio::fs::read_to_string(path).await.ok()?;
+	let key = PrivateKey::from_openssh(pem).ok()?;
+	Some(key.public_key().fingerprint(HashAlg::Sha256).to_string())
+}

@@ -648,6 +648,9 @@ certificate on its own. Once the panel is reached over HTTPS:
   then reaches it through the Docker network gateway, so add that network (for
   example `172.16.0.0/12`) to `OBSIDIAN_TRUSTED_PROXIES`.
 - SFTP has its own encryption, so it needs no certificate.
+- SFTP signs in with an SSH public key added under Settings, Account, with your
+  panel password, or with an API token. The Files tab shows the host key
+  fingerprint and a copyable `sftp` command.
 
 Without HTTPS, passwords and session cookies cross the network in clear text.
 Use plain HTTP only on a trusted local network.

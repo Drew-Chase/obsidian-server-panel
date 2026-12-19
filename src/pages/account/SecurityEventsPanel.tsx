@@ -20,6 +20,8 @@ const LABELS: Record<string, string> = {
   sftp_login_blocked: "SFTP sign-in refused",
   api_token_created: "API token created",
   api_token_revoked: "API token revoked",
+  ssh_key_added: "SSH key added",
+  ssh_key_removed: "SSH key removed",
   trusted_ip_revoked: "Trusted address removed",
   invite_accepted: "Account created from invite",
   invite_created: "Invite created",

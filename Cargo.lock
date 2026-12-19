@@ -4598,6 +4598,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "ssh-key",
  "tempfile",
  "tokio",
  "totp-rs",

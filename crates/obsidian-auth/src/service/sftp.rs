@@ -1,4 +1,4 @@
-use obsidian_common::{CommonError, Result};
+use obsidian_common::{CommonError, Result, UserId};
 
 use super::AuthService;
 use crate::{AuthUser, ClientInfo, LoginRequest, hash_token};
@@ -8,6 +8,7 @@ use crate::{AuthUser, ClientInfo, LoginRequest, hash_token};
 pub enum SftpCredential {
 	Password { hash: String },
 	ApiToken { hash: String },
+	PublicKey { fingerprint: String },
 }
 
 #[derive(Debug, Clone)]
@@ -28,6 +29,27 @@ impl AuthService {
 		}
 		self.record_event(Some(user.id), "sftp_login", Some(&client.ip), Some("API token")).await?;
 		Ok(Some(SftpLogin { user, credential: SftpCredential::ApiToken { hash: hash_token(token) } }))
+	}
+
+	/// The caller has already checked the signature, so a match on the registered fingerprint is a sign-in. Like API tokens, keys skip the
+	/// new-address check and the second factor, because holding the private key is itself the second factor.
+	pub async fn sftp_key_login(&self, username: &str, fingerprint: &str, client: &ClientInfo) -> Result<SftpLogin> {
+		let row: Option<(UserId, String, bool, i64, String)> = sqlx::query_as(
+			"SELECT u.id, u.username, u.is_admin, k.id, k.name FROM ssh_keys k JOIN users u ON u.id = k.user_id \
+			 WHERE k.fingerprint = ? AND u.username = ?",
+		)
+		.bind(fingerprint)
+		.bind(username)
+		.fetch_optional(self.pool())
+		.await?;
+		let Some((id, username, is_admin, key_id, name)) = row else {
+			return Err(CommonError::Unauthorized("the key is not registered for this user".into()));
+		};
+		sqlx::query("UPDATE ssh_keys SET last_used_at = unixepoch() WHERE id = ?").bind(key_id).execute(self.pool()).await?;
+		let user = AuthUser { id, username, is_admin };
+		let details = format!("SSH key {name}");
+		self.record_event(Some(user.id), "sftp_login", Some(&client.ip), Some(&details)).await?;
+		Ok(SftpLogin { user, credential: SftpCredential::PublicKey { fingerprint: fingerprint.to_owned() } })
 	}
 
 	/// SFTP has no step for a second factor, so a password is refused wherever the panel's own login would ask for one.
@@ -68,7 +90,7 @@ impl AuthService {
 		Ok(SftpLogin { user, credential: SftpCredential::Password { hash: row.password_hash } })
 	}
 
-	/// The signed-in user, or `None` once the password, token or account it used is no longer valid.
+	/// The signed-in user, or `None` once the password, token, key or account it used is no longer valid.
 	pub async fn revalidate_sftp(&self, login: &SftpLogin) -> Result<Option<AuthUser>> {
 		let (sql, hash) = match &login.credential {
 			SftpCredential::Password { hash } => {
@@ -78,6 +100,10 @@ impl AuthService {
 				"SELECT u.id, u.username, u.is_admin FROM users u JOIN api_tokens t ON t.user_id = u.id \
 				 WHERE u.id = ? AND t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())",
 				hash,
+			),
+			SftpCredential::PublicKey { fingerprint } => (
+				"SELECT u.id, u.username, u.is_admin FROM users u JOIN ssh_keys k ON k.user_id = u.id WHERE u.id = ? AND k.fingerprint = ?",
+				fingerprint,
 			),
 		};
 		Ok(sqlx::query_as(sql).bind(login.user.id).bind(hash).fetch_optional(self.pool()).await?)

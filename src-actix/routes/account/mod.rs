@@ -1,4 +1,5 @@
 pub mod email;
+pub mod ssh_keys;
 pub mod tokens;
 pub mod totp;
 pub mod trusted;
@@ -83,6 +84,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 	.service(web::resource("/account/password").route(web::post().to(change_password)))
 	.service(web::resource("/account/security-events").route(web::get().to(security_events)))
 	.configure(email::configure)
+	.configure(ssh_keys::configure)
 	.configure(tokens::configure)
 	.configure(totp::configure)
 	.configure(trusted::configure);

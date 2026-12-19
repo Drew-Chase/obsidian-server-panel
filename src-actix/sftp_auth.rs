@@ -21,7 +21,7 @@ struct InstanceRow {
 	name: String,
 }
 
-/// Accepts the account password, or an API token owned by `username`. Passwords follow the panel's login rules, including its
+/// Accepts a registered SSH key, the account password, or an API token owned by `username`. Passwords follow the panel's login rules, including its
 /// rate limit. API tokens skip the limit, because clients open many connections at once and tokens can't be guessed.
 pub struct PanelSftpAuth {
 	state: AppState,
@@ -30,6 +30,28 @@ pub struct PanelSftpAuth {
 impl PanelSftpAuth {
 	pub fn new(state: AppState) -> Self {
 		Self { state }
+	}
+
+	fn accept(&self, result: Result<Credentials>, peer: SocketAddr) -> Option<Arc<dyn SftpLogin>> {
+		match result {
+			Ok(credentials) => {
+				let ip = peer.ip().to_canonical().to_string();
+				Some(Arc::new(PanelSftpLogin { state: self.state.clone(), credentials, ip }))
+			}
+			Err(CommonError::Unauthorized(reason)) => {
+				debug!(reason, "sftp sign-in refused");
+				None
+			}
+			Err(error) => {
+				warn!(%error, "sftp authentication error");
+				None
+			}
+		}
+	}
+
+	async fn verify_key(&self, username: &str, fingerprint: &str, peer: SocketAddr) -> Result<Credentials> {
+		let client = ClientInfo { ip: peer.ip().to_canonical().to_string(), user_agent: Some(CLIENT_NAME.to_owned()) };
+		self.state.auth.sftp_key_login(username, fingerprint, &client).await
 	}
 
 	async fn verify(&self, username: &str, secret: &str, peer: SocketAddr) -> Result<Credentials> {
@@ -50,20 +72,14 @@ impl PanelSftpAuth {
 impl SftpAuth for PanelSftpAuth {
 	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
 		let peer = peer?;
-		match self.verify(username, password, peer).await {
-			Ok(credentials) => {
-				let ip = peer.ip().to_canonical().to_string();
-				Some(Arc::new(PanelSftpLogin { state: self.state.clone(), credentials, ip }))
-			}
-			Err(CommonError::Unauthorized(reason)) => {
-				debug!(reason, "sftp sign-in refused");
-				None
-			}
-			Err(error) => {
-				warn!(%error, "sftp authentication error");
-				None
-			}
-		}
+		let result = self.verify(username, password, peer).await;
+		self.accept(result, peer)
+	}
+
+	async fn authenticate_key(&self, username: &str, fingerprint: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
+		let peer = peer?;
+		let result = self.verify_key(username, fingerprint, peer).await;
+		self.accept(result, peer)
 	}
 }
 

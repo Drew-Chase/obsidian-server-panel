@@ -94,6 +94,7 @@ fastnbt = "2"
 flate2 = "1"
 russh = "0.65"
 russh-sftp = "4"
+ssh-key = { version = "=0.7.0-rc.12", features = ["ed25519", "p256", "p384", "p521"] }
 yaml-edit = "0.3"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 ferinth = "2.13"

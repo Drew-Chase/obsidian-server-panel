@@ -30,6 +30,7 @@ pub mod notifications;
 pub mod schedules;
 pub mod settings;
 pub mod setup;
+pub mod sftp;
 pub mod tasks;
 pub mod users;
 pub mod worldmap;
@@ -43,6 +44,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		web::scope("/api/v1")
 			.configure(health::configure)
 			.configure(setup::configure)
+			.configure(sftp::configure)
 			.configure(auth::configure)
 			.configure(account::configure)
 			.configure(users::configure)

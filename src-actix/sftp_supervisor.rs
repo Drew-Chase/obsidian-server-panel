@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use crate::sftp_auth::PanelSftpAuth;
 use crate::state::AppState;
 
-const HOST_KEY_FILE: &str = "sftp_host_key";
+pub const HOST_KEY_FILE: &str = "sftp_host_key";
 const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);

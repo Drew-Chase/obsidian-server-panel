@@ -6,6 +6,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { Panel } from "../../components/ui/Panel";
 import { ApiTokensPanel } from "../account/ApiTokensPanel";
+import { SshKeysPanel } from "../account/SshKeysPanel";
 import { EmailPanel } from "../account/EmailPanel";
 import { PasswordPanel } from "../account/PasswordPanel";
 import { SecurityEventsPanel } from "../account/SecurityEventsPanel";
@@ -52,6 +53,9 @@ export function AccountSettings() {
         </Panel>
         <Panel title="API tokens" className="md:col-span-2">
           <ApiTokensPanel />
+        </Panel>
+        <Panel title="SSH keys" className="md:col-span-2">
+          <SshKeysPanel />
         </Panel>
         <Panel title="Recent activity" className="md:col-span-2">
           <SecurityEventsPanel />

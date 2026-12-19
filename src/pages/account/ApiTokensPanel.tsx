@@ -5,7 +5,7 @@ import { useApiTokens, useCreateApiToken, useRevokeApiToken, type NewApiToken } 
 import { OptionSelect, type SelectOption } from "../../components/runtime/OptionSelect";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "../../components/ui/CopyButton";
 import { FormField } from "./FormField";
 import { errorMessage } from "./errorMessage";
 import { Feedback } from "./Feedback";

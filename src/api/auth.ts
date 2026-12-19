@@ -225,3 +225,34 @@ export function useSecurityEvents() {
     queryFn: () => api.get<SecurityEvent[]>("/account/security-events"),
   });
 }
+
+export interface SshKeyInfo {
+  id: number;
+  name: string;
+  algorithm: string;
+  fingerprint: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+const sshKeysKey = ["account", "ssh-keys"] as const;
+
+export function useSshKeys() {
+  return useQuery({ queryKey: sshKeysKey, queryFn: () => api.get<SshKeyInfo[]>("/account/ssh-keys") });
+}
+
+export function useAddSshKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; public_key: string }) => api.post<SshKeyInfo>("/account/ssh-keys", body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sshKeysKey }),
+  });
+}
+
+export function useDeleteSshKey() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/account/ssh-keys/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sshKeysKey }),
+  });
+}

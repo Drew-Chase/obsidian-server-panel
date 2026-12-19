@@ -16,6 +16,9 @@ pub struct SftpInstance {
 #[async_trait]
 pub trait SftpAuth: Send + Sync {
 	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>>;
+
+	/// `fingerprint` is the OpenSSH `SHA256:...` form of a key whose signature the server has already verified.
+	async fn authenticate_key(&self, username: &str, fingerprint: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>>;
 }
 
 /// Paths are relative to the server folder and use `/`.

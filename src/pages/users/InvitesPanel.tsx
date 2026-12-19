@@ -6,7 +6,7 @@ import { Chip } from "../../components/ui/Chip";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { Panel } from "../../components/ui/Panel";
-import { CopyButton } from "../account/CopyButton";
+import { CopyButton } from "../../components/ui/CopyButton";
 import { errorMessage } from "../account/errorMessage";
 
 type InviteState = "used" | "expired" | "active";

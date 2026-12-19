@@ -8,7 +8,8 @@ mod token;
 mod user;
 
 pub use model::{
-	AccountConflict, ApiTokenInfo, ClientInfo, Invite, LoginRequest, NewApiToken, NewUser, Notification, SecurityEvent, TotpSetup,
+	AccountConflict, ApiTokenInfo, ClientInfo, Invite, LoginRequest, NewApiToken, NewUser, Notification, SecurityEvent, SshKeyInfo,
+	TotpSetup,
 	TrustedIp, UserProfile, UserUpdate,
 };
 pub use password::{hash_password, verify_password};
