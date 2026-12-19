@@ -1,31 +1,19 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
-import { instancesKey } from "../../api/instances";
 import { useCreateFromTemplate, type ServerTemplate } from "../../api/templates";
 import { isPortValid } from "../instance/create/draft";
 import { FormField } from "../instance/FormField";
 import { CheckboxRow } from "../ui/CheckboxRow";
 import { CopyDialog } from "./CopyDialog";
-import { useTaskResult } from "./useTaskResult";
-
-interface CreatedServer {
-  instance_id: number;
-}
+import { CopyNotes } from "./CopyNotes";
+import { useCreatedServer } from "./useCreatedServer";
 
 export function CreateFromTemplateDialog({ template, onClose }: { template: ServerTemplate; onClose: () => void }) {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const create = useCreateFromTemplate();
   const [name, setName] = useState(template.name);
   const [port, setPort] = useState("");
   const [acceptEula, setAcceptEula] = useState(false);
   const [taskId, setTaskId] = useState<number | null>(null);
-  const task = useTaskResult<CreatedServer>(taskId, (result) => {
-    void queryClient.invalidateQueries({ queryKey: instancesKey, exact: true });
-    onClose();
-    navigate(`/instances/${result.instance_id}`);
-  });
+  const { task, created, open } = useCreatedServer(taskId, onClose);
 
   const portValid = isPortValid(port.trim());
   const start = () =>
@@ -42,26 +30,33 @@ export function CreateFromTemplateDialog({ template, onClose }: { template: Serv
       icon="lucide:layout-template"
       title="New server from a template"
       subtitle={`Starts from ${template.name}: its software, settings, mods and configs${template.includes_world ? " and worlds" : ""}.`}
-      taskId={taskId}
+      taskId={created ? null : taskId}
       task={task}
-      confirmLabel="Create server"
-      canConfirm={name.trim() !== "" && portValid && acceptEula}
+      confirmLabel={created ? "Open server" : "Create server"}
+      canConfirm={created !== null || (name.trim() !== "" && portValid && acceptEula)}
       isPending={create.isPending}
       error={create.error?.message ?? null}
-      onConfirm={start}
+      onConfirm={created ? () => open(created.instance_id) : start}
       onClose={onClose}
+      finished={created !== null}
     >
-      <FormField label="Name" value={name} onChange={setName} required />
-      <FormField
-        label="Port"
-        value={port}
-        onChange={setPort}
-        placeholder="Next free port"
-        error={portValid ? null : "Enter a port between 1 and 65535."}
-      />
-      <CheckboxRow isSelected={acceptEula} onChange={setAcceptEula}>
-        I accept the Minecraft EULA (https://aka.ms/MinecraftEULA).
-      </CheckboxRow>
+      {created ? (
+        <CopyNotes notes={created.notes ?? []} />
+      ) : (
+        <>
+          <FormField label="Name" value={name} onChange={setName} required />
+          <FormField
+            label="Port"
+            value={port}
+            onChange={setPort}
+            placeholder="Next free port"
+            error={portValid ? null : "Enter a port between 1 and 65535."}
+          />
+          <CheckboxRow isSelected={acceptEula} onChange={setAcceptEula}>
+            I accept the Minecraft EULA (https://aka.ms/MinecraftEULA).
+          </CheckboxRow>
+        </>
+      )}
     </CopyDialog>
   );
 }
