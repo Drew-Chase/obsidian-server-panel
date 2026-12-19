@@ -216,6 +216,16 @@ Examples of what to record:
     them.
   - A missed one-off with `skip` becomes `expired` and disabled. Enabling a
     one-off whose date has passed is rejected.
+- **Backups of deleted servers:** `obsidian-backups/src/archive.rs`.
+  - Deleting a server keeps its backups by default (`?backups=delete` drops
+    them). They move to `<backups>/deleted/<id>-<time>/` with a
+    `server.json` record, so a new server never inherits them, and relocation
+    carries them along.
+  - Every boot and relocation sets aside instance folders whose server no
+    longer exists. Sets from before the record existed have no `server.json`,
+    so only admins see them and restoring asks for the type and version.
+  - `src-actix/deleted_recovery.rs` restores a snapshot into a new server and
+    runs the loader install only when the snapshot has no `launch.json`.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
