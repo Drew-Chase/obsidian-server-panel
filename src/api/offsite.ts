@@ -72,6 +72,7 @@ export interface OffsiteCheck {
 
 const offsiteKey = (instanceId: number) => [...backupsKey(instanceId), "offsite"] as const;
 const offsiteSettingsKey = ["settings", "offsite"] as const;
+const isOffsiteListing = (query: { queryKey: readonly unknown[] }) => query.queryKey[3] === "offsite";
 
 export function useOffsiteBackups(instanceId: number) {
   return useQuery({
@@ -129,7 +130,7 @@ export function useSaveOffsite() {
     mutationFn: (body: OffsiteInput) => api.put<OffsiteSettingsView>("/settings/offsite", body),
     onSuccess: (saved) => {
       queryClient.setQueryData(offsiteSettingsKey, saved);
-      void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[3] === "offsite" });
+      void queryClient.invalidateQueries({ predicate: isOffsiteListing });
     },
   });
 }
@@ -138,7 +139,11 @@ export function useRemoveOffsite() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => api.delete("/settings/offsite"),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: offsiteSettingsKey }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: offsiteSettingsKey }),
+        queryClient.invalidateQueries({ predicate: isOffsiteListing }),
+      ]),
   });
 }
 
