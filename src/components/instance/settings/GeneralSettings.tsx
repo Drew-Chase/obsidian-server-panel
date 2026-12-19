@@ -77,7 +77,9 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const dirty = Object.keys(patch).length > 0;
   const memoryOk = memoryValid(form);
   const portOk = form.port !== "" && isPortValid(form.port);
-  const argsError = quotesError(form.jvmArgs) ?? quotesError(form.minecraftArgs);
+  const jvmArgsError = quotesError(form.jvmArgs);
+  const minecraftArgsError = quotesError(form.minecraftArgs);
+  const argsError = jvmArgsError ?? minecraftArgsError;
   const valid = form.name.trim().length > 0 && portOk && memoryOk && !argsError;
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
   const memory = useMemoryLimits();
@@ -130,7 +132,8 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           rows={3}
           value={form.jvmArgs}
           onChange={(value) => set("jvmArgs", value)}
-          hint={quotesError(form.jvmArgs) ?? "Extra flags passed to Java before the server jar. Quote values that contain spaces."}
+          error={jvmArgsError}
+          hint="Extra flags passed to Java before the server jar. Quote values that contain spaces; a backslash escapes the next character."
         />
         <FormField
           label="Minecraft arguments"
@@ -138,7 +141,8 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           rows={2}
           value={form.minecraftArgs}
           onChange={(value) => set("minecraftArgs", value)}
-          hint={quotesError(form.minecraftArgs) ?? "Arguments passed to the server after the jar. Defaults to --nogui."}
+          error={minecraftArgsError}
+          hint="Arguments passed to the server after the jar. Defaults to --nogui."
         />
         <LaunchPreview
           id={view.id}
