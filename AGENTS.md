@@ -409,6 +409,12 @@ Examples of what to record:
   - Anyone with `files.write` can edit a dump, so "Load dump" runs the client
     as the database's own account with `--binary-mode` (no `\!`, `source` or
     `tee`) and `--local-infile=0`. Never import with the host admin account.
+- **Worlds:** `crates/obsidian-worlds` owns the Worlds tab.
+  - A world is a top-level folder with a `level.dat`. `name_nether` and `name_the_end` (Bukkit layout) belong to it and move, download and delete with it.
+  - Every change holds `Operation::World` and can back up the whole server first. Folders are moved into `.obsidian-world-trash` before deletion and imports unpack into `.obsidian-world-import`, so a failure never leaves half a world under a real name. Scans skip `.obsidian-world-*`.
+  - World names from a request must pass `scan::is_world` or `scan::is_plain`, because `level-name` and path parameters could otherwise reach another instance's folder.
+  - Uploads use their own `world-uploads` sessions (`UploadMeta::world`), and `worlds/import` consumes them.
+  - Any change of the loaded world calls `WorldMapService::forget_world`, which discards `obsidian-map/` before the next build, because region modification times cannot tell an old world's render from a new one.
 
 ---
 
@@ -482,6 +488,7 @@ Workspace crates in `crates/`:
 | `obsidian-sftp`       | Embedded SFTP server (`russh` + `russh-sftp`)                                                                                      |
 | `obsidian-migration`  | Server software migration: compatibility scan, guarded upgrade with optional backup, rollback                                      |
 | `obsidian-activity`   | Per-server activity log: who did what and when, filters, age-based pruning                                                       |
+| `obsidian-worlds`     | World management: list, upload, download, reset with a seed, create, switch and delete worlds, each with an optional backup first |
 
 Other folders in the monorepo are not part of the panel build:
 
@@ -676,6 +683,8 @@ GNU `screen` is not allowed.
     *Files* is a complete file browser with a Monaco editor, chunked and
     resumable uploads of any size, multi-select, zip/unzip, rename, move, and
     delete. The `files` tab redirects to `content?section=files`.
+  - **Worlds**: upload, download, reset with a seed, create, switch and delete
+    worlds, each with an optional backup first.
   - **Backups**, **Schedules**.
   - **Players**: ops, whitelist, bans.
   - **Properties**: a `server.properties` form editor with descriptions.
