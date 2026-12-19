@@ -17,12 +17,18 @@ const TONE: Record<RunState, Tone> = {
   crashed: "rose",
 };
 
+export function isSleeping(status: InstanceStatus): boolean {
+  return status.sleeping === true && !isActive(status);
+}
+
 export function statusLabel(status: InstanceStatus): string {
-  return status.installing ? "Installing" : LABEL[status.state];
+  if (status.installing) return "Installing";
+  return isSleeping(status) ? "Sleeping" : LABEL[status.state];
 }
 
 export function statusTone(status: InstanceStatus): Tone {
-  return status.installing ? "amber" : TONE[status.state];
+  if (status.installing) return "amber";
+  return isSleeping(status) ? "secondary" : TONE[status.state];
 }
 
 export function isRunning(status: InstanceStatus): boolean {

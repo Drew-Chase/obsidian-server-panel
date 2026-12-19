@@ -63,7 +63,7 @@ export const PRESETS: Preset[] = [
   {
     id: "stop-when-empty",
     title: "Stop when empty",
-    description: "Stop the server after 15 minutes with no players.",
+    description: "Stop the server after 15 minutes with no players. With wake on join, the next player starts it again.",
     icon: "lucide:power",
     schedule: {
       name: "Stop when empty",

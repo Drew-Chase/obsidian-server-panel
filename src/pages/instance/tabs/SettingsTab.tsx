@@ -10,6 +10,7 @@ import { MapSettingsCard } from "../../../components/instance/settings/MapSettin
 import { ExtraPortsPanel } from "../../../components/instance/settings/extraports/ExtraPortsPanel";
 import { RconPanel } from "../../../components/instance/settings/RconPanel";
 import { SoftwarePanel } from "../../../components/instance/settings/SoftwarePanel";
+import { SleepPanel } from "../../../components/instance/settings/SleepPanel";
 import { UpnpPanel } from "../../../components/instance/settings/UpnpPanel";
 import { WorldMapSettingsCard } from "../../../components/instance/settings/WorldMapSettingsCard";
 import { WebhooksPanel } from "../../../components/instance/settings/webhooks/WebhooksPanel";
@@ -29,6 +30,7 @@ export function SettingsTab() {
     <div className="space-y-5 px-4 sm:px-8 pb-8">
       <GeneralSettings view={view} />
       <UpnpPanel view={view} />
+      <SleepPanel view={view} />
       <ExtraPortsPanel view={view} />
       {!proxy && <RconPanel view={view} />}
       <WebhooksPanel instanceId={id} />

@@ -21,7 +21,11 @@ export function UpnpPanel({ view }: { view: InstanceView }) {
         <NetworkNotice network={network.data} upnpEnabled={view.upnp_enabled} />
         <SwitchRow
           label="Forward the server port"
-          description="Maps the server port on your router while the server runs."
+          description={
+            view.wake_on_join
+              ? "Maps the server port on your router while the server runs or sleeps."
+              : "Maps the server port on your router while the server runs."
+          }
           isSelected={view.upnp_enabled}
           isDisabled={update.isPending}
           onChange={(upnp_enabled) => update.mutate({ upnp_enabled })}

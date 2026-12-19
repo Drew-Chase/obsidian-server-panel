@@ -13,6 +13,8 @@ export interface InstanceStatus {
   installing: boolean;
   crash_hints?: string[];
   runner?: RunnerVersion;
+  /** True while the server is stopped and a light listener on its port waits for a player to wake it. */
+  sleeping?: boolean;
 }
 
 export interface RunnerVersion {
@@ -39,6 +41,7 @@ export interface Instance {
   rcon_port: number | null;
   auto_start: boolean;
   crash_restart: boolean;
+  wake_on_join: boolean;
   imported: boolean;
   icon_path: string | null;
   banner_path: string | null;
@@ -213,6 +216,7 @@ export type UpdateInstanceInput = Partial<
     | "rcon_enabled"
     | "auto_start"
     | "crash_restart"
+    | "wake_on_join"
     | "loader"
     | "mc_version"
     | "loader_version"
