@@ -68,7 +68,8 @@ export type InstancePermission =
   | "settings.edit"
   | "members.manage"
   | "map.view"
-  | "map.players";
+  | "map.players"
+  | "activity.read";
 
 export interface InstanceView extends Instance {
   status: InstanceStatus;

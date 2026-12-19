@@ -25,6 +25,8 @@ export interface SettingsView {
   backups_dir: string;
   default_backups_dir: string;
   backups_dir_source: "env" | "panel" | null;
+  activity_retention_days: number;
+  activity_retention_source: "env" | "panel" | null;
 }
 
 export interface SmtpInput {
@@ -42,6 +44,7 @@ export interface SettingsUpdateInput {
   stop_timeout_secs?: number;
   public_url?: string;
   smtp?: SmtpInput;
+  activity_retention_days?: number;
 }
 
 export const settingsKey = ["settings"] as const;
