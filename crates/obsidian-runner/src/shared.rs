@@ -162,7 +162,7 @@ mod tests {
 	}
 
 	fn shared_with(profile: ConsoleProfile) -> Shared {
-		Shared::new(mpsc::channel(1).0, RunnerInfo { protocol: crate::protocol::PROTOCOL_VERSION, build: "test".into() }, profile)
+		Shared::new(mpsc::channel(1).0, RunnerInfo { protocol: crate::protocol::PROTOCOL_VERSION, build: "test".into(), sandboxed: false }, profile)
 	}
 
 	#[test]

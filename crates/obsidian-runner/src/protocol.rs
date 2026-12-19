@@ -49,6 +49,9 @@ pub enum RunState {
 pub struct RunnerInfo {
 	pub protocol: u32,
 	pub build: String,
+	/// The server was started confined to its folder. Runners from before isolation report nothing.
+	#[serde(default)]
+	pub sandboxed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use obsidian_common::{InstanceId, Paths, Result};
+use obsidian_sandbox::SandboxSpec;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -13,6 +14,9 @@ pub struct RunnerConfig {
 	pub env: BTreeMap<String, String>,
 	#[serde(default)]
 	pub console: ConsoleProfile,
+	/// Starts the server through `sandbox-exec` on Linux. Ignored elsewhere.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub sandbox: Option<SandboxSpec>,
 }
 
 /// How the server says it is ready and how it is asked to stop. Game servers print "Done (" and take `stop`; proxies differ.
@@ -42,5 +46,9 @@ impl RunnerConfig {
 	pub async fn load(paths: &Paths, id: InstanceId) -> Result<Self> {
 		let bytes = tokio::fs::read(Self::path(paths, id)).await?;
 		Ok(serde_json::from_slice(&bytes)?)
+	}
+
+	pub fn confinement(&self) -> Option<&SandboxSpec> {
+		self.sandbox.as_ref().filter(|_| cfg!(target_os = "linux"))
 	}
 }

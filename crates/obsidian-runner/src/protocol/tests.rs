@@ -64,7 +64,7 @@ fn legacy_panels_read_status_from_a_versioned_runner() {
 		state: RunState::Starting,
 		pid: Some(7),
 		started_at: None,
-		runner: Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "1.2.3".into() }),
+		runner: Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "1.2.3".into(), sandboxed: true }),
 	};
 	let decoded: LegacyRunnerMsg = serde_json::from_str(json(&status).trim_end()).expect("a legacy panel decodes it");
 	assert!(matches!(decoded, LegacyRunnerMsg::Status { state: RunState::Starting, pid: Some(7), .. }));
@@ -78,4 +78,11 @@ async fn messages_this_build_does_not_know_are_skipped() {
 	assert!(matches!(message, Some(RunnerMsg::Line { text }) if text == "kept"));
 	let end: Option<RunnerMsg> = read_message(&mut reader).await.expect("read");
 	assert!(end.is_none());
+}
+
+#[test]
+fn runners_from_before_isolation_count_as_unconfined() {
+	let line = r#"{"type":"status","state":"running","pid":42,"started_at":null,"runner":{"protocol":2,"build":"0.3.4"}}"#;
+	let message: RunnerMsg = serde_json::from_str(line).expect("decode");
+	assert!(matches!(message, RunnerMsg::Status { runner: Some(RunnerInfo { protocol: 2, sandboxed: false, .. }), .. }));
 }

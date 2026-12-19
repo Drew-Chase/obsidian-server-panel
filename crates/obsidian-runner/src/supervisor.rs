@@ -29,7 +29,7 @@ pub async fn supervise(paths: &Paths, id: InstanceId, config: RunnerConfig, buil
 	tokio::fs::write(&pid_file, std::process::id().to_string()).await?;
 
 	let (control_tx, mut control_rx) = mpsc::channel(CONTROL_QUEUE);
-	let info = RunnerInfo { protocol: PROTOCOL_VERSION, build: build.to_owned() };
+	let info = RunnerInfo { protocol: PROTOCOL_VERSION, build: build.to_owned(), sandboxed: config.confinement().is_some() };
 	let shared = Arc::new(Shared::new(control_tx, info, config.console.clone()));
 	let server = tokio::spawn(server::accept_loop(listener, Arc::clone(&shared)));
 
@@ -55,7 +55,15 @@ async fn run_server(
 	shared: Arc<Shared>,
 	control: &mut mpsc::Receiver<Control>,
 ) -> Result<Option<i32>> {
-	let mut child = Command::new(&config.java)
+	let mut command = match config.confinement() {
+		Some(sandbox) => {
+			let mut command = Command::new(&sandbox.launcher);
+			command.args(sandbox.args(&config.java));
+			command
+		}
+		None => Command::new(&config.java),
+	};
+	let mut child = command
 		.args(&config.jvm_args)
 		.args(&config.args)
 		.current_dir(&config.cwd)
