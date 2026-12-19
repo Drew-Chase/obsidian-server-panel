@@ -28,7 +28,19 @@
     "emailCodePlaceholder": "123456",
     "or": "o",
     "passkey": "Iniciar sesión con una llave de acceso",
-    "passkeyCancelled": "La solicitud de llave de acceso se canceló o caducó."
+    "passkeyCancelled": "La solicitud de llave de acceso se canceló o caducó.",
+    "sso": "Iniciar sesión con {{name}}",
+    "ssoErrors": {
+      "expired": "Ese intento de inicio de sesión único caducó o se inició en otro navegador. Inténtalo de nuevo.",
+      "disabled": "El inicio de sesión único se desactivó o cambió mientras iniciabas sesión.",
+      "provider": "El proveedor no te dejó iniciar sesión. Inténtalo de nuevo o pide a un administrador que revise su configuración.",
+      "cancelled": "Se canceló el inicio de sesión único.",
+      "no_account": "Ninguna cuenta del panel corresponde a ese inicio de sesión. Pide acceso a un administrador.",
+      "admin_account": "Ese inicio de sesión corresponde a un administrador. Entra con tu contraseña y conecta el inicio de sesión único en Cuenta.",
+      "taken": "Ese inicio de sesión ya está conectado a otra cuenta del panel.",
+      "failed": "El inicio de sesión único falló. Inténtalo de nuevo.",
+      "unavailable": "El inicio de sesión único no puede empezar ahora. Entra con tu contraseña o inténtalo más tarde."
+    }
   },
   "common": {
     "username": "Usuario",

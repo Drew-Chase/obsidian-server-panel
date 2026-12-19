@@ -6,6 +6,8 @@ export interface Health {
   smtp_enabled: boolean;
   /** The page origin passkeys work on; `null` while the public URL is not HTTPS on a domain name. */
   passkey_origin: string | null;
+  /** The single sign-on button label; `null` while single sign-on is off or the panel has no public URL. */
+  sso_name: string | null;
   running_instances: number;
   sftp_port: number | null;
   sftp_running: boolean;
@@ -29,6 +31,8 @@ export interface CurrentUser {
   /** Set while the account is suspended: its servers stay stopped and it can only look. */
   suspended_at: string | null;
   suspension_reason: string | null;
+  /** False for an account created by single sign-on until its user sets a password. */
+  has_password: boolean;
 }
 
 export interface WsServerMessage {

@@ -15,6 +15,7 @@ import { JavaSettings } from "./JavaSettings";
 import { ProvisioningSettings } from "./ProvisioningSettings";
 import { SecuritySettings } from "./SecuritySettings";
 import { SmtpSettings } from "./SmtpSettings";
+import { SsoSettings } from "./SsoSettings";
 import { UpdateSettings } from "./UpdateSettings";
 import { UsersSettings } from "./UsersSettings";
 import { useSettingsScrollSpy } from "./useSettingsScrollSpy";
@@ -37,10 +38,11 @@ const DATABASE_HOSTS_SECTION: Section = { label: "Database hosts", component: Da
 const USERS_SECTION: Section = { label: "Users", component: UsersSettings };
 const ACTIVITY_SECTION: Section = { label: "Activity", component: ActivitySettings };
 const SECURITY_SECTION: Section = { label: "Security", component: SecuritySettings };
+const SSO_SECTION: Section = { label: "Single sign-on", component: SsoSettings };
 const PROVISIONING_SECTION: Section = { label: "Provisioning", component: ProvisioningSettings };
 const ACCOUNT_SECTION: Section = { label: "Account", component: AccountSettings };
 
-const ADMIN_ONLY_KEYS = ["updates", "users", "security", "provisioning", "activity", "backups", "database", "database-hosts"];
+const ADMIN_ONLY_KEYS = ["updates", "users", "security", "sso", "provisioning", "activity", "backups", "database", "database-hosts"];
 const DEFAULT_SECTION = "general";
 
 export function SettingsPage() {
@@ -60,6 +62,7 @@ export function SettingsPage() {
         ? {
             users: USERS_SECTION,
             security: SECURITY_SECTION,
+            sso: SSO_SECTION,
             provisioning: PROVISIONING_SECTION,
             activity: ACTIVITY_SECTION,
             backups: BACKUPS_SECTION,

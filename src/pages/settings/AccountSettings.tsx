@@ -2,7 +2,8 @@ import { Icon } from "@iconify-icon/react";
 import { useNavigate } from "react-router";
 import { useLogout } from "../../api/auth";
 import { usePasskeySupport } from "../../api/passkeys";
-import { useCurrentUser } from "../../api/session";
+import { useCurrentUser, useHealth } from "../../api/session";
+import { useSsoIdentities } from "../../api/sso";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { Panel } from "../../components/ui/Panel";
@@ -13,6 +14,7 @@ import { PasswordPanel } from "../account/PasswordPanel";
 import { PasskeysPanel } from "../account/PasskeysPanel";
 import { SecurityEventsPanel } from "../account/SecurityEventsPanel";
 import { SessionsPanel } from "../account/SessionsPanel";
+import { SsoPanel } from "../account/SsoPanel";
 import { TotpPanel } from "../account/TotpPanel";
 import { TrustedIpsPanel } from "../account/TrustedIpsPanel";
 
@@ -21,6 +23,10 @@ export function AccountSettings() {
   const logout = useLogout();
   const navigate = useNavigate();
   const passkeys = usePasskeySupport();
+  const health = useHealth();
+  const identities = useSsoIdentities();
+  const ssoName = health.data?.sso_name ?? null;
+  const showSso = ssoName !== null || (identities.data?.length ?? 0) > 0;
 
   if (me.isPending) return <div className="h-64 animate-shimmer rounded-panel bg-raised" />;
   if (me.isError) {
@@ -47,7 +53,7 @@ export function AccountSettings() {
           <EmailPanel user={user} />
         </Panel>
         <Panel title="Password">
-          <PasswordPanel />
+          <PasswordPanel user={user} />
         </Panel>
         <Panel title="Two-factor authentication">
           <TotpPanel user={user} />
@@ -58,6 +64,11 @@ export function AccountSettings() {
         {passkeys.blocker !== "insecure" && (
           <Panel title="Passkeys" className="md:col-span-2">
             <PasskeysPanel blocker={passkeys.blocker} origin={passkeys.origin} />
+          </Panel>
+        )}
+        {showSso && (
+          <Panel title="Single sign-on" className="md:col-span-2">
+            <SsoPanel providerName={ssoName} />
           </Panel>
         )}
         <Panel title="Signed-in sessions" className="md:col-span-2">

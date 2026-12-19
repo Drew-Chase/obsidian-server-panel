@@ -28,7 +28,19 @@
     "emailCodePlaceholder": "123456",
     "or": "oder",
     "passkey": "Mit einem Passkey anmelden",
-    "passkeyCancelled": "Die Passkey-Abfrage wurde abgebrochen oder ist abgelaufen."
+    "passkeyCancelled": "Die Passkey-Abfrage wurde abgebrochen oder ist abgelaufen.",
+    "sso": "Mit {{name}} anmelden",
+    "ssoErrors": {
+      "expired": "Dieser Single-Sign-On-Versuch ist abgelaufen oder wurde in einem anderen Browser gestartet. Versuche es erneut.",
+      "disabled": "Single Sign-On wurde während der Anmeldung deaktiviert oder geändert.",
+      "provider": "Der Anmeldeanbieter hat dich nicht angemeldet. Versuche es erneut oder bitte einen Administrator, die Einstellungen zu prüfen.",
+      "cancelled": "Single Sign-On wurde abgebrochen.",
+      "no_account": "Zu dieser Anmeldung gehört kein Panel-Konto. Bitte einen Administrator um Zugang.",
+      "admin_account": "Diese Anmeldung gehört zu einem Administrator. Melde dich mit deinem Passwort an und verbinde Single Sign-On unter Konto.",
+      "taken": "Diese Anmeldung ist bereits mit einem anderen Panel-Konto verbunden.",
+      "failed": "Single Sign-On ist fehlgeschlagen. Versuche es erneut.",
+      "unavailable": "Single Sign-On kann gerade nicht starten. Melde dich mit deinem Passwort an oder versuche es später erneut."
+    }
   },
   "common": {
     "username": "Benutzername",

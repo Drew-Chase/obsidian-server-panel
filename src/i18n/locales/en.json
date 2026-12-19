@@ -28,7 +28,19 @@
     "emailCodePlaceholder": "123456",
     "or": "or",
     "passkey": "Sign in with a passkey",
-    "passkeyCancelled": "The passkey prompt was cancelled or timed out."
+    "passkeyCancelled": "The passkey prompt was cancelled or timed out.",
+    "sso": "Sign in with {{name}}",
+    "ssoErrors": {
+      "expired": "That single sign-on attempt expired or was started in another browser. Try again.",
+      "disabled": "Single sign-on was turned off or changed while you were signing in.",
+      "provider": "The sign-in provider did not sign you in. Try again, or ask an administrator to check the provider settings.",
+      "cancelled": "Single sign-on was cancelled.",
+      "no_account": "No panel account belongs to that sign-in. Ask an administrator for access.",
+      "admin_account": "That sign-in matches an administrator. Sign in with your password and connect single sign-on in Account.",
+      "taken": "That sign-in is already connected to another panel account.",
+      "failed": "Single sign-on failed. Try again.",
+      "unavailable": "Single sign-on can't start right now. Sign in with your password or try again later."
+    }
   },
   "common": {
     "username": "Username",

@@ -28,7 +28,19 @@
     "emailCodePlaceholder": "123456",
     "or": "ou",
     "passkey": "Se connecter avec une clé d’accès",
-    "passkeyCancelled": "La demande de clé d’accès a été annulée ou a expiré."
+    "passkeyCancelled": "La demande de clé d’accès a été annulée ou a expiré.",
+    "sso": "Se connecter avec {{name}}",
+    "ssoErrors": {
+      "expired": "Cette tentative d’authentification unique a expiré ou a été lancée dans un autre navigateur. Réessayez.",
+      "disabled": "L’authentification unique a été désactivée ou modifiée pendant votre connexion.",
+      "provider": "Le fournisseur ne vous a pas connecté. Réessayez ou demandez à un administrateur de vérifier ses réglages.",
+      "cancelled": "L’authentification unique a été annulée.",
+      "no_account": "Aucun compte du panneau ne correspond à cette connexion. Demandez l’accès à un administrateur.",
+      "admin_account": "Cette connexion correspond à un administrateur. Connectez-vous avec votre mot de passe et reliez l’authentification unique dans Compte.",
+      "taken": "Cette connexion est déjà reliée à un autre compte du panneau.",
+      "failed": "L’authentification unique a échoué. Réessayez.",
+      "unavailable": "L’authentification unique ne peut pas démarrer pour l’instant. Connectez-vous avec votre mot de passe ou réessayez plus tard."
+    }
   },
   "twoFactorSetup": {
     "headline": "Sécurisez votre <accent>compte</accent>",
