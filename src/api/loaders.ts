@@ -9,9 +9,20 @@ export type LoaderKind =
   | "neo_forge"
   | "paper"
   | "purpur"
+  | "folia"
   | "spigot"
   | "craft_bukkit"
+  | "velocity"
+  | "waterfall"
+  | "bungee_cord"
   | "custom";
+
+export const PROXY_LOADERS: readonly LoaderKind[] = ["velocity", "waterfall", "bungee_cord"];
+
+/** A proxy forwards players to game servers. Its version is its own, and it has no world or server.properties. */
+export function isProxy(kind: LoaderKind | null | undefined): boolean {
+  return kind != null && PROXY_LOADERS.includes(kind);
+}
 
 export const loaderKindsKey = ["loaders"] as const;
 

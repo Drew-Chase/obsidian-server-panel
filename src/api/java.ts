@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import type { LoaderKind } from "./loaders";
 
 export type JavaSource = "piston" | "system";
 
@@ -77,10 +78,13 @@ export interface JavaRequirement {
   major_version: number;
 }
 
-export function useJavaRequirement(mcVersion: string | null) {
+/** A proxy's version is its own, so `loader` must be passed for one; without it the version is read as a Minecraft version. */
+export function useJavaRequirement(mcVersion: string | null, loader: LoaderKind | null = null) {
+  const params = new URLSearchParams({ mc_version: mcVersion ?? "" });
+  if (loader) params.set("loader", loader);
   return useQuery({
-    queryKey: [...javaKey, "requirement", mcVersion],
-    queryFn: () => api.get<JavaRequirement>(`/java/requirement?mc_version=${encodeURIComponent(mcVersion ?? "")}`),
+    queryKey: [...javaKey, "requirement", mcVersion, loader],
+    queryFn: () => api.get<JavaRequirement>(`/java/requirement?${params}`),
     enabled: mcVersion !== null && mcVersion !== "",
     staleTime: Infinity,
   });
@@ -103,6 +107,7 @@ export interface StartupPresetSource {
   runtimeId: number | null;
   component: string | null;
   mcVersion: string | null;
+  loader?: LoaderKind | null;
 }
 
 export function useStartupPresets(source: StartupPresetSource, memoryMaxMb: number) {
@@ -110,6 +115,7 @@ export function useStartupPresets(source: StartupPresetSource, memoryMaxMb: numb
   if (source.runtimeId !== null) params.set("runtime_id", String(source.runtimeId));
   if (source.component) params.set("component", source.component);
   if (source.mcVersion) params.set("mc_version", source.mcVersion);
+  if (source.loader) params.set("loader", source.loader);
   const hasSource = source.runtimeId !== null || !!source.component || !!source.mcVersion;
   return useQuery({
     queryKey: [...javaKey, "startup-presets", params.toString()],

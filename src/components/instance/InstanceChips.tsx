@@ -1,4 +1,5 @@
-import { LOADER_META } from "../runtime/loaderMeta";
+import { LOADER_META, versionChip } from "../runtime/loaderMeta";
+import type { LoaderKind } from "../../api/loaders";
 import { Chip } from "../ui/Chip";
 import type { InstalledContent } from "../../api/content";
 import type { InstanceView } from "../../api/instances";
@@ -22,8 +23,8 @@ export function LoaderChip({ instance }: { instance: Pick<InstanceView, "loader"
   );
 }
 
-export function VersionChip({ mcVersion }: { mcVersion: string }) {
-  return <Chip>MC {mcVersion}</Chip>;
+export function VersionChip({ mcVersion, loader }: { mcVersion: string; loader: LoaderKind }) {
+  return <Chip>{versionChip(loader, mcVersion)}</Chip>;
 }
 
 export function ContentChip({ items }: { items: Pick<InstalledContent, "kind">[] }) {

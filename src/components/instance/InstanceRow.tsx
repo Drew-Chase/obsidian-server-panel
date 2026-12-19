@@ -34,7 +34,7 @@ export const InstanceRow = memo(function InstanceRow({ view, stats }: InstanceRo
       <div className="flex flex-wrap items-center gap-2">
         <StatusChip instance={view} />
         <LoaderChip instance={view} />
-        <VersionChip mcVersion={view.mc_version} />
+        <VersionChip mcVersion={view.mc_version} loader={view.loader} />
       </div>
       <ResourceReadouts view={view} stats={stats} />
       <InstanceDiskSize id={view.id} className="font-mono text-xs text-ink-3" />

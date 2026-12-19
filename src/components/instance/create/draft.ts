@@ -2,6 +2,7 @@ import type { CreateInstanceInput, UpdateInstanceInput } from "../../../api/inst
 import type { LoaderKind } from "../../../api/loaders";
 import type { JavaChoice } from "../../runtime/JavaSelect";
 import { quotesError } from "../settings/quotes";
+import { versionLabel } from "../../runtime/loaderMeta";
 
 export interface CreateDraft {
   loader: LoaderKind | null;
@@ -61,7 +62,7 @@ export function withDependentResets(draft: CreateDraft, next: Partial<CreateDraf
 
 export function missingField(draft: CreateDraft): string | null {
   if (!draft.loader) return "Choose a server type.";
-  if (!(draft.mcVersion ?? "").trim()) return "Choose a Minecraft version.";
+  if (!(draft.mcVersion ?? "").trim()) return `Choose a ${versionLabel(draft.loader).toLowerCase()}.`;
   if (isCustom(draft) && !draft.customJar) return "Pick the server jar to upload.";
   if (!draft.name.trim()) return "Give the server a name.";
   if (!isPortValid(draft.port)) return "Enter a port between 1 and 65535.";

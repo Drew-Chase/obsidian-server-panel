@@ -1,5 +1,6 @@
 import { useJavaRequirement } from "../../api/java";
 import type { InstanceView } from "../../api/instances";
+import { isProxy, useLoaderBuilds } from "../../api/loaders";
 import { LOADER_META } from "../runtime/loaderMeta";
 import { LoaderVersionSelect } from "../runtime/LoaderVersionSelect";
 import { VersionSelect } from "../runtime/VersionSelect";
@@ -28,8 +29,11 @@ export function TargetStep({
   onBack,
   onContinue,
 }: TargetStepProps) {
-  const java = useJavaRequirement(mcVersion);
-  const ready = mcVersion !== null && (loaderVersion !== null || view.loader === "vanilla");
+  const java = useJavaRequirement(mcVersion, view.loader);
+  const builds = useLoaderBuilds(view.loader, mcVersion);
+  const noBuilds = builds.data !== undefined && builds.data.length === 0;
+  const ready = mcVersion !== null && (loaderVersion !== null || noBuilds);
+  const proxy = isProxy(view.loader);
   const sameVersion = mcVersion !== null && mcVersion === view.mc_version;
 
   return (
@@ -47,7 +51,7 @@ export function TargetStep({
           </div>
           {sameVersion && (
             <p className="text-sm text-ink-3">
-              This is the version the server already runs. The wizard will refresh the loader and check every mod.
+              This is the version the server already runs. The wizard will refresh the {proxy ? "proxy" : "loader"} and check every {proxy ? "plugin" : "mod"}.
             </p>
           )}
           {BUILD_TOOLS_LOADERS.has(view.loader) && (
@@ -69,7 +73,7 @@ export function TargetStep({
             <dd className="text-ink-1">{LOADER_META[view.loader].label}</dd>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <dt className="text-ink-3">Minecraft</dt>
+            <dt className="text-ink-3">{proxy ? "Version" : "Minecraft"}</dt>
             <dd className="font-mono text-xs text-ink-1">
               {view.mc_version}
               {mcVersion && mcVersion !== view.mc_version ? ` → ${mcVersion}` : ""}
@@ -82,9 +86,11 @@ export function TargetStep({
             </dd>
           </div>
         </dl>
-        <p className="mt-5 text-xs text-ink-3">
-          Worlds saved by a newer Minecraft version cannot be opened by an older one. Back up before you continue.
-        </p>
+        {!proxy && (
+          <p className="mt-5 text-xs text-ink-3">
+            Worlds saved by a newer Minecraft version cannot be opened by an older one. Back up before you continue.
+          </p>
+        )}
       </Panel>
     </div>
   );

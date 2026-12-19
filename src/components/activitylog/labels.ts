@@ -52,6 +52,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "settings.properties": "changed server.properties",
   "settings.maps": "changed the web map",
   "settings.worldmap": "changed the world map",
+  "settings.proxy": "changed the proxy links",
   "migration.start": "started a migration to",
   "migration.rollback": "rolled back",
 };

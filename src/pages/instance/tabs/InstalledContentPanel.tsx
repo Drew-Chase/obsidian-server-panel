@@ -20,6 +20,7 @@ import {
   useUndoContentUpdate,
 } from "../../../api/contentUpdates";
 import { hasPermission, useInstance } from "../../../api/instances";
+import { isProxy } from "../../../api/loaders";
 import { InstalledRow } from "../../../components/content/InstalledRow";
 import { InstalledToolbar } from "../../../components/content/InstalledToolbar";
 import { RelationsModal, type RelationsTarget } from "../../../components/content/RelationsModal";
@@ -128,7 +129,7 @@ export function InstalledContentPanel() {
     const params = new URLSearchParams({ kind: kindForLoader(instance.data?.loader ?? "vanilla"), instance: id });
     const loader = instance.data?.loader;
     if (loader && !NON_CONTENT_LOADERS.has(loader)) params.set("loader", loader);
-    if (instance.data) params.set("mc_version", instance.data.mc_version);
+    if (instance.data && !isProxy(instance.data.loader)) params.set("mc_version", instance.data.mc_version);
     navigate(`/discover?${params}`);
   };
 
@@ -188,11 +189,9 @@ export function InstalledContentPanel() {
         </div>
       </div>
 
-      <ServerWorldPanel
-        instanceId={instanceId}
-        canInstall={canInstall}
-        canRemove={instance.data ? hasPermission(instance.data, "content.remove") : false}
-      />
+      {instance.data && !isProxy(instance.data.loader) && (
+        <ServerWorldPanel instanceId={instanceId} canInstall={canInstall} canRemove={hasPermission(instance.data, "content.remove")} />
+      )}
 
       {uploadProgress !== null && (
         <div className="space-y-2">

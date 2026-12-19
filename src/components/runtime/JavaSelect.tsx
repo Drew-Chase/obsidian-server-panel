@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useAvailableJava, useJavaRequirement, useJavaRuntimes, type AvailableJava, type JavaRuntime } from "../../api/java";
+import type { LoaderKind } from "../../api/loaders";
 import { SearchSelect, type SearchOption } from "../ui/SearchSelect";
 
 export type JavaChoice = { kind: "auto" } | { kind: "runtime"; id: number } | { kind: "download"; component: string };
@@ -47,6 +48,7 @@ interface JavaSelectProps {
   allowAuto?: boolean;
   allowDownload?: boolean;
   mcVersion?: string | null;
+  loader?: LoaderKind | null;
   isDisabled?: boolean;
   description?: string;
 }
@@ -57,12 +59,13 @@ export function JavaSelect({
   allowAuto = true,
   allowDownload = false,
   mcVersion = null,
+  loader = null,
   isDisabled,
   description,
 }: JavaSelectProps) {
   const installed = useJavaRuntimes();
   const available = useAvailableJava();
-  const requirement = useJavaRequirement(mcVersion);
+  const requirement = useJavaRequirement(mcVersion, loader);
   const recommended = requirement.data ? `Java ${requirement.data.major_version}` : "Java";
 
   const options = useMemo(() => {

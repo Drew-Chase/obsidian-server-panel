@@ -3,6 +3,7 @@ import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import { useProperties, useSaveProperties } from "../../../api/instances";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
+import { LinkedProxyNotice } from "../../../components/instance/proxy/LinkedProxyNotice";
 import { PropertyFields } from "../../../components/instance/properties/PropertyFields";
 import { RawPropertiesEditor } from "../../../components/instance/properties/RawPropertiesEditor";
 import {
@@ -80,6 +81,7 @@ export function PropertiesTab() {
         </div>
       </div>
       <p className="text-xs text-ink-3">Changes apply the next time the server starts.</p>
+      <LinkedProxyNotice instanceId={id} />
       {rawMode ? (
         <RawPropertiesEditor text={raw ?? ""} onChange={setRaw} disabled={save.isPending} />
       ) : (

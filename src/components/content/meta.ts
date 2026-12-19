@@ -51,7 +51,7 @@ export function platformsForKind(platforms: PlatformInfo[], kind: ContentKind): 
 }
 
 const MOD_LOADERS: LoaderKind[] = ["fabric", "quilt", "forge", "neo_forge"];
-const PLUGIN_LOADERS: LoaderKind[] = ["paper", "purpur", "spigot", "craft_bukkit"];
+const PLUGIN_LOADERS: LoaderKind[] = ["paper", "purpur", "folia", "spigot", "craft_bukkit", "velocity", "waterfall", "bungee_cord"];
 
 export const LOADERS_BY_KIND: Record<ContentKind, LoaderKind[]> = {
   modpack: [],

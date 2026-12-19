@@ -45,7 +45,7 @@ export function InstanceIdentity({ view }: { view: InstanceView }) {
         <div className="flex flex-wrap gap-2">
           <StatusChip instance={view} />
           <LoaderChip instance={view} />
-          <VersionChip mcVersion={view.mc_version} />
+          <VersionChip mcVersion={view.mc_version} loader={view.loader} />
           {content.data?.length ? <ContentChip items={content.data} /> : null}
         </div>
         <h1 className="truncate text-4xl font-semibold tracking-tight text-ink-0">{view.name}</h1>

@@ -1,5 +1,6 @@
 import type { ContentKind, VersionFilter } from "../../api/content";
 import type { InstanceView } from "../../api/instances";
+import { isProxy } from "../../api/loaders";
 import type { SectionTab } from "../ui/SectionTabs";
 import { LOADER_BOUND_KINDS } from "./meta";
 
@@ -16,6 +17,6 @@ export function versionFilter(kind: ContentKind, target: InstanceView | null, ga
   return {
     kind,
     loader: target !== null && LOADER_BOUND_KINDS.has(kind) ? target.loader : null,
-    mcVersion: gameVersion ?? target?.mc_version ?? null,
+    mcVersion: gameVersion ?? (target && !isProxy(target.loader) ? target.mc_version : null),
   };
 }

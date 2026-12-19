@@ -56,7 +56,7 @@ export const InstanceCard = memo(function InstanceCard({ view, stats }: Instance
         <div className="flex flex-wrap gap-2">
           <StatusChip instance={view} />
           <LoaderChip instance={view} />
-          <VersionChip mcVersion={view.mc_version} />
+          <VersionChip mcVersion={view.mc_version} loader={view.loader} />
         </div>
         <div className="mt-auto space-y-4 pt-1" onClick={(event) => event.stopPropagation()}>
           <PowerControls view={view} size="sm" />

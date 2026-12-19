@@ -7,6 +7,7 @@ import { JavaSelect } from "../../runtime/JavaSelect";
 import { LoaderPicker } from "../../runtime/LoaderPicker";
 import { LoaderVersionSelect } from "../../runtime/LoaderVersionSelect";
 import { VersionSelect } from "../../runtime/VersionSelect";
+import { versionLabel } from "../../runtime/loaderMeta";
 import { SwitchGroup, SwitchRow } from "../../ui/SwitchRow";
 import { FormSection } from "./FormSection";
 import { StartupPresetSelect } from "../startup/StartupPresetSelect";
@@ -24,7 +25,7 @@ const FILE_INPUT =
 
 export function ServerTypeSection({ draft, patch }: SectionProps) {
   return (
-    <FormSection index={1} title={<>Server type <span className="text-rose">*</span></>} description="The software your server runs. Mod loaders and plugin servers are installed for you.">
+    <FormSection index={1} title={<>Server type <span className="text-rose">*</span></>} description="The software your server runs. Mod loaders, plugin servers and proxies are installed for you.">
       <LoaderPicker value={draft.loader} onChange={(loader) => patch({ loader })} />
     </FormSection>
   );
@@ -32,7 +33,7 @@ export function ServerTypeSection({ draft, patch }: SectionProps) {
 
 export function VersionSection({ draft, patch }: SectionProps) {
   return (
-    <FormSection index={2} title="Version & Java" description="Type to search. Java is picked from the Minecraft version unless you choose one.">
+    <FormSection index={2} title="Version & Java" description={`Type to search. Java is picked from the ${versionLabel(draft.loader).toLowerCase()} unless you choose one.`}>
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {isCustom(draft) ? (
           <>
@@ -73,6 +74,7 @@ export function VersionSection({ draft, patch }: SectionProps) {
             onChange={(java) => patch({ java })}
             allowDownload
             mcVersion={draft.mcVersion}
+            loader={draft.loader}
             description="Runtimes under “Download from Mojang” are installed with the server."
           />
         </div>
@@ -134,6 +136,7 @@ export function DetailsSection({ draft, patch }: SectionProps) {
               runtimeId: draft.java.kind === "runtime" ? draft.java.id : null,
               component: draft.java.kind === "download" ? draft.java.component : null,
               mcVersion: draft.mcVersion,
+              loader: draft.loader,
             }}
             memoryMaxMb={draft.memoryMaxMb}
             jvmArgs={draft.jvmArgs}

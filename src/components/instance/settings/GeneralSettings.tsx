@@ -122,6 +122,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
             onChange={(choice) => choice.kind === "runtime" && set("javaRuntimeId", choice.id)}
             allowAuto={form.javaRuntimeId === null}
             mcVersion={view.mc_version}
+            loader={view.loader}
             isDisabled={update.isPending}
           />
           {ports.data?.range && (
@@ -145,7 +146,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
           </div>
         </div>
         <StartupPresetSelect
-          source={{ runtimeId: form.javaRuntimeId, component: null, mcVersion: view.mc_version }}
+          source={{ runtimeId: form.javaRuntimeId, component: null, mcVersion: view.mc_version, loader: view.loader }}
           memoryMaxMb={memoryMax}
           jvmArgs={form.jvmArgs}
           isDisabled={update.isPending}

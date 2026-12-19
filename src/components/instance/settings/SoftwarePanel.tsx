@@ -2,7 +2,7 @@ import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useUpdateInstance, type InstanceView } from "../../../api/instances";
-import { useBuildChoiceRequired, type LoaderKind } from "../../../api/loaders";
+import { isProxy, useBuildChoiceRequired, type LoaderKind } from "../../../api/loaders";
 import { LOADER_META } from "../../runtime/loaderMeta";
 import { LoaderPicker } from "../../runtime/LoaderPicker";
 import { LoaderVersionSelect } from "../../runtime/LoaderVersionSelect";
@@ -22,6 +22,12 @@ interface Software {
 
 function currentSoftware(view: InstanceView): Software {
   return { loader: view.loader, mcVersion: view.mc_version, loaderVersion: view.loader_version };
+}
+
+/** A proxy can only switch to another proxy, and a game server to another game server. */
+function excludedLoaders(current: LoaderKind): LoaderKind[] {
+  const proxy = isProxy(current);
+  return (Object.keys(LOADER_META) as LoaderKind[]).filter((kind) => kind === "custom" || isProxy(kind) !== proxy);
 }
 
 function softwareKey(view: InstanceView): string {
@@ -49,10 +55,12 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
     view.imported
       ? "This server was imported, and its own installer set up its software. Obsidian will replace that setup and stop using the imported installer and launch settings, also for later reinstalls."
       : null,
-    draft.mcVersion !== view.mc_version
+    draft.mcVersion !== view.mc_version && !isProxy(view.loader)
       ? "Worlds saved by a newer Minecraft version cannot be opened by an older one. Back up first."
       : null,
-    "Mods and plugins are kept, but ones that do not match the new software can stop the server from starting.",
+    isProxy(view.loader)
+      ? "Plugins are kept, but ones that do not match the new proxy can stop it from starting."
+      : "Mods and plugins are kept, but ones that do not match the new software can stop the server from starting.",
     "The server jar and launch settings are replaced when the install finishes.",
   ].filter((risk): risk is string => risk !== null);
 
@@ -78,7 +86,7 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
   return (
     <Panel title="Server software">
       <div className="space-y-5">
-        <LoaderPicker value={draft.loader} onChange={chooseLoader} isDisabled={busy} exclude={["custom"]} />
+        <LoaderPicker value={draft.loader} onChange={chooseLoader} isDisabled={busy} exclude={excludedLoaders(view.loader)} />
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <VersionSelect loader={draft.loader} value={draft.mcVersion} onChange={chooseVersion} isDisabled={busy} />
           <LoaderVersionSelect

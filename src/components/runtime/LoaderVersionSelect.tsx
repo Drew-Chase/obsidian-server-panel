@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
-import { useLoaderBuilds, type LoaderKind } from "../../api/loaders";
+import { isProxy, useLoaderBuilds, type LoaderKind } from "../../api/loaders";
 import { SearchSelect } from "../ui/SearchSelect";
+import { versionLabel } from "./loaderMeta";
 
 interface LoaderVersionSelectProps {
   loader: LoaderKind | null;
@@ -33,13 +34,13 @@ export function LoaderVersionSelect({ loader, mcVersion, value, onChange, isDisa
   }, [autoPick, value, latestStable, isDisabled, onChange]);
 
   const placeholder = !mcVersion
-    ? "Choose a Minecraft version first"
+    ? `Choose a ${versionLabel(loader).toLowerCase()} first`
     : isLoading
       ? "Loading builds…"
       : isError
         ? "Loader versions could not be loaded"
         : notRequired
-          ? "No loader version needed"
+          ? isProxy(loader) ? "No build needed" : "No loader version needed"
           : onlyUnstable
             ? "Choose a build"
             : "Search builds";
@@ -52,7 +53,7 @@ export function LoaderVersionSelect({ loader, mcVersion, value, onChange, isDisa
 
   return (
     <SearchSelect
-      label="Loader version"
+      label={isProxy(loader) ? "Build" : "Loader version"}
       emptyText="No build matches"
       options={options}
       value={value}

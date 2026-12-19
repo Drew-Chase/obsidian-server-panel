@@ -16,7 +16,7 @@ interface CreateSummaryProps {
 }
 
 function useJavaLabel(draft: CreateDraft): string {
-  const requirement = useJavaRequirement(draft.mcVersion);
+  const requirement = useJavaRequirement(draft.mcVersion, draft.loader);
   const installed = useJavaRuntimes();
   const available = useAvailableJava();
   const { java } = draft;

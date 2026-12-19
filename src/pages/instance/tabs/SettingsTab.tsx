@@ -1,4 +1,5 @@
 import { hasPermission, useInstance } from "../../../api/instances";
+import { isProxy } from "../../../api/loaders";
 import { useMaps } from "../../../api/maps";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 import { BannerPanel } from "../../../components/instance/settings/BannerPanel";
@@ -22,16 +23,17 @@ export function SettingsTab() {
   if (instance.isError) return <p className="px-4 sm:px-8 text-sm text-rose">{instance.error.message}</p>;
   if (!instance.data) return <p className="px-4 sm:px-8 text-sm text-ink-3">Loading settings…</p>;
   const view = instance.data;
+  const proxy = isProxy(view.loader);
 
   return (
     <div className="space-y-5 px-4 sm:px-8 pb-8">
       <GeneralSettings view={view} />
       <UpnpPanel view={view} />
       <ExtraPortsPanel view={view} />
-      <RconPanel view={view} />
+      {!proxy && <RconPanel view={view} />}
       <WebhooksPanel instanceId={id} />
-      <WorldMapSettingsCard instanceId={id} rconEnabled={view.rcon_enabled} />
-      {(maps.data ?? []).map((map) => (
+      {!proxy && <WorldMapSettingsCard instanceId={id} rconEnabled={view.rcon_enabled} />}
+      {(proxy ? [] : (maps.data ?? [])).map((map) => (
         <MapSettingsCard
           key={`${map.kind}-${map.settings.enabled}-${map.settings.port}-${map.settings.bind ?? ""}`}
           instanceId={id}

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useMinecraftVersions, type LoaderKind } from "../../api/loaders";
 import { SearchSelect } from "../ui/SearchSelect";
+import { versionLabel } from "./loaderMeta";
 
 interface VersionSelectProps {
   loader: LoaderKind | null;
@@ -26,7 +27,7 @@ export function VersionSelect({ loader, value, onChange, isDisabled }: VersionSe
 
   return (
     <SearchSelect
-      label="Minecraft version"
+      label={versionLabel(loader)}
       isRequired
       emptyText="No version matches"
       options={options}

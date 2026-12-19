@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client";
 import { useInstanceDatabases } from "../../api/databases";
 import { hasPermission, isInstanceId, useInstance, type InstancePermission } from "../../api/instances";
 import { useLiveInstances } from "../../api/instanceLive";
+import { isProxy } from "../../api/loaders";
 import { useMaps } from "../../api/maps";
 import { useWorldMapStatus } from "../../api/worldmap";
 import { CrashHints } from "../../components/instance/CrashHints";
@@ -19,6 +20,7 @@ import { ConsoleTab } from "./tabs/ConsoleTab";
 import { ContentTab } from "./tabs/ContentTab";
 import { DatabasesTab } from "./tabs/DatabasesTab";
 import { MapTab } from "./tabs/MapTab";
+import { NetworkTab } from "./tabs/NetworkTab";
 import { PropertiesTab } from "./tabs/PropertiesTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import { WorldsTab } from "./tabs/WorldsTab";
@@ -27,16 +29,19 @@ interface TabEntry {
   label: string;
   permission: InstancePermission;
   component: ComponentType;
+  /** Proxies have no world or server.properties, and only proxies link servers. */
+  only?: "proxy" | "server";
 }
 
 const TABS: Record<string, TabEntry> = {
   console: { label: "Console", permission: "console.read", component: ConsoleTab },
-  map: { label: "Map", permission: "map.view", component: MapTab },
+  map: { label: "Map", permission: "map.view", component: MapTab, only: "server" },
   content: { label: "Content", permission: "files.read", component: ContentTab },
-  worlds: { label: "Worlds", permission: "files.read", component: WorldsTab },
+  worlds: { label: "Worlds", permission: "files.read", component: WorldsTab, only: "server" },
   backups: { label: "Backups & schedules", permission: "backups.download", component: BackupsAndSchedulesTab },
   databases: { label: "Databases", permission: "databases.manage", component: DatabasesTab },
-  properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab },
+  network: { label: "Network", permission: "settings.edit", component: NetworkTab, only: "proxy" },
+  properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab, only: "server" },
   activity: { label: "Activity", permission: "activity.read", component: ActivityTab },
   settings: { label: "Settings", permission: "settings.edit", component: SettingsTab },
 };
@@ -96,6 +101,7 @@ export function InstancePage() {
     (canViewMap && worldMap.isPending) ||
     worldMap.data?.enabled === true ||
     (maps.data ?? []).some((map) => map.settings.enabled);
+  const kind = isProxy(view.loader) ? "proxy" : "server";
   const databasesTabShown =
     databases.isPending ||
     databases.isError ||
@@ -103,7 +109,10 @@ export function InstancePage() {
     (databases.data?.databases.length ?? 0) > 0;
   const visibleTabs = Object.entries(TABS).filter(
     ([key, entry]) =>
-      hasPermission(view, entry.permission) && (key !== "map" || mapTabShown) && (key !== "databases" || databasesTabShown),
+      hasPermission(view, entry.permission) &&
+      (entry.only === undefined || entry.only === kind) &&
+      (key !== "map" || mapTabShown) &&
+      (key !== "databases" || databasesTabShown),
   );
   const active = visibleTabs.find(([key]) => key === tab)?.[1];
   if (!active) {
