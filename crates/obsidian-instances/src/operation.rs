@@ -80,7 +80,7 @@ impl InstanceManager {
 		}
 	}
 
-	fn ensure_no_exclusive_operation(&self, id: InstanceId) -> Result<()> {
+	pub(crate) fn ensure_no_exclusive_operation(&self, id: InstanceId) -> Result<()> {
 		match self.operation(id) {
 			Some(running) if running.needs_stopped_server() => Err(busy(running)),
 			_ => Ok(()),

@@ -163,6 +163,9 @@ impl InstanceManager {
 				.fetch_all(self.db.pool())
 				.await?;
 		for (row, instance, kind, target) in due {
+			if self.ensure_no_exclusive_operation(instance).is_err() {
+				continue;
+			}
 			let lifted = if kind == Target::Ip.as_str() {
 				self.lift_ip_ban(instance, &target).await
 			} else {
