@@ -25,7 +25,8 @@ pub struct LoginResponse {
 	responses(
 		(status = 200, description = "Login step result; the session cookie is set when authenticated", body = LoginResponse),
 		(status = 401, description = "Invalid credentials or verification code"),
-		(status = 429, description = "Too many attempts")
+		(status = 429, description = "Too many attempts"),
+		(status = 424, description = "The mail server refused the sign-in code email; a mail setup that cannot work at all allows the sign-in instead")
 	)
 )]
 pub async fn login(
@@ -48,13 +49,24 @@ pub async fn login(
 				status: "email_code_required",
 				user: None,
 			},
-			Err(error) => {
+			Err(error) if error.is_setup() => {
 				tracing::warn!(%error, user_id, "sign-in code email failed, allowing the sign-in without it");
 				let (session_token, user) = state
 					.auth
 					.login_without_email(user_id, &client(&req), &error.to_string())
 					.await?;
 				return Ok(signed_in(&state, &req, session_token, user));
+			}
+			Err(error) => {
+				tracing::warn!(%error, user_id, "the mail server refused the sign-in code email");
+				let body = format!(
+					"The sign-in code for a login from {} could not be emailed, so the sign-in was refused: {error}",
+					client(&req).ip
+				);
+				state.auth.notify_admins("security", "Sign-in email failed", &body).await?;
+				return Err(ApiError::Upstream(
+					"the sign-in code could not be emailed, try again in a few minutes or sign in from an address you used before".into(),
+				));
 			}
 		},
 	};
