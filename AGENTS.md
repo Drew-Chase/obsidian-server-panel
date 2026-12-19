@@ -514,6 +514,8 @@ Examples of what to record:
   - Uploads use their own `world-uploads` sessions (`UploadMeta::world`), and `worlds/import` consumes them.
   - Any change of the loaded world calls `WorldMapService::forget_world`, which discards `obsidian-map/` before the next build, because region modification times cannot tell an old world's render from a new one.
 
+- **Language picker:** hidden for 1.0 by `LANGUAGE_PICKER_ENABLED` in `src/i18n/index.ts`. While it is off, the app runs English only and the other locales are not loaded. Only about 10 of 203 components use `t()`, so translate every page before turning it on.
+
 ---
 
 # Obsidian — Project Specification

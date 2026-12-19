@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useHealth } from "../../api/session";
+import { LANGUAGE_PICKER_ENABLED } from "../../i18n";
 import { AuroraBackground } from "./AuroraBackground";
 import { GlassCard } from "./GlassCard";
 import { LanguageChip } from "./LanguageChip";
@@ -21,9 +22,11 @@ export function AuthCard({ headline, subtitle, children, footer }: AuthCardProps
 
   return (
     <AuroraBackground className="flex flex-col">
-      <div className="absolute top-4 left-4 z-10">
-        <LanguageChip />
-      </div>
+      {LANGUAGE_PICKER_ENABLED && (
+        <div className="absolute top-4 left-4 z-10">
+          <LanguageChip />
+        </div>
+      )}
       <main className="grid flex-1 place-items-center px-4 py-12">
         <GlassCard glow className="w-full max-w-md p-8">
           <div className="space-y-6">

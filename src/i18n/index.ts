@@ -13,6 +13,17 @@ export const LANGUAGES = [
   { code: "fr", label: "Français" },
 ] as const;
 
+export const LANGUAGE_PICKER_ENABLED = false;
+
+const RESOURCES: Record<string, { translation: Record<string, unknown> }> = {
+  en: { translation: en },
+  es: { translation: es },
+  de: { translation: de },
+  fr: { translation: fr },
+};
+
+const ENABLED_LANGUAGES = LANGUAGE_PICKER_ENABLED ? LANGUAGES : LANGUAGES.slice(0, 1);
+
 i18n.on("languageChanged", (language) => {
   document.documentElement.lang = language;
 });
@@ -21,13 +32,11 @@ void i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: {
-      en: { translation: en },
-      es: { translation: es },
-      de: { translation: de },
-      fr: { translation: fr },
-    },
-    supportedLngs: LANGUAGES.map((language) => language.code),
+    resources: Object.fromEntries(
+      ENABLED_LANGUAGES.map(({ code }) => [code, RESOURCES[code]]),
+    ),
+    supportedLngs: ENABLED_LANGUAGES.map((language) => language.code),
+    lng: LANGUAGE_PICKER_ENABLED ? undefined : ENABLED_LANGUAGES[0].code,
     fallbackLng: "en",
     load: "languageOnly",
     interpolation: { escapeValue: false },
