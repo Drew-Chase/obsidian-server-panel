@@ -8,6 +8,7 @@ use obsidian_auth::{AuthService, SecretBox};
 use obsidian_backups::BackupStore;
 use obsidian_common::{EventBus, Paths, TaskRegistry, TopicDemand};
 use obsidian_content::{ContentManager, ServerActivity};
+use obsidian_databases::DatabaseManager;
 use obsidian_db::Db;
 use obsidian_instances::InstanceManager;
 use obsidian_java::JavaManager;
@@ -20,6 +21,7 @@ use crate::auth::LoginLimiter;
 use crate::config::Config;
 use crate::crash_notice::CrashNotice;
 use crate::schedule_notice::ScheduleNotice;
+use crate::database_cleanup::DatabaseCleanup;
 use crate::public_url::PublicUrl;
 use crate::schedule_executor::ScheduleExecutor;
 use crate::start_hook::StartHook;
@@ -37,6 +39,7 @@ pub struct AppState {
 	pub instances: Arc<InstanceManager>,
 	pub content: Arc<ContentManager>,
 	pub backups: Arc<BackupStore>,
+	pub databases: Arc<DatabaseManager>,
 	pub scheduler: Arc<Scheduler>,
 	pub migrations: Arc<MigrationManager>,
 	pub worldmap: Arc<WorldMapService>,
@@ -65,6 +68,8 @@ impl AppState {
 		let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
 		content.set_server_activity(Arc::clone(&instances) as Arc<dyn ServerActivity>);
 		let secrets = SecretBox::load_or_create(paths.data_dir())?;
+		let databases = Arc::new(DatabaseManager::new(db.clone(), secrets.clone(), paths.clone(), config.database_limit));
+		databases.sync_managed_host(config.database_host.as_deref()).await?;
 		let auth = Arc::new(AuthService::new(db.clone(), bus.clone(), secrets));
 		let backups_dir = match &config.backups_dir {
 			Some(dir) => paths.data_dir.join(dir),
@@ -76,6 +81,7 @@ impl AppState {
 		let executor = Arc::new(ScheduleExecutor::new(
 			Arc::clone(&instances),
 			Arc::clone(&backups),
+			Arc::clone(&databases),
 			Arc::clone(&content),
 			tasks.clone(),
 			bus.clone(),
@@ -116,6 +122,7 @@ impl AppState {
 			instances,
 			content,
 			backups,
+			databases,
 			scheduler,
 			migrations,
 			worldmap,
@@ -125,6 +132,7 @@ impl AppState {
 		};
 		state.instances.set_pre_start_hook(Arc::new(StartHook::new(state.clone())));
 		state.instances.set_crash_hook(Arc::new(CrashNotice::new(Arc::clone(&state.auth))));
+		state.instances.set_delete_hook(Arc::new(DatabaseCleanup::new(Arc::clone(&state.databases), Arc::clone(&state.auth))));
 		state.worldmap.start();
 		Ok(state)
 	}

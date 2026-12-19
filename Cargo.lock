@@ -4525,6 +4525,7 @@ dependencies = [
  "obsidian-backups",
  "obsidian-common",
  "obsidian-content",
+ "obsidian-databases",
  "obsidian-db",
  "obsidian-instances",
  "obsidian-java",
@@ -4683,6 +4684,25 @@ dependencies = [
  "tracing",
  "utoipa",
  "zip",
+]
+
+[[package]]
+name = "obsidian-databases"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "obsidian-auth",
+ "obsidian-common",
+ "obsidian-db",
+ "percent-encoding",
+ "rand 0.10.4",
+ "serde",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "utoipa",
 ]
 
 [[package]]
@@ -6734,6 +6754,7 @@ dependencies = [
  "log",
  "memchr",
  "percent-encoding",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -6743,6 +6764,7 @@ dependencies = [
  "tokio-stream",
  "tracing",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -6802,6 +6824,8 @@ dependencies = [
  "generic-array",
  "log",
  "percent-encoding",
+ "rand 0.10.4",
+ "rsa",
  "serde",
  "sha1",
  "sha2 0.11.1",

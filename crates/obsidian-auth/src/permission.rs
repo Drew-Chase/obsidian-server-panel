@@ -26,6 +26,7 @@ bitflags! {
 		const MAP_VIEW = 1 << 20;
 		const MAP_PLAYERS = 1 << 21;
 		const ACTIVITY_READ = 1 << 22;
+		const DATABASES_MANAGE = 1 << 23;
 	}
 }
 
@@ -53,6 +54,7 @@ pub const PERMISSION_NAMES: [(&str, Permission); 23] = [
 	("map.view", Permission::MAP_VIEW),
 	("map.players", Permission::MAP_PLAYERS),
 	("activity.read", Permission::ACTIVITY_READ),
+	("databases.manage", Permission::DATABASES_MANAGE),
 ];
 
 impl Permission {

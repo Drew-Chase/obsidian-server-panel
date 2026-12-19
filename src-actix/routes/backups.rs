@@ -87,9 +87,10 @@ pub async fn create_backup(
 	let task = state.tasks.create("backup", format!("Backup of {name}"), Some(user.id));
 	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsCreate));
 	let task_id = task.id();
-	let (instances, backups, bus) = (state.instances.clone(), state.backups.clone(), state.bus.clone());
+	let (instances, backups, databases, bus) =
+		(state.instances.clone(), state.backups.clone(), state.databases.clone(), state.bus.clone());
 	tokio::spawn(async move {
-		let _ = backup_now(&instances, &backups, &bus, &task, instance, MANUAL_LABEL).await;
+		let _ = backup_now(&instances, &backups, &databases, &bus, &task, instance, MANUAL_LABEL).await;
 	});
 	Ok(HttpResponse::Accepted().json(BackupStarted { task_id }))
 }

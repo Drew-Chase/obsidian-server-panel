@@ -6,6 +6,7 @@ use obsidian_activity::{Action as Activity, ActivityLog, Actor, NewActivity};
 use obsidian_backups::{BackupStore, SnapshotInfo};
 use obsidian_common::{CommonError, EventBus, InstanceId, Result, TaskHandle, TaskRegistry};
 use obsidian_content::ContentManager;
+use obsidian_databases::DatabaseManager;
 use obsidian_instances::{InstanceManager, Operation};
 use obsidian_runner::RunState;
 use obsidian_scheduler::{Action, ActionExecutor, Step};
@@ -20,6 +21,7 @@ fn backups_topic(instance: InstanceId) -> String {
 pub struct ScheduleExecutor {
 	instances: Arc<InstanceManager>,
 	backups: Arc<BackupStore>,
+	databases: Arc<DatabaseManager>,
 	content: Arc<ContentManager>,
 	tasks: TaskRegistry,
 	bus: EventBus,
@@ -30,12 +32,13 @@ impl ScheduleExecutor {
 	pub fn new(
 		instances: Arc<InstanceManager>,
 		backups: Arc<BackupStore>,
+		databases: Arc<DatabaseManager>,
 		content: Arc<ContentManager>,
 		tasks: TaskRegistry,
 		bus: EventBus,
 		activity: ActivityLog,
 	) -> Self {
-		Self { instances, backups, content, tasks, bus, activity }
+		Self { instances, backups, databases, content, tasks, bus, activity }
 	}
 
 	async fn update_content(&self, instance: InstanceId) -> Result<()> {
@@ -52,7 +55,7 @@ impl ScheduleExecutor {
 		match &step.action {
 			Action::Backup => {
 				let task = self.tasks.create("backup", format!("Scheduled backup of instance {instance_id}"), None);
-				backup_now(&self.instances, &self.backups, &self.bus, &task, instance_id, SCHEDULED_LABEL).await.map(drop)
+				backup_now(&self.instances, &self.backups, &self.databases, &self.bus, &task, instance_id, SCHEDULED_LABEL).await.map(drop)
 			}
 			Action::Restart { countdown_secs } => {
 				warn_before_restart(&self.instances, instance_id, countdown_secs).await?;
@@ -99,6 +102,7 @@ fn activity_for(action: &Action) -> Activity {
 pub async fn backup_now(
 	instances: &InstanceManager,
 	backups: &BackupStore,
+	databases: &DatabaseManager,
 	bus: &EventBus,
 	task: &TaskHandle,
 	instance_id: InstanceId,
@@ -106,7 +110,7 @@ pub async fn backup_now(
 ) -> Result<SnapshotInfo> {
 	let outcome = {
 		let _exclusive = backups.exclusive(instance_id).await;
-		run_backup(instances, backups, task, instance_id, label).await
+		run_backup(instances, backups, databases, task, instance_id, label).await
 	};
 	match &outcome {
 		Ok(info) => {
@@ -161,6 +165,7 @@ pub async fn is_live(instances: &InstanceManager, instance_id: InstanceId) -> Re
 async fn run_backup(
 	instances: &InstanceManager,
 	backups: &BackupStore,
+	databases: &DatabaseManager,
 	task: &TaskHandle,
 	instance_id: InstanceId,
 	label: &str,
@@ -168,6 +173,7 @@ async fn run_backup(
 	let _operation = instances.begin_operation(instance_id, Operation::Backup)?;
 	let live = is_live(instances, instance_id).await?;
 	let info = async {
+		dump_databases(databases, task, instance_id).await?;
 		if live {
 			instances.pause_saves(instance_id).await?;
 		}
@@ -204,4 +210,15 @@ async fn warn_before_restart(instances: &InstanceManager, instance_id: InstanceI
 fn countdown_label(seconds: u32) -> String {
 	let (value, unit) = if seconds >= 60 && seconds.is_multiple_of(60) { (seconds / 60, "minute") } else { (seconds, "second") };
 	if value == 1 { format!("{value} {unit}") } else { format!("{value} {unit}s") }
+}
+
+async fn dump_databases(databases: &DatabaseManager, task: &TaskHandle, instance_id: InstanceId) -> Result<()> {
+	task.progress(0.0, "Dumping databases");
+	match task.cancellable(databases.dump_all(instance_id)).await {
+		Ok(skipped) if skipped.is_empty() => {}
+		Ok(skipped) => tracing::warn!(instance = instance_id, skipped = ?skipped, "databases left out of a backup"),
+		Err(CommonError::Cancelled) => return Err(CommonError::Cancelled),
+		Err(error) => tracing::warn!(%error, instance = instance_id, "databases left out of a backup"),
+	}
+	Ok(())
 }

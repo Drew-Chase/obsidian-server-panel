@@ -10,7 +10,7 @@ use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
 use tokio::sync::broadcast;
 
-use crate::hooks::{CrashHook, PreStartHook};
+use crate::hooks::{CrashHook, DeleteHook, PreStartHook};
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
 use crate::operation::{Operation, OperationLock, Operations};
@@ -46,6 +46,7 @@ pub struct InstanceManager {
 	pub(crate) restarts: Restarts,
 	pub(crate) pre_start: Arc<OnceLock<Arc<dyn PreStartHook>>>,
 	pub(crate) on_crash: Arc<OnceLock<Arc<dyn CrashHook>>>,
+	pub(crate) on_delete: Arc<OnceLock<Arc<dyn DeleteHook>>>,
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
 	pub(crate) replay_filter: Arc<OnceLock<ReplayFilter>>,
 	pub(crate) mojang: Arc<Mojang>,
@@ -74,6 +75,7 @@ impl InstanceManager {
 			restarts: Restarts::default(),
 			pre_start: Arc::default(),
 			on_crash: Arc::default(),
+			on_delete: Arc::default(),
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
 			replay_filter: Arc::new(OnceLock::new()),
 			mojang: Arc::default(),
@@ -86,6 +88,10 @@ impl InstanceManager {
 
 	pub fn set_crash_hook(&self, hook: Arc<dyn CrashHook>) {
 		let _ = self.on_crash.set(hook);
+	}
+
+	pub fn set_delete_hook(&self, hook: Arc<dyn DeleteHook>) {
+		let _ = self.on_delete.set(hook);
 	}
 
 	/// Every console line of every instance, before filtering. Lines arrive in the order the server printed them.
@@ -330,6 +336,9 @@ impl InstanceManager {
 	pub async fn delete(&self, id: InstanceId) -> Result<()> {
 		let _deleting = self.begin_operation(id, Operation::Deletion)?;
 		let instance = self.get(id).await?;
+		if let Some(hook) = self.on_delete.get() {
+			hook.before_delete(&instance).await;
+		}
 		sqlx::query("DELETE FROM instances WHERE id = ?").bind(id).execute(self.db.pool()).await?;
 		self.live().remove(&id);
 		let _ = tokio::fs::remove_file(obsidian_runner::RunnerConfig::path(&self.paths, id)).await;

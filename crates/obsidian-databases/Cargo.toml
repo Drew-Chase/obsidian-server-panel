@@ -1,0 +1,22 @@
+[package]
+name = "obsidian-databases"
+version = "0.0.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+chrono = { workspace = true }
+obsidian-auth = { workspace = true }
+obsidian-common = { workspace = true }
+obsidian-db = { workspace = true }
+percent-encoding = "2"
+rand = { workspace = true }
+serde = { workspace = true }
+sqlx = { workspace = true, features = ["mysql", "mysql-rsa", "tls-rustls-aws-lc-rs"] }
+tempfile = "3"
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = "2"
+utoipa = { workspace = true }
+

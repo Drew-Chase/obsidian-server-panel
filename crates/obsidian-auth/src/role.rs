@@ -58,7 +58,8 @@ impl Role {
 			| Permission::BACKUPS_RESTORE
 			| Permission::BACKUPS_DELETE
 			| Permission::SCHEDULES_MANAGE
-			| Permission::SETTINGS_EDIT;
+			| Permission::SETTINGS_EDIT
+			| Permission::DATABASES_MANAGE;
 		match self {
 			Self::Viewer => viewer,
 			Self::Operator => operator,

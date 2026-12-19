@@ -38,6 +38,7 @@ impl ResponseError for ApiError {
 			Self::Common(CommonError::Forbidden(_)) => StatusCode::FORBIDDEN,
 			Self::Common(CommonError::Conflict(_) | CommonError::Cancelled) => StatusCode::CONFLICT,
 			Self::Common(CommonError::NotImplemented(_)) => StatusCode::NOT_IMPLEMENTED,
+			Self::Common(CommonError::Unavailable(_)) => StatusCode::BAD_GATEWAY,
 			Self::Common(_) => StatusCode::INTERNAL_SERVER_ERROR,
 		}
 	}

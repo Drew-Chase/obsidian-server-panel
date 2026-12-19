@@ -43,6 +43,10 @@ pub struct Config {
 	pub backups_dir: Option<PathBuf>,
 	/// Environment override for how many days activity entries are kept. `None` defers to the settings table.
 	pub activity_retention_days: Option<u32>,
+	/// `mysql://user:password@host:port` of a host servers get databases on, read-only in the panel.
+	pub database_host: Option<String>,
+	/// Environment override for how many databases a server may have. `None` defers to the settings table.
+	pub database_limit: Option<u32>,
 }
 
 impl Default for Config {
@@ -63,6 +67,8 @@ impl Default for Config {
 			stop_grace_secs: None,
 			backups_dir: None,
 			activity_retention_days: None,
+			database_host: None,
+			database_limit: None,
 		}
 	}
 }
@@ -190,6 +196,8 @@ mod tests {
 			jail.set_env("OBSIDIAN_STOP_GRACE_SECS", "120");
 			jail.set_env("OBSIDIAN_BACKUPS_DIR", "/srv/backups");
 			jail.set_env("OBSIDIAN_ACTIVITY_RETENTION_DAYS", "30");
+			jail.set_env("OBSIDIAN_DATABASE_HOST", "mysql://root:secret@127.0.0.1:3306");
+			jail.set_env("OBSIDIAN_DATABASE_LIMIT", "4");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -205,6 +213,8 @@ mod tests {
 			assert_eq!(config.stop_grace_secs, Some(120));
 			assert_eq!(config.backups_dir, Some(PathBuf::from("/srv/backups")));
 			assert_eq!(config.activity_retention_days, Some(30));
+			assert_eq!(config.database_host.as_deref(), Some("mysql://root:secret@127.0.0.1:3306"));
+			assert_eq!(config.database_limit, Some(4));
 			Ok(())
 		});
 	}

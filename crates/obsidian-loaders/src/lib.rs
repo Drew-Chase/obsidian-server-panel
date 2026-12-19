@@ -125,6 +125,7 @@ pub fn unshare_error(error: Arc<CommonError>) -> CommonError {
 		CommonError::Invalid(message) => CommonError::Invalid(message.clone()),
 		CommonError::Conflict(message) => CommonError::Conflict(message.clone()),
 		CommonError::NotImplemented(message) => CommonError::NotImplemented(message.clone()),
+		CommonError::Unavailable(message) => CommonError::Unavailable(message.clone()),
 		other => CommonError::Other(other.to_string()),
 	})
 }

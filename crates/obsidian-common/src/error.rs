@@ -14,6 +14,9 @@ pub enum CommonError {
 	Cancelled,
 	#[error("not implemented: {0}")]
 	NotImplemented(String),
+	/// A service the panel depends on, such as a database host, failed or could not be reached.
+	#[error("{0}")]
+	Unavailable(String),
 	#[error(transparent)]
 	Io(#[from] std::io::Error),
 	#[error(transparent)]

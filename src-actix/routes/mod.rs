@@ -9,6 +9,7 @@ pub mod content_updates;
 pub mod resource_packs;
 pub mod database;
 pub mod deleted_backups;
+pub mod databases;
 pub mod files;
 pub mod health;
 pub mod imports;
@@ -50,6 +51,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(java::configure)
 			.configure(system::configure)
 			.configure(database::configure)
+			.configure(databases::configure)
 			.configure(loaders::configure)
 			.configure(instances::configure)
 			.configure(files::configure)

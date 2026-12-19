@@ -53,6 +53,7 @@ obsidian-migration = { path = "crates/obsidian-migration" }
 obsidian-maps = { path = "crates/obsidian-maps" }
 obsidian-worldmap = { path = "crates/obsidian-worldmap" }
 obsidian-worldmap-service = { path = "crates/obsidian-worldmap-service" }
+obsidian-databases = { path = "crates/obsidian-databases" }
 
 actix-web = "4.20"
 actix-files = "0.7"
@@ -156,6 +157,7 @@ obsidian-net = { workspace = true }
 obsidian-sftp = { workspace = true }
 obsidian-migration = { workspace = true }
 obsidian-activity = { workspace = true }
+obsidian-databases = { workspace = true }
 actix-web = { workspace = true }
 actix-files = { workspace = true }
 actix-governor = { workspace = true }
