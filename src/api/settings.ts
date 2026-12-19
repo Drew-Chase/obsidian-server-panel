@@ -33,6 +33,8 @@ export interface SettingsView {
   activity_retention_source: "env" | "panel" | null;
   two_factor_policy: TwoFactorPolicy;
   two_factor_policy_source: "env" | "panel" | null;
+  metrics_enabled: boolean;
+  metrics_enabled_source: "env" | "panel" | null;
 }
 
 export interface SmtpInput {
@@ -52,6 +54,7 @@ export interface SettingsUpdateInput {
   smtp?: SmtpInput;
   activity_retention_days?: number;
   two_factor_policy?: TwoFactorPolicy;
+  metrics_enabled?: boolean;
 }
 
 export const settingsKey = ["settings"] as const;

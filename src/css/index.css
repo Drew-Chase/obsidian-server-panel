@@ -374,3 +374,31 @@
 [data-entering="true"] {
   animation: none !important;
 }
+
+.obsidian-chart .u-legend {
+  margin-top: 6px;
+  padding: 0;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.obsidian-chart .u-legend th {
+  font-weight: 500;
+}
+
+.obsidian-chart .u-legend .u-value {
+  color: var(--ink-1);
+}
+
+.obsidian-chart .u-legend .u-marker {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.obsidian-chart .u-cursor-x,
+.obsidian-chart .u-cursor-y {
+  border-color: var(--line-strong);
+}

@@ -22,11 +22,13 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
   const [upnp, setUpnp] = useState(settings.upnp_default);
   const [publicUrl, setPublicUrl] = useState(settings.public_url ?? "");
   const [stopTimeout, setStopTimeout] = useState(String(settings.stop_timeout_secs));
+  const [metrics, setMetrics] = useState(settings.metrics_enabled);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const urlLocked = settings.public_url_source === "config";
   const upnpLocked = settings.upnp_default_source === "env";
   const stopLocked = settings.stop_timeout_source === "env";
+  const metricsLocked = settings.metrics_enabled_source === "env";
   const options = timezoneOptions(settings.timezone);
   const stopSecs = Number(stopTimeout);
   const exceedsGrace =
@@ -46,6 +48,7 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
         ...(upnpLocked ? {} : { upnp_default: upnp }),
         ...(urlLocked ? {} : { public_url: publicUrl.trim() }),
         ...(stopLocked ? {} : { stop_timeout_secs: stopSecs }),
+        ...(metricsLocked ? {} : { metrics_enabled: metrics }),
       },
       {
         onSuccess: () => setSaved(true),
@@ -110,6 +113,17 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
             {stopSecs + (settings.stop_grace_secs ?? 0) - (settings.max_stop_timeout_secs ?? 0)} seconds.
           </p>
         )}
+        <SwitchRow
+          label="Serve Prometheus metrics"
+          description={
+            metricsLocked
+              ? "Set by the environment or config file, so it is read-only here."
+              : "Answers scrapes at /api/v1/metrics. Use an API token as the bearer credential; it sees the servers its owner can read the console of."
+          }
+          isSelected={metrics}
+          onChange={setMetrics}
+          isDisabled={metricsLocked}
+        />
         <Feedback error={error} saved={saved ? "Settings saved." : null} />
         <PrimaryButton type="submit" isPending={update.isPending}>
           Save settings

@@ -6,18 +6,20 @@ import { ConsoleView } from "../../../components/instance/console/ConsoleView";
 import { LogsPanel } from "../../../components/instance/logbook/LogsPanel";
 import { isActive, isRunning } from "../../../components/instance/status";
 import { StatusChip } from "../../../components/instance/InstanceChips";
+import { HistoryPanel } from "../../../components/instance/stats/HistoryPanel";
 import { StatsStrip } from "../../../components/instance/stats/StatsStrip";
 import { useStatsHistory } from "../../../components/instance/stats/useStatsHistory";
 import { consoleKey, useConsoleBacklog, useInstance, useSendCommand } from "../../../api/instances";
 import { useLiveConsole } from "../../../api/instanceLive";
 import { GhostButton } from "../../../components/ui/GhostButton";
-import { SectionTabs } from "../../../components/ui/SectionTabs";
+import { SectionTabs, type SectionTab } from "../../../components/ui/SectionTabs";
 import { PlayersPanels } from "./PlayersTab";
 
-type ConsoleMode = "live" | "logs";
+type ConsoleMode = "live" | "history" | "logs";
 
-const VIEWS: { id: ConsoleMode; label: string }[] = [
+const VIEWS: SectionTab<ConsoleMode>[] = [
   { id: "live", label: "Live" },
+  { id: "history", label: "History" },
   { id: "logs", label: "Past logs" },
 ];
 
@@ -30,12 +32,13 @@ export function ConsoleTab() {
   const send = useSendCommand(id);
   useLiveConsole(id);
 
-  const view: ConsoleMode = params.get("view") === "logs" ? "logs" : "live";
+  const requested = params.get("view");
+  const view: ConsoleMode = requested === "logs" || requested === "history" ? requested : "live";
   const changeView = (next: ConsoleMode) =>
     setParams(
       (current) => {
         const updated = new URLSearchParams(current);
-        if (next === "logs") updated.set("view", "logs");
+        if (next !== "live") updated.set("view", next);
         else updated.delete("view");
         return updated;
       },
@@ -46,7 +49,7 @@ export function ConsoleTab() {
   const status = instance.data?.status;
   const active = status ? isActive(status) : false;
   const running = status ? isRunning(status) : false;
-  const history = useStatsHistory(id, running);
+  const live = useStatsHistory(id, running);
 
   return (
     <div className="grid grid-cols-1 min-h-[30rem] flex-none items-stretch gap-5 px-4 sm:px-8 pb-8 xl:h-[calc(100dvh_-_var(--instance-top-h,0px)_-_1.5rem)] xl:grid-rows-1 xl:grid-cols-[20rem_minmax(0,1fr)]">
@@ -71,13 +74,15 @@ export function ConsoleTab() {
         </div>
         {view === "logs" ? (
           <LogsPanel instanceId={id} />
+        ) : view === "history" ? (
+          <HistoryPanel id={id} memoryMaxMb={instance.data?.memory_max_mb ?? 0} />
         ) : (
           <>
             <StatsStrip
               running={running}
-              stats={history.stats}
-              cpu={history.cpu}
-              memory={history.memory}
+              stats={live.stats}
+              cpu={live.cpu}
+              memory={live.memory}
               memoryMaxMb={instance.data?.memory_max_mb ?? 0}
               loader={instance.data?.loader ?? "vanilla"}
             />
