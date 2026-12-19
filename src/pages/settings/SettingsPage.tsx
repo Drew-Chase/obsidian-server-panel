@@ -9,6 +9,7 @@ import { AccountSettings } from "./AccountSettings";
 import { ActivitySettings } from "./ActivitySettings";
 import { BackupSettings } from "./BackupSettings";
 import { DatabaseSettings } from "./DatabaseSettings";
+import { DatabaseHostsSettings } from "./DatabaseHostsSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { JavaSettings } from "./JavaSettings";
 import { SmtpSettings } from "./SmtpSettings";
@@ -30,11 +31,12 @@ const SECTIONS: Record<string, Section> = {
 const UPDATES_SECTION: Section = { label: "Updates", component: UpdateSettings };
 const DATABASE_SECTION: Section = { label: "Database", component: DatabaseSettings };
 const BACKUPS_SECTION: Section = { label: "Backups", component: BackupSettings };
+const DATABASE_HOSTS_SECTION: Section = { label: "Database hosts", component: DatabaseHostsSettings };
 const USERS_SECTION: Section = { label: "Users", component: UsersSettings };
 const ACTIVITY_SECTION: Section = { label: "Activity", component: ActivitySettings };
 const ACCOUNT_SECTION: Section = { label: "Account", component: AccountSettings };
 
-const ADMIN_ONLY_KEYS = ["updates", "users", "activity", "backups", "database"];
+const ADMIN_ONLY_KEYS = ["updates", "users", "activity", "backups", "database", "database-hosts"];
 const DEFAULT_SECTION = "general";
 
 export function SettingsPage() {
@@ -51,7 +53,13 @@ export function SettingsPage() {
       ...SECTIONS,
       ...(showUpdates ? { updates: UPDATES_SECTION } : {}),
       ...(isAdmin
-        ? { users: USERS_SECTION, activity: ACTIVITY_SECTION, backups: BACKUPS_SECTION, database: DATABASE_SECTION }
+        ? {
+            users: USERS_SECTION,
+            activity: ACTIVITY_SECTION,
+            backups: BACKUPS_SECTION,
+            database: DATABASE_SECTION,
+            "database-hosts": DATABASE_HOSTS_SECTION,
+          }
         : {}),
       account: ACCOUNT_SECTION,
     }),

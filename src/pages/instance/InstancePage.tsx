@@ -2,6 +2,7 @@ import { cn } from "@heroui/react";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, Navigate, useParams } from "react-router";
 import { ApiError } from "../../api/client";
+import { useInstanceDatabases } from "../../api/databases";
 import { hasPermission, isInstanceId, useInstance, type InstancePermission } from "../../api/instances";
 import { useLiveInstances } from "../../api/instanceLive";
 import { useMaps } from "../../api/maps";
@@ -14,6 +15,7 @@ import { ActivityTab } from "./tabs/ActivityTab";
 import { BackupsAndSchedulesTab } from "./tabs/BackupsAndSchedulesTab";
 import { ConsoleTab } from "./tabs/ConsoleTab";
 import { ContentTab } from "./tabs/ContentTab";
+import { DatabasesTab } from "./tabs/DatabasesTab";
 import { MapTab } from "./tabs/MapTab";
 import { PropertiesTab } from "./tabs/PropertiesTab";
 import { SettingsTab } from "./tabs/SettingsTab";
@@ -29,6 +31,7 @@ const TABS: Record<string, TabEntry> = {
   map: { label: "Map", permission: "map.view", component: MapTab },
   content: { label: "Content", permission: "files.read", component: ContentTab },
   backups: { label: "Backups & schedules", permission: "backups.download", component: BackupsAndSchedulesTab },
+  databases: { label: "Databases", permission: "databases.manage", component: DatabasesTab },
   properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab },
   activity: { label: "Activity", permission: "activity.read", component: ActivityTab },
   settings: { label: "Settings", permission: "settings.edit", component: SettingsTab },
@@ -45,6 +48,8 @@ export function InstancePage() {
   const maps = useMaps(id, validId);
   const canViewMap = instance.data !== undefined && hasPermission(instance.data, "map.view");
   const worldMap = useWorldMapStatus(id, validId && canViewMap);
+  const canManageDatabases = instance.data !== undefined && hasPermission(instance.data, "databases.manage");
+  const databases = useInstanceDatabases(id, validId && canManageDatabases);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [tabContent, setTabContent] = useState<HTMLDivElement | null>(null);
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
@@ -87,8 +92,14 @@ export function InstancePage() {
     (canViewMap && worldMap.isPending) ||
     worldMap.data?.enabled === true ||
     (maps.data ?? []).some((map) => map.settings.enabled);
+  const databasesTabShown =
+    databases.isPending ||
+    databases.isError ||
+    (databases.data?.hosts.length ?? 0) > 0 ||
+    (databases.data?.databases.length ?? 0) > 0;
   const visibleTabs = Object.entries(TABS).filter(
-    ([key, entry]) => hasPermission(view, entry.permission) && (key !== "map" || mapTabShown),
+    ([key, entry]) =>
+      hasPermission(view, entry.permission) && (key !== "map" || mapTabShown) && (key !== "databases" || databasesTabShown),
   );
   const active = visibleTabs.find(([key]) => key === tab)?.[1];
   if (!active) {
