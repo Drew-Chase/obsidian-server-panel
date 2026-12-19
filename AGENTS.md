@@ -233,12 +233,22 @@ Examples of what to record:
     sign-in code confirms the address too.
   - Duplicates the migration resolved are kept in `account_conflicts` and
     reported once at boot (`announce_account_conflicts` in `src-actix/lib.rs`).
+- **Port allocation:** `obsidian-instances/src/ports/` and the
+  `port_allocations` table (primary key `port, protocol`) hold every port:
+  game, RCON and web map ports per server, plus the panel and SFTP listeners,
+  which `reserve_system_ports` records at boot and which win over a server on
+  the same port. A claim reads before it writes, so a transaction around one
+  starts with `BEGIN_WRITE` (`BEGIN IMMEDIATE`); a deferred one can fail with
+  `SQLITE_BUSY` on the lock upgrade. Map plugins write their own configs, so
+  `InstanceManager::maps` records map ports whenever it detects them and
+  reports a clash as `port_conflict`. Hand-picked and automatic ports are
+  bound once on the host before they are assigned.
 - **RCON and the tick probe:**
   - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
     `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites
     them before every launch, and the Properties PUT keeps the stored values.
   - RCON ports come from `obsidian_rcon::RCON_PORTS` (25600–25699).
-    `ports.rs` keeps game and map ports out of that range, and
+    `ports/` keeps game and map ports out of that range, and
     `UpnpManager::map` refuses it.
   - `rcon.password` is redacted on every read path: Properties, file read,
     download, zip, and backup download. SFTP refuses to read
