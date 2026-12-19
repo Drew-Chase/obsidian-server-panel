@@ -41,12 +41,9 @@ impl ContentManager {
 				return Err(CommonError::Invalid("this content is not installed as a file".into()));
 			}
 		};
-		let download = self.fetch_version(provider, project_id, version_id, task).await?;
+		let mut download = self.fetch_version(provider, project_id, version_id, task).await?;
 		if kind == Kind::DataPack {
-			let checked = download.bytes.clone();
-			tokio::task::spawn_blocking(move || super::datapacks::require_pack(&checked))
-				.await
-				.map_err(|error| CommonError::Other(error.to_string()))??;
+			download.bytes = super::datapacks::checked_pack(std::mem::take(&mut download.bytes)).await?;
 		}
 		let record = NewRecord {
 			instance_id,
@@ -196,6 +193,11 @@ pub(crate) fn verify_checksums(bytes: &[u8], sha1: Option<&str>, sha256: Option<
 }
 
 pub(crate) async fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+	let mut twin = path.as_os_str().to_owned();
+	twin.push(store::DISABLED_SUFFIX);
+	if tokio::fs::try_exists(&twin).await? {
+		return Err(CommonError::Conflict(format!("'{}' already exists on disk, disabled", path.display())));
+	}
 	if let Some(parent) = path.parent() {
 		ensure_room(parent, bytes.len() as u64, "this file")?;
 		tokio::fs::create_dir_all(parent).await?;

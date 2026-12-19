@@ -219,3 +219,15 @@ async fn other_worlds_are_managed_as_raw_files() {
 	manager.remove_datapack(true, id, "lobby", "extra.zip").await.unwrap();
 	assert!(manager.datapacks(false, id, "lobby").await.unwrap().packs.is_empty());
 }
+
+#[tokio::test]
+async fn a_pack_with_a_disabled_twin_is_refused() {
+	let (manager, id, root, _guard) = fixture().await;
+	std::fs::create_dir_all(root.join("lobby/datapacks")).unwrap();
+	std::fs::write(root.join("lobby/level.dat"), b"x").unwrap();
+	for world in ["world", "lobby"] {
+		std::fs::write(root.join(world).join("datapacks/a.zip.disabled"), pack_zip(r#""x""#)).unwrap();
+		assert!(manager.upload_datapack(id, world, "a.zip", pack_zip(r#""x""#)).await.is_err());
+		assert!(!root.join(world).join("datapacks/a.zip").exists());
+	}
+}

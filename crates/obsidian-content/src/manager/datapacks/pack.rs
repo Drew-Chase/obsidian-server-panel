@@ -91,7 +91,7 @@ fn mcmeta_of<R: std::io::Read + std::io::Seek>(archive: &mut ZipArchive<R>) -> O
 	serde_json::from_reader(std::io::Read::take(entry, MCMETA_LIMIT)).ok()
 }
 
-pub(crate) fn require_pack(bytes: &[u8]) -> Result<()> {
+pub(super) fn require_pack(bytes: &[u8]) -> Result<()> {
 	let mut archive = crate::archive::open(bytes)?;
 	if archive.by_name(PACK_MCMETA).is_err() {
 		return Err(CommonError::Invalid(

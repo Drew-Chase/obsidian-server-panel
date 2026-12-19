@@ -18,7 +18,7 @@ use crate::platform::{Kind, Platform};
 use level::{LEVEL_DAT, PackLists};
 use pack::DiskPack;
 
-pub(crate) use pack::require_pack;
+use pack::require_pack;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct WorldInfo {
@@ -65,6 +65,10 @@ async fn blocking<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + '
 	tokio::task::spawn_blocking(task)
 		.await
 		.map_err(|error| CommonError::Other(error.to_string()))?
+}
+
+pub(crate) async fn checked_pack(bytes: Vec<u8>) -> Result<Vec<u8>> {
+	blocking(move || require_pack(&bytes).map(|()| bytes)).await
 }
 
 impl ContentManager {
@@ -185,8 +189,7 @@ impl ContentManager {
 	pub async fn upload_datapack(&self, instance_id: i64, world: &str, filename: &str, bytes: Vec<u8>) -> Result<()> {
 		let resolved = self.resolve_world(instance_id, world).await?;
 		let name = content_filename(Kind::DataPack, filename)?.to_owned();
-		let checked = bytes.clone();
-		blocking(move || require_pack(&checked)).await?;
+		let bytes = checked_pack(bytes).await?;
 		self.add_datapack_file(instance_id, &resolved, &name, &bytes).await?;
 		if resolved.current {
 			self.spawn_auto_link(instance_id);
@@ -212,8 +215,7 @@ impl ContentManager {
 		let task = self.tasks.create("content.datapack", format!("Installing {project_id}"), owner);
 		let outcome = async {
 			let (version, bytes) = self.download_verified(provider.as_ref(), project_id, version_id, &task).await?;
-			let checked = bytes.clone();
-			blocking(move || require_pack(&checked)).await?;
+			let bytes = checked_pack(bytes).await?;
 			let name = content_filename(Kind::DataPack, &version.file_name)?.to_owned();
 			self.add_datapack_file(instance_id, &resolved, &name, &bytes).await
 		}
