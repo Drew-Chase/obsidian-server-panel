@@ -219,6 +219,7 @@ Examples of what to record:
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
+- **Mail failures:** `src-actix/email.rs` returns `MailError`, whose message names the SMTP server and carries its reply, and the settings test shows it as a 400. A new-IP login whose code email fails goes through `AuthService::login_without_email`, which behaves like a panel without SMTP and tells the user and admins. A failed password reset email only notifies admins, because the requester must not learn whether the address exists. SMTP calls time out after 15 s.
 - **Access log:** `src-actix/lib.rs` excludes `/map/<kind>/t/` from
   `middleware::Logger`, because the map proxy's token sits in the path. Exclude
   any new route that carries a secret in its path the same way.

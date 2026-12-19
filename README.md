@@ -447,6 +447,18 @@ emailed codes when they sign in from a new IP. Without it, a login from a new
 IP is allowed and the user and admins get an in-panel security notification,
 unless the user has TOTP enabled.
 
+If SMTP is configured but the mail server fails (it is down, or refuses the
+credentials), the panel does not lock anyone out. A sign-in from a new IP that
+needed an emailed code is allowed as if SMTP were off: the address is trusted,
+the user gets a security notification, and every admin gets a "Sign-in email
+failed" notification with the mail server's reason. Accounts with TOTP are
+unaffected, because they never use email. A failed password reset email is not
+shown to the requester, so the answer cannot reveal which addresses have an
+account; admins get a "Password reset email failed" notification instead.
+**Send test email** in Settings shows the mail server's own error, such as a
+refused login, an unreachable host or a TLS mismatch. Connections to the mail
+server time out after 15 seconds.
+
 ### config.toml
 
 The same settings, in `config.toml` inside the data directory:
