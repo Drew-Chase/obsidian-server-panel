@@ -61,12 +61,14 @@ async-trait = "0.1"
 argon2 = "0.6"
 bitflags = { version = "2", features = ["serde"] }
 blake3 = "1"
+bytesize = "2"
 chacha20poly1305 = { version = "0.11", features = ["alloc", "getrandom"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 color-eyre = { version = "0.6", features = ["tracing-error", "track-caller"] }
 figment = { version = "0.10", features = ["env", "toml"] }
+fs4 = "1"
 hex = "0.4"
 hocon = { version = "0.9", default-features = false }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
@@ -164,6 +166,7 @@ chrono = { workspace = true }
 clap = { workspace = true }
 color-eyre = { workspace = true }
 figment = { workspace = true }
+fs4 = "1"
 include_dir = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -195,6 +198,7 @@ windows-service = { workspace = true, optional = true }
 
 [dev-dependencies]
 figment = { workspace = true, features = ["test"] }
+fs4 = "1"
 
 [build-dependencies]
 chrono = { workspace = true }

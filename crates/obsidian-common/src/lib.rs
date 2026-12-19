@@ -1,13 +1,16 @@
 mod cancel;
 mod child_env;
 mod demand;
+pub mod disk;
 mod discard;
 mod error;
 mod events;
 mod ids;
 mod loader;
 mod paths;
+mod progress;
 mod tasks;
+pub mod unpack;
 
 pub use child_env::{installer_env, server_env};
 pub use demand::{DemandLease, TopicDemand};
@@ -17,4 +20,5 @@ pub use events::{Event, EventBus};
 pub use ids::{InstanceId, UserId};
 pub use loader::Loader;
 pub use paths::Paths;
+pub use progress::ByteProgress;
 pub use tasks::{TaskHandle, TaskRecord, TaskRegistry, TaskStatus};
