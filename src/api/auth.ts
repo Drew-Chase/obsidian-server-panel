@@ -49,6 +49,19 @@ export interface ApiTokenInfo {
   created_at: string;
   expires_at: string | null;
   last_used_at: string | null;
+  last_used_ip: string | null;
+  permissions: string[] | null;
+  instance_ids: number[] | null;
+  allowed_ips: string[];
+}
+
+export interface ApiTokenRequest {
+  name: string;
+  expires_in_days?: number | null;
+  expires_at?: string | null;
+  permissions?: string[] | null;
+  instance_ids?: number[] | null;
+  allowed_ips?: string[];
 }
 
 export interface NewApiToken extends ApiTokenInfo {
@@ -205,8 +218,7 @@ export function useApiTokens() {
 export function useCreateApiToken() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; expires_in_days: number | null }) =>
-      api.post<NewApiToken>("/account/tokens", body),
+    mutationFn: (body: ApiTokenRequest) => api.post<NewApiToken>("/account/tokens", body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: tokensKey }),
   });
 }
