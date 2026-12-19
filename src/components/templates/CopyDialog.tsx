@@ -19,6 +19,8 @@ interface CopyDialogProps {
   error: string | null;
   onConfirm: () => void;
   onClose: () => void;
+  /** Leaves only the confirm button, for a dialog whose work is done. */
+  finished?: boolean;
   children: ReactNode;
 }
 
@@ -34,6 +36,7 @@ export function CopyDialog({
   error,
   onConfirm,
   onClose,
+  finished,
   children,
 }: CopyDialogProps) {
   const running = taskId !== null;
@@ -73,7 +76,7 @@ export function CopyDialog({
             )}
           </Modal.Body>
           <Modal.Footer className="flex justify-end gap-2">
-            <GhostButton onPress={onClose}>{running ? "Close" : "Cancel"}</GhostButton>
+            {!finished && <GhostButton onPress={onClose}>{running ? "Close" : "Cancel"}</GhostButton>}
             {!running && (
               <PrimaryButton isDisabled={!canConfirm || isPending} isPending={isPending} onPress={onConfirm}>
                 {confirmLabel}

@@ -44,6 +44,7 @@ export function SaveTemplateDialog({ view, onClose }: { view: InstanceView; onCl
       error={save.error?.message ?? null}
       onConfirm={saved ? onClose : start}
       onClose={onClose}
+      finished={saved}
     >
       {saved ? (
         <p className="text-sm text-ink-2">
