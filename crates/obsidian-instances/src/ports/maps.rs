@@ -18,6 +18,11 @@ impl InstanceManager {
 				continue;
 			};
 			let port = map.settings.port;
+			if let Err(CommonError::Invalid(reason)) = super::validate(port) {
+				table::release(&mut conn, owner).await?;
+				map.port_conflict = Some(format!("port {port} cannot be used: {reason}"));
+				continue;
+			}
 			if let Err(holder) = table::claim(&mut conn, owner, port, Protocol::Tcp).await? {
 				map.port_conflict = Some(format!("port {port} is also used by {}", holder.describe(Some(id))));
 			}
