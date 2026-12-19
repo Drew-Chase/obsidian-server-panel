@@ -12,9 +12,9 @@ import { SwitchRow } from "../../components/ui/SwitchRow";
 import { errorMessage } from "../account/errorMessage";
 import { formatRange, parseRange, sameRange, useSetPortRange, useUserPorts, type PortMove } from "../../api/ports";
 import { PortMoves, PortRangeField } from "./PortRangeField";
+import { SuspendAccount } from "./SuspendAccount";
 
 const UNLIMITED: BackupLimits = { max_count: null, max_bytes: null };
-import { SuspendAccount } from "./SuspendAccount";
 
 interface UserDialogProps {
   state: UseOverlayStateReturn;
