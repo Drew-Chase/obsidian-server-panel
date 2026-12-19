@@ -52,6 +52,22 @@ impl InstanceManager {
 		running.unwrap_or_else(|| self.is_hosted() && supported(loader, mc_version))
 	}
 
+	/// What a server reattached after a panel restart was launched with, read back from its config, since it may have
+	/// started before hosted mode or before its proxy links changed.
+	pub(crate) async fn configured_proxy_protocol(&self, instance: &Instance) -> bool {
+		if !self.is_hosted() || !supported(instance.loader, &instance.mc_version) {
+			return false;
+		}
+		let file = match instance.loader {
+			Loader::Velocity => velocity::CONFIG,
+			_ => PAPER_GLOBAL,
+		};
+		let Ok(text) = tokio::fs::read_to_string(instance.directory.join(file)).await else {
+			return false;
+		};
+		enabled_in(instance.loader, &text)
+	}
+
 	/// Writes the setting before a launch. Outside hosted mode the files are left as the owner set them.
 	pub(crate) async fn write_proxy_protocol(&self, instance: &Instance) -> Result<bool> {
 		if !self.is_hosted() || !supported(instance.loader, &instance.mc_version) {
@@ -69,6 +85,24 @@ impl InstanceManager {
 			}
 		}
 		Ok(wanted)
+	}
+}
+
+fn enabled_in(loader: Loader, text: &str) -> bool {
+	match loader {
+		Loader::Velocity => text
+			.parse::<Document>()
+			.ok()
+			.and_then(|doc| doc.get(VELOCITY_SECTION)?.get(VELOCITY_KEY)?.as_bool())
+			.unwrap_or(false),
+		_ => {
+			let mut enabled = false;
+			let _ = yaml::edit(text, PAPER_GLOBAL, |config| {
+				enabled = config.get(PAPER_KEY).is_some_and(|value| value == "true");
+				Ok(())
+			});
+			enabled
+		}
 	}
 }
 
@@ -106,6 +140,15 @@ mod tests {
 		assert_eq!(doc["advanced"]["haproxy-protocol"].as_bool(), Some(true));
 		assert_eq!(doc["advanced"]["compression-threshold"].as_integer(), Some(256));
 		assert!(edited.contains("# Compression"));
+	}
+
+	#[test]
+	fn a_reattached_server_reports_what_its_config_says() {
+		assert!(enabled_in(Loader::Velocity, &set_velocity("bind = \"0.0.0.0:25565\"\n", true).unwrap()));
+		assert!(!enabled_in(Loader::Velocity, "bind = \"0.0.0.0:25565\"\n"));
+		assert!(enabled_in(Loader::Paper, "proxies:\n  proxy-protocol: true\n"));
+		assert!(!enabled_in(Loader::Paper, "proxies:\n  proxy-protocol: false\n"));
+		assert!(!enabled_in(Loader::Paper, ""));
 	}
 
 	#[test]

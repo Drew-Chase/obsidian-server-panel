@@ -62,6 +62,8 @@ pub struct InstanceManager {
 	pub(crate) sleepers: Sleepers,
 	pub(crate) hosting: Arc<OnceLock<Hosting>>,
 	pub(crate) memory_limit: Arc<OnceLock<u32>>,
+	/// Held from a start's memory check until the server counts as running, so two starts cannot both fit the same room.
+	pub(crate) heap_gate: Arc<tokio::sync::Mutex<()>>,
 	pub(crate) route_sync: RouteSync,
 }
 
@@ -100,6 +102,7 @@ impl InstanceManager {
 			sleepers: Sleepers::default(),
 			hosting: Arc::default(),
 			memory_limit: Arc::default(),
+			heap_gate: Arc::default(),
 			route_sync: RouteSync::default(),
 		}
 	}

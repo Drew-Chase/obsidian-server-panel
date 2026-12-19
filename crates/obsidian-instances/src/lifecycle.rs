@@ -102,21 +102,27 @@ impl InstanceManager {
 		}
 		let instance = self.get(id).await?;
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
-		if !loader.is_bedrock() {
-			let heap = HeapRequest {
-				instance: Some(id),
-				owner: instance.owner_id,
-				memory_max_mb: instance.memory_max_mb,
-				server_limit_mb: instance.memory_limit_mb,
-				committed: true,
-			};
-			self.check_heap(heap, Counted::Running).await?;
-		}
-		if loader.is_bedrock() {
-			self.ensure_bedrock_ports(&instance).await?;
-		}
+		let heap_gate = match loader.is_bedrock() {
+			true => {
+				self.ensure_bedrock_ports(&instance).await?;
+				None
+			}
+			false => {
+				let gate = self.heap_gate.lock().await;
+				let heap = HeapRequest {
+					instance: Some(id),
+					owner: instance.owner_id,
+					memory_max_mb: instance.memory_max_mb,
+					server_limit_mb: instance.memory_limit_mb,
+					committed: true,
+				};
+				self.check_heap(heap, Counted::Running).await?;
+				Some(gate)
+			}
+		};
 		let ping_readiness = readiness::ping_proves_readiness(loader) && ports::bindable_on(instance.port, game_protocol(loader));
 		self.reserve(id, &instance, ping_readiness)?;
+		drop(heap_gate);
 		// Checked again once the server counts as active, so a suspension made meanwhile either refuses this start or halts it.
 		let startable = match self.ensure_startable(id) {
 			Ok(()) => self.ensure_not_suspended(id).await,
@@ -239,7 +245,7 @@ impl InstanceManager {
 						continue;
 					};
 					if self.reserve(id, &instance, readiness::ping_proves_readiness(instance.loader)).is_ok() {
-						let proxy_protocol = self.wants_proxy_protocol(&instance).await.unwrap_or(false);
+						let proxy_protocol = self.configured_proxy_protocol(&instance).await;
 						self.set_proxy_protocol(id, proxy_protocol);
 						self.watch(id, events);
 						self.resume_interrupted_saves(id).await;
