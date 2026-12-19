@@ -207,6 +207,7 @@ Examples of what to record:
   drop its `Repo` before it calls another store method, or a queued relocation
   deadlocks it. The folder comes from `OBSIDIAN_BACKUPS_DIR`, then the
   `backups_dir` setting, then `data/backups`.
+- **Missed schedules:** `Scheduler::fire_due` treats a run more than 2 minutes past its `next_run_at` as missed. Startup `refresh(true)` keeps overdue `next_run_at` values so downtime shows up. Each schedule's `missed` policy is `skip` (a `missed` history row) or `run_late`. A missed one-off with `skip` becomes `expired` and disabled, and enabling a one-off whose date has passed is rejected.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.

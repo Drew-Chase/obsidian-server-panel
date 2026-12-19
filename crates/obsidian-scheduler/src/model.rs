@@ -13,6 +13,32 @@ pub struct Schedule {
 	pub enabled: bool,
 	pub trigger: Trigger,
 	pub steps: Vec<Step>,
+	#[serde(default)]
+	pub missed: MissedPolicy,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MissedPolicy {
+	#[default]
+	Skip,
+	RunLate,
+}
+
+impl MissedPolicy {
+	pub(crate) fn as_str(self) -> &'static str {
+		match self {
+			Self::Skip => "skip",
+			Self::RunLate => "run_late",
+		}
+	}
+
+	pub(crate) fn parse(text: &str) -> Self {
+		match text {
+			"run_late" => Self::RunLate,
+			_ => Self::Skip,
+		}
+	}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -22,7 +48,7 @@ pub enum IntervalUnit {
 	Hours,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Trigger {
 	Interval {

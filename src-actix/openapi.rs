@@ -379,6 +379,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			obsidian_scheduler::ScheduleRecord,
 			obsidian_scheduler::ScheduleRun,
 			obsidian_scheduler::RunStatus,
+			obsidian_scheduler::MissedPolicy,
 			crate::routes::schedules::SchedulePatch,
 			crate::routes::schedules::PreviewRequest,
 			crate::routes::schedules::PreviewResponse,

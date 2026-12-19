@@ -7,7 +7,7 @@ use chrono_tz::{America::New_York, UTC};
 use obsidian_common::{EventBus, InstanceId, Paths, Result};
 use obsidian_db::Db;
 
-use crate::model::{Action, IntervalUnit, Schedule, Step, Trigger};
+use crate::model::{Action, IntervalUnit, MissedPolicy, Schedule, Step, Trigger};
 use crate::{ActionExecutor, RunStatus, Scheduler, describe, next_runs_after};
 
 fn schedule(trigger: Trigger) -> Schedule {
@@ -16,6 +16,7 @@ fn schedule(trigger: Trigger) -> Schedule {
 		enabled: true,
 		trigger,
 		steps: vec![Step { action: Action::Backup, delay_secs: 0, only_if_running: false }],
+		missed: MissedPolicy::Skip,
 	}
 }
 
@@ -171,4 +172,96 @@ fn tracker_derives_transitions_from_status_and_stats() {
 		tracker.observe(&event("instance.4.status", json!({ "state": "crashed" }))),
 		Some((4, InstanceEvent::Crashed))
 	);
+}
+
+async fn scheduler_with_instance(recorder: Arc<Recorder>) -> Result<(tempfile::TempDir, Arc<Scheduler>)> {
+	let dir = tempfile::tempdir()?;
+	let db = Db::open(&Paths::new(dir.path())?).await?;
+	sqlx::query("INSERT INTO users (username, password_hash) VALUES ('owner', 'hash')").execute(db.pool()).await?;
+	sqlx::query(
+		"INSERT INTO instances (id, owner_id, name, loader, mc_version, directory) \
+		 VALUES (1, 1, 'test', 'vanilla', '1.21.4', 'instances/1')",
+	)
+	.execute(db.pool())
+	.await?;
+	Ok((dir, Arc::new(Scheduler::new(db, EventBus::new(), recorder, UTC))))
+}
+
+async fn overdue(scheduler: &Scheduler, id: i64, hours_ago: i64) -> Result<()> {
+	let due = (Utc::now() - chrono::TimeDelta::hours(hours_ago)).timestamp();
+	sqlx::query("UPDATE schedules SET next_run_at = ? WHERE id = ?").bind(due).bind(id).execute(scheduler.db_pool()).await?;
+	Ok(())
+}
+
+#[tokio::test]
+async fn missed_run_is_skipped_and_recorded() -> Result<()> {
+	let recorder = Arc::new(Recorder::default());
+	let (_dir, scheduler) = scheduler_with_instance(recorder.clone()).await?;
+	let daily = scheduler.create(1, schedule(Trigger::Daily { time: four_am() })).await?;
+	overdue(&scheduler, daily.id, 5).await?;
+
+	scheduler.fire_due().await;
+	tokio::time::sleep(Duration::from_millis(200)).await;
+
+	let runs = scheduler.runs(daily.id, 10).await?;
+	assert_eq!(runs.len(), 1);
+	assert_eq!(runs[0].status, RunStatus::Missed);
+	assert!(runs[0].message.ends_with("skipped"));
+	assert!(recorder.0.lock().expect("recorder lock").is_empty());
+	let record = scheduler.get(daily.id).await?;
+	assert!(record.schedule.enabled && !record.expired);
+	assert!(record.next_run_at.is_some_and(|next| next > Utc::now()));
+	Ok(())
+}
+
+#[tokio::test]
+async fn missed_run_can_run_late() -> Result<()> {
+	let recorder = Arc::new(Recorder::default());
+	let (_dir, scheduler) = scheduler_with_instance(recorder.clone()).await?;
+	let mut late = schedule(Trigger::Daily { time: four_am() });
+	late.missed = MissedPolicy::RunLate;
+	let daily = scheduler.create(1, late).await?;
+	overdue(&scheduler, daily.id, 5).await?;
+
+	scheduler.fire_due().await;
+	tokio::time::sleep(Duration::from_millis(300)).await;
+
+	let runs = scheduler.runs(daily.id, 10).await?;
+	assert_eq!(runs.len(), 1);
+	assert_eq!(runs[0].status, RunStatus::Succeeded);
+	assert!(runs[0].message.contains("ran late"));
+	assert_eq!(recorder.0.lock().expect("recorder lock").len(), 1);
+	Ok(())
+}
+
+#[tokio::test]
+async fn missed_one_off_expires_or_runs_late() -> Result<()> {
+	let recorder = Arc::new(Recorder::default());
+	let (_dir, scheduler) = scheduler_with_instance(recorder.clone()).await?;
+	let future = (Utc::now() + chrono::TimeDelta::days(1)).naive_utc();
+	let skipped = scheduler.create(1, schedule(Trigger::Once { at: future })).await?;
+	let mut late_schedule = schedule(Trigger::Once { at: future });
+	late_schedule.missed = MissedPolicy::RunLate;
+	let late = scheduler.create(1, late_schedule).await?;
+	overdue(&scheduler, skipped.id, 5).await?;
+	overdue(&scheduler, late.id, 5).await?;
+
+	scheduler.fire_due().await;
+	tokio::time::sleep(Duration::from_millis(300)).await;
+
+	let expired = scheduler.get(skipped.id).await?;
+	assert!(expired.expired && !expired.schedule.enabled && expired.next_run_at.is_none());
+	assert_eq!(scheduler.runs(skipped.id, 10).await?[0].status, RunStatus::Missed);
+	let ran = scheduler.get(late.id).await?;
+	assert!(!ran.expired && !ran.schedule.enabled);
+	assert_eq!(scheduler.runs(late.id, 10).await?[0].status, RunStatus::Succeeded);
+	Ok(())
+}
+
+#[tokio::test]
+async fn past_one_off_is_rejected() -> Result<()> {
+	let (_dir, scheduler) = scheduler_with_instance(Arc::new(Recorder::default())).await?;
+	let past = (Utc::now() - chrono::TimeDelta::hours(1)).naive_utc();
+	assert!(scheduler.create(1, schedule(Trigger::Once { at: past })).await.is_err());
+	Ok(())
 }

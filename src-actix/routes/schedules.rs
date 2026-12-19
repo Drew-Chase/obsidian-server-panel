@@ -2,7 +2,7 @@ use actix_web::{HttpResponse, delete, get, patch, post, web};
 use chrono::{DateTime, Utc};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
-use obsidian_scheduler::{Action, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, describe, next_runs_after};
+use obsidian_scheduler::{Action, MissedPolicy, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, describe, next_runs_after};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -19,6 +19,7 @@ pub struct SchedulePatch {
 	pub enabled: Option<bool>,
 	pub trigger: Option<Trigger>,
 	pub steps: Option<Vec<Step>>,
+	pub missed: Option<MissedPolicy>,
 }
 
 impl SchedulePatch {
@@ -34,6 +35,9 @@ impl SchedulePatch {
 		}
 		if let Some(steps) = self.steps {
 			schedule.steps = steps;
+		}
+		if let Some(missed) = self.missed {
+			schedule.missed = missed;
 		}
 	}
 }

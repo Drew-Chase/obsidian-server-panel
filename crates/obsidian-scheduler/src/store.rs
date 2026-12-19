@@ -5,7 +5,7 @@ use sqlx::{FromRow, SqlitePool};
 use utoipa::ToSchema;
 
 use crate::calendar::describe;
-use crate::model::{Schedule, Step, Trigger};
+use crate::model::{MissedPolicy, Schedule, Step, Trigger};
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ScheduleRecord {
@@ -13,6 +13,7 @@ pub struct ScheduleRecord {
 	pub instance_id: InstanceId,
 	pub description: String,
 	pub schedule: Schedule,
+	pub expired: bool,
 	pub next_run_at: Option<DateTime<Utc>>,
 	pub created_at: DateTime<Utc>,
 	pub updated_at: DateTime<Utc>,
@@ -24,6 +25,7 @@ pub enum RunStatus {
 	Running,
 	Succeeded,
 	Failed,
+	Missed,
 }
 
 impl RunStatus {
@@ -32,6 +34,7 @@ impl RunStatus {
 			Self::Running => "running",
 			Self::Succeeded => "succeeded",
 			Self::Failed => "failed",
+			Self::Missed => "missed",
 		}
 	}
 
@@ -39,6 +42,7 @@ impl RunStatus {
 		match text {
 			"running" => Self::Running,
 			"succeeded" => Self::Succeeded,
+			"missed" => Self::Missed,
 			_ => Self::Failed,
 		}
 	}
@@ -62,6 +66,8 @@ struct ScheduleRow {
 	enabled: bool,
 	schedule_json: String,
 	actions_json: String,
+	missed_policy: String,
+	expired: bool,
 	next_run_at: Option<i64>,
 	created_at: i64,
 	updated_at: i64,
@@ -71,12 +77,14 @@ impl ScheduleRow {
 	fn into_record(self) -> Result<ScheduleRecord> {
 		let trigger: Trigger = serde_json::from_str(&self.schedule_json)?;
 		let steps: Vec<Step> = serde_json::from_str(&self.actions_json)?;
-		let schedule = Schedule { name: self.name, enabled: self.enabled, trigger, steps };
+		let missed = MissedPolicy::parse(&self.missed_policy);
+		let schedule = Schedule { name: self.name, enabled: self.enabled, trigger, steps, missed };
 		Ok(ScheduleRecord {
 			id: self.id,
 			instance_id: self.instance_id,
 			description: describe(&schedule),
 			schedule,
+			expired: self.expired,
 			next_run_at: self.next_run_at.map(from_unix),
 			created_at: from_unix(self.created_at),
 			updated_at: from_unix(self.updated_at),
@@ -114,7 +122,7 @@ fn from_unix(secs: i64) -> DateTime<Utc> {
 macro_rules! select {
 	($filter:literal) => {
 		concat!(
-			"SELECT id, instance_id, name, enabled, schedule_json, actions_json, next_run_at, created_at, updated_at FROM schedules",
+			"SELECT id, instance_id, name, enabled, schedule_json, actions_json, missed_policy, expired, next_run_at, created_at, updated_at FROM schedules",
 			" ",
 			$filter
 		)
@@ -166,29 +174,38 @@ pub(crate) async fn insert(
 	next: Option<i64>,
 ) -> Result<i64> {
 	let result = sqlx::query(
-		"INSERT INTO schedules (instance_id, name, enabled, schedule_json, actions_json, next_run_at) \
-		 VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO schedules (instance_id, name, enabled, schedule_json, actions_json, missed_policy, next_run_at) \
+		 VALUES (?, ?, ?, ?, ?, ?, ?)",
 	)
 	.bind(instance)
 	.bind(schedule.name.trim())
 	.bind(schedule.enabled)
 	.bind(serde_json::to_string(&schedule.trigger)?)
 	.bind(serde_json::to_string(&schedule.steps)?)
+	.bind(schedule.missed.as_str())
 	.bind(next)
 	.execute(pool)
 	.await?;
 	Ok(result.last_insert_rowid())
 }
 
-pub(crate) async fn update(pool: &SqlitePool, id: i64, schedule: &Schedule, next: Option<i64>) -> Result<()> {
+pub(crate) async fn update(
+	pool: &SqlitePool,
+	id: i64,
+	schedule: &Schedule,
+	next: Option<i64>,
+	expired: bool,
+) -> Result<()> {
 	let result = sqlx::query(
-		"UPDATE schedules SET name = ?, enabled = ?, schedule_json = ?, actions_json = ?, next_run_at = ?, \
-		 updated_at = unixepoch() WHERE id = ?",
+		"UPDATE schedules SET name = ?, enabled = ?, schedule_json = ?, actions_json = ?, missed_policy = ?, expired = ?, \
+		 next_run_at = ?, updated_at = unixepoch() WHERE id = ?",
 	)
 	.bind(schedule.name.trim())
 	.bind(schedule.enabled)
 	.bind(serde_json::to_string(&schedule.trigger)?)
 	.bind(serde_json::to_string(&schedule.steps)?)
+	.bind(schedule.missed.as_str())
+	.bind(expired)
 	.bind(next)
 	.bind(id)
 	.execute(pool)
@@ -203,6 +220,14 @@ pub(crate) async fn set_next(pool: &SqlitePool, id: i64, next: Option<i64>, enab
 	sqlx::query("UPDATE schedules SET next_run_at = ?, enabled = ? WHERE id = ?")
 		.bind(next)
 		.bind(enabled)
+		.bind(id)
+		.execute(pool)
+		.await?;
+	Ok(())
+}
+
+pub(crate) async fn expire(pool: &SqlitePool, id: i64) -> Result<()> {
+	sqlx::query("UPDATE schedules SET next_run_at = NULL, enabled = 0, expired = 1 WHERE id = ?")
 		.bind(id)
 		.execute(pool)
 		.await?;
@@ -225,6 +250,20 @@ pub(crate) async fn start_run(pool: &SqlitePool, schedule_id: i64, started_at: D
 		.execute(pool)
 		.await?;
 	Ok(result.last_insert_rowid())
+}
+
+pub(crate) async fn record_missed(pool: &SqlitePool, schedule_id: i64, message: &str, at: DateTime<Utc>) -> Result<()> {
+	sqlx::query(
+		"INSERT INTO schedule_runs (schedule_id, started_at, finished_at, status, message) VALUES (?, ?, ?, ?, ?)",
+	)
+	.bind(schedule_id)
+	.bind(at.timestamp())
+	.bind(at.timestamp())
+	.bind(RunStatus::Missed.as_str())
+	.bind(message)
+	.execute(pool)
+	.await?;
+	Ok(())
 }
 
 pub(crate) async fn finish_run(
