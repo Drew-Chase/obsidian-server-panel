@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::{StreamExt, stream};
-use obsidian_common::{CommonError, Result, TaskHandle, Unfinished};
+use obsidian_common::{CommonError, Result, TaskHandle, Unfinished, ensure_room};
 
 use super::{FileOrigin, PendingFile, Tracked, UnfinishedInstall, store};
 use crate::archive;
@@ -113,7 +113,7 @@ impl ContentManager {
 
 	async fn file_page(&self, platform: Platform, project_id: &str, version_id: &str) -> Option<String> {
 		let website = self.detail(platform, project_id).await.ok()?.links.website?;
-		let website = website.trim_end_matches('/');
+		let website = website.strip_prefix("https://").map(|_| website.trim_end_matches('/'))?;
 		Some(match platform {
 			Platform::CurseForge => format!("{website}/files/{version_id}"),
 			Platform::Modrinth => format!("{website}/version/{version_id}"),
@@ -152,7 +152,13 @@ impl ContentManager {
 			.position(|file| file.key == key)
 			.ok_or_else(|| CommonError::NotFound("missing modpack file".into()))?;
 		let file = &tracked.progress.files[index];
-		if verify_checksums(&bytes, file.sha1.as_deref(), file.sha256.as_deref()).is_err() {
+		let (sha1, sha256) = (file.sha1.clone(), file.sha256.clone());
+		let (bytes, matches) = archive::blocking(move || {
+			let matches = verify_checksums(&bytes, sha1.as_deref(), sha256.as_deref()).is_ok();
+			Ok((bytes, matches))
+		})
+		.await?;
+		if !matches {
 			return Err(CommonError::Invalid(format!(
 				"this is not the file the modpack lists as {}, because its checksum differs",
 				file.label
@@ -191,6 +197,7 @@ async fn write_atomically(target: &Path, bytes: &[u8]) -> Result<()> {
 	let parent = target
 		.parent()
 		.ok_or_else(|| CommonError::Invalid(format!("no folder for {}", target.display())))?;
+	ensure_room(parent, bytes.len() as u64, "this file")?;
 	tokio::fs::create_dir_all(parent).await?;
 	let mut name = std::ffi::OsString::from(".");
 	name.push(target.file_name().unwrap_or_default());
