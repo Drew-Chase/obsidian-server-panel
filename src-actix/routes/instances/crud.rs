@@ -148,7 +148,11 @@ pub async fn delete_instance(
 		return Err(ApiError::from(CommonError::Forbidden("only the owner can delete this server".into())));
 	}
 	let _backups = state.backups.try_exclusive(id)?;
-	state.instances.delete(id).await?;
+	// Once the row is gone the server is deleted even if removing its files failed, so its backups are still handled.
+	let deleted = match state.instances.delete(id).await {
+		Err(error) if !matches!(state.instances.get(id).await, Err(CommonError::NotFound(_))) => return Err(error.into()),
+		deleted => deleted,
+	};
 	let outcome = match query.backups {
 		BackupsOnDelete::Keep => state.backups.keep_deleted(id, &server_record(&instance)).await.map(drop),
 		BackupsOnDelete::Delete => state.backups.discard_deleted(id).await,
@@ -157,6 +161,7 @@ pub async fn delete_instance(
 		tracing::error!(%error, instance = id, "the server was deleted but its backups could not be handled");
 		CommonError::Other(format!("the server was deleted, but its backups could not be handled: {error}"))
 	})?;
+	deleted?;
 	Ok(HttpResponse::NoContent().finish())
 }
 
