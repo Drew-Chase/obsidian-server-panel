@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytesize::ByteSize;
 use flate2::read::GzDecoder;
@@ -273,10 +274,12 @@ fn too_many(limit: usize) -> CommonError {
 	CommonError::Invalid(format!("the archive has more than {limit} entries"))
 }
 
+/// Unique per write, so two extractions into one folder never share a part file.
 fn part_path(target: &Path) -> PathBuf {
+	static NEXT: AtomicU64 = AtomicU64::new(0);
 	let mut name = std::ffi::OsString::from(".");
 	name.push(target.file_name().unwrap_or_default());
-	name.push(".unpacking");
+	name.push(format!(".{}-{}.unpacking", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
 	target.with_file_name(name)
 }
 
