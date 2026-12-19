@@ -249,7 +249,18 @@ Examples of what to record:
     is missing, and the lines its own poll causes are hidden from the console
     tab. Carpet is not supported: 1.20.3+ has no `tick health`, and before
     that it is unverified.
-- **Schedule chains and failures:** `Trigger::AfterSchedule` fires from `Scheduler::spawn_run` once a run finishes, so manual runs chain too. `chain.rs` rejects targets on another instance and loops, and deleting a schedule disables its followers. A step with `continue_on_failure` keeps the run going but the run still ends `failed`. The owner gets one `schedule.failed` notification per failure streak (`previous_run_failed`), sent through the `FailureNotifier` that `src-actix/schedule_notice.rs` implements. Duplicates start disabled.
+- **Schedule chains and failures:**
+  - `Trigger::AfterSchedule` fires from `Scheduler::spawn_run` once a run
+    finishes, so manual runs chain too. `chain.rs` rejects targets on another
+    instance and loops, and deleting a schedule disables its followers. The
+    preview endpoint names the followed schedule only for users with
+    `schedules.manage` on its instance.
+  - A step with `continue_on_failure` keeps the run going, but the run still
+    ends `failed`.
+  - The owner gets one `schedule.failed` notification per failure streak
+    (`previous_run_failed`, which ignores missed runs), sent through the
+    `FailureNotifier` that `src-actix/schedule_notice.rs` implements.
+  - Duplicates start disabled.
 - **Runner protocol:** `PROTOCOL_VERSION` in `obsidian-runner/src/protocol.rs`.
   - The panel states its protocol in `Subscribe`, and the runner states its
     protocol and build in every `Status`. Runners from before versioning send

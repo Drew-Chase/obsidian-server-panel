@@ -239,7 +239,7 @@ fn step(action: Action, continue_on_failure: bool) -> Step {
 async fn finished_runs(scheduler: &Scheduler, id: i64, count: usize) -> Vec<crate::ScheduleRun> {
 	for _ in 0..100 {
 		let runs = scheduler.runs(id, 20).await.expect("runs");
-		if runs.len() >= count && runs.iter().all(|run| run.status != RunStatus::Running) {
+		if runs.len() >= count && !scheduler.is_busy(id) && runs.iter().all(|run| run.status != RunStatus::Running) {
 			return runs;
 		}
 		tokio::time::sleep(Duration::from_millis(50)).await;
@@ -286,6 +286,7 @@ async fn a_schedule_starts_the_ones_that_follow_it() -> Result<()> {
 
 	h.scheduler.run_now(first.id).await?;
 	finished_runs(&h.scheduler, on_success.id, 1).await;
+	finished_runs(&h.scheduler, first.id, 1).await;
 	assert!(h.scheduler.runs(on_failure.id, 5).await?.is_empty());
 
 	*h.executor.fail.lock().expect("fail lock") = true;

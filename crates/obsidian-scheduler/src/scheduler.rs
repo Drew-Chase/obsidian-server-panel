@@ -161,6 +161,11 @@ impl Scheduler {
 		self.pool()
 	}
 
+	#[cfg(test)]
+	pub(crate) fn is_busy(&self, id: i64) -> bool {
+		self.running().contains(&id)
+	}
+
 	fn running(&self) -> std::sync::MutexGuard<'_, HashSet<i64>> {
 		self.running.lock().unwrap_or_else(PoisonError::into_inner)
 	}
