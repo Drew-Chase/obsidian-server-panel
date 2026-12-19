@@ -650,6 +650,39 @@ Examples of what to record:
     Velocity plus Paper, Purpur or Folia 1.13+, or Fabric/Quilt with
     FabricProxy-Lite in `mods/`; legacy needs a Spigot fork. Forge and NeoForge
     get none, because their forwarding mods are not configured.
+- **Bedrock Dedicated Server and Geyser:**
+  - `Loader::is_bedrock()` gates the native server: no Java, JVM or Minecraft
+    arguments, RCON, tick probe, wake on join, world map, Worlds tab or
+    content from the platforms (`store::java_instance` refuses installs). It
+    cannot switch to Java software or back, and a proxy cannot link it.
+  - `obsidian-loaders/src/bedrock.rs` reads the newest release from Mojang's
+    download links API (Linux and Windows x86-64 only; `/loaders` hides it
+    elsewhere) and unpacks the zip over the server folder, keeping
+    `server.properties`, `allowlist.json`, `permissions.json` and `config/`.
+    minecraft.net sends `Content-MD5`, which `http::transfer` verifies when no
+    checksum is published. `launch.json` gains `program`, which the runner
+    starts instead of Java, with `LD_LIBRARY_PATH` set to the folder on Linux.
+  - The game port is held over TCP and UDP (`claim_new`, `claim_game`), and
+    `server-portv6` gets its own UDP allocation (`bedrock-v6`). Both keys are
+    rewritten before every launch, like the RCON keys of Java servers.
+    `bedrock/properties.rs` edits values in place so the documenting comments
+    survive.
+  - Readiness is the `Server started.` line or a RakNet unconnected pong
+    (`bedrock/raknet.rs`). Backups use `save hold`, `save query` until
+    `Data saved. Files are now ready to be copied.`, and `save resume`; the
+    files are copied whole, not truncated to the lengths `save query` lists.
+  - Players are gamertags in `allowlist.json`. `permissions.json` keys
+    operators by Xbox user id, taken from the allow list or from the
+    `Player connected: name, xuid: …` lines the roster records, then the
+    panel sends `allowlist reload` or `permission reload`. There are no bans.
+  - Geyser on a Java server or proxy (`geyser.rs`, `GeyserFlavor`) gets a UDP
+    extra port recorded in `geyser_bridges` and passed at launch as
+    `-DgeyserUdpPort`, which Geyser applies over its config. A hand-made UDP
+    extra port named Geyser is adopted. `ContentManager::setup_geyser`
+    installs Geyser and Floodgate from Modrinth; plugin builds fall back to
+    the newest one for the loader when none lists the game version. A linked
+    server with Floodgate gets the proxy's `floodgate/key.pem` in
+    `write_link_config` before every start.
 - **Archives and large downloads:**
   - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
     count, total size and free disk (keeping `disk::reserve` free), writes
@@ -767,7 +800,7 @@ Workspace crates in `crates/`:
 | `obsidian-db`         | sqlx SQLite pool, `sqlx::migrate!` migrations, in-memory DB + flusher, repositories                                                |
 | `obsidian-auth`       | Users, argon2id, sessions, TOTP (`totp-rs`), trusted IPs, invites, password reset, the permission model                            |
 | `obsidian-java`       | Java runtimes via piston-mc, plus detection of Java already installed on the system                                                |
-| `obsidian-loaders`    | One `ServerLoader` trait. Implementations: Vanilla (piston-mc), Fabric, Quilt, Forge, NeoForge, Paper/Folia/Velocity/Waterfall (PaperMC Fill), Purpur, BungeeCord, Spigot/CraftBukkit (BuildTools), Custom Jar |
+| `obsidian-loaders`    | One `ServerLoader` trait. Implementations: Vanilla (piston-mc), Fabric, Quilt, Forge, NeoForge, Paper/Folia/Velocity/Waterfall (PaperMC Fill), Purpur, BungeeCord, Bedrock Dedicated Server, Spigot/CraftBukkit (BuildTools), Custom Jar |
 | `obsidian-content`    | One `ContentPlatform` trait. Implementations: Modrinth, CurseForge, Hangar, Spiget. Covers mods, plugins, and modpacks             |
 | `obsidian-runner`     | The detached per-instance supervisor process (§5)                                                                                  |
 | `obsidian-instances`  | Instance lifecycle, config, `server.properties`, runner IPC client, event bus                                                      |
@@ -950,6 +983,9 @@ GNU `screen` is not allowed.
   Purpur, Folia, Spigot, CraftBukkit, and Custom Jar, plus the proxies Velocity,
   Waterfall and BungeeCord. A proxy is linked to game servers on the same panel
   from its Network tab, which sets up player-info forwarding on both sides.
+  Bedrock Dedicated Server runs natively on Linux and Windows x86-64, and Java
+  servers and proxies can let Bedrock players in through a guided Geyser and
+  Floodgate setup.
 - **Spigot/CraftBukkit** are compiled with **BuildTools** using a piston-mc Java
   runtime. The resulting jar is cached for reuse, and progress is streamed as a
   task. Never download Spigot/CraftBukkit from third-party mirrors.
