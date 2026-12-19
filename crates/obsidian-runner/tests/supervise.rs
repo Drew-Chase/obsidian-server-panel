@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use obsidian_common::Paths;
@@ -44,8 +43,9 @@ async fn next_until(rx: &mut Receiver<RunnerMsg>, mut matches: impl FnMut(&Runne
 
 #[tokio::test(flavor = "multi_thread")]
 async fn runner_round_trip() {
-	let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("runner-smoke");
-	let _ = std::fs::remove_dir_all(&dir);
+	// A short path, because Unix socket paths are limited to about 100 bytes.
+	let temp = tempfile::tempdir().expect("temp dir");
+	let dir = temp.path().to_path_buf();
 	let paths = Paths::new(&dir).expect("paths");
 	let config = RunnerConfig {
 		java: std::env::current_exe().expect("test binary path"),

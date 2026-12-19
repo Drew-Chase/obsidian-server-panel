@@ -6,7 +6,8 @@ use obsidian_common::Result;
 
 /// Bump when either side gains a message or field the other must understand.
 /// Runners from before versioning report nothing and count as `LEGACY_PROTOCOL`.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
+pub const READY_PROTOCOL: u32 = 2;
 pub const LEGACY_PROTOCOL: u32 = 0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +22,7 @@ pub enum ClientMsg {
 		#[serde(default)]
 		protocol: u32,
 	},
+	Ready,
 }
 
 impl ClientMsg {
@@ -28,6 +30,7 @@ impl ClientMsg {
 	pub fn min_protocol(&self) -> u32 {
 		match self {
 			Self::Command { .. } | Self::Stop { .. } | Self::Kill | Self::Status | Self::Subscribe { .. } => LEGACY_PROTOCOL,
+			Self::Ready => READY_PROTOCOL,
 		}
 	}
 }

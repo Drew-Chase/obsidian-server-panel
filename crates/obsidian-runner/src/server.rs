@@ -90,6 +90,7 @@ async fn handle(
 		ClientMsg::Command { line } => shared.send_line(&line).await,
 		ClientMsg::Stop { timeout_secs } => shared.stop(Duration::from_secs(timeout_secs)).await,
 		ClientMsg::Kill => shared.kill().await,
+		ClientMsg::Ready => shared.mark_ready(),
 	}
 	Ok(())
 }

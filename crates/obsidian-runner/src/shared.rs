@@ -62,11 +62,7 @@ impl Shared {
 		}
 		lines.push_back(text.clone());
 		if text.contains(READY_MARKER) {
-			let mut status = lock(&self.status);
-			if status.state == RunState::Starting {
-				status.state = RunState::Running;
-				let _ = self.events.send(self.describe(*status));
-			}
+			self.mark_ready();
 		}
 		let _ = self.events.send(RunnerMsg::Line { text });
 	}
@@ -77,6 +73,14 @@ impl Shared {
 			pid: status.pid,
 			started_at: status.started_at,
 			runner: Some(self.info.clone()),
+		}
+	}
+
+	pub fn mark_ready(&self) {
+		let mut status = lock(&self.status);
+		if status.state == RunState::Starting {
+			status.state = RunState::Running;
+			let _ = self.events.send(self.describe(*status));
 		}
 	}
 
@@ -144,5 +148,40 @@ impl Shared {
 		let mut status = lock(&self.status);
 		status.state = state;
 		let _ = self.events.send(self.describe(*status));
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::protocol::ClientMsg;
+
+	fn shared() -> Shared {
+		Shared::new(mpsc::channel(1).0)
+	}
+
+	#[test]
+	fn done_line_marks_the_server_ready() {
+		let shared = shared();
+		shared.push_line("[12:00:00] [Server thread/INFO]: Starting minecraft server version 1.21.4".into());
+		assert_eq!(shared.status().state, RunState::Starting);
+		shared.push_line("[12:00:05] [Server thread/INFO]: Done (4.2s)! For help, type \"help\"".into());
+		assert_eq!(shared.status().state, RunState::Running);
+	}
+
+	#[test]
+	fn ready_only_promotes_a_starting_server() {
+		let shared = shared();
+		shared.mark_ready();
+		assert_eq!(shared.status().state, RunState::Running);
+		shared.set_state(RunState::Stopping);
+		shared.mark_ready();
+		assert_eq!(shared.status().state, RunState::Stopping);
+	}
+
+	#[test]
+	fn ready_is_a_protocol_message() {
+		let encoded = crate::protocol::encode(&ClientMsg::Ready).unwrap();
+		assert_eq!(encoded, b"{\"type\":\"ready\"}\n");
 	}
 }

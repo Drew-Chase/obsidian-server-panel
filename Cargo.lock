@@ -4907,6 +4907,7 @@ dependencies = [
  "process-wrap",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]
