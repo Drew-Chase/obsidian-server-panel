@@ -50,7 +50,7 @@ impl FromRequest for Provisioner {
 	fn from_request(req: &HttpRequest, payload: &mut Payload) -> Self::Future {
 		let state = req.app_data::<web::Data<AppState>>().cloned();
 		let bearer = match credential(req) {
-			Some(Credential::ApiToken(token)) => Some(token),
+			Some(Credential::ApiToken { token, .. }) => Some(token),
 			_ => None,
 		};
 		let ip = client_ip(req).map(|ip| ip.to_string());

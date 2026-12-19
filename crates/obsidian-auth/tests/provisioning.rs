@@ -95,7 +95,7 @@ async fn service_tokens_resolve_until_revoked() {
 	assert!(created.token.starts_with(SERVICE_TOKEN_PREFIX));
 	let client = f.auth.service_for_token(&created.token).await.unwrap().expect("valid token");
 	assert_eq!(client.token_id, Some(created.info.id));
-	assert!(f.auth.user_for_api_token(&created.token).await.unwrap().is_none(), "never a user token");
+	assert!(f.auth.user_for_api_token(&created.token, None).await.unwrap().is_none(), "never a user token");
 	assert!(f.auth.service_for_token("obs_svc_unknown").await.unwrap().is_none());
 
 	f.auth.revoke_service_token(f.admin, created.info.id).await.unwrap();
@@ -136,7 +136,7 @@ async fn suspension_is_idempotent_and_limits_members() {
 		.execute(f.db.pool())
 		.await
 		.unwrap();
-	let as_user = |profile: &obsidian_auth::UserProfile| AuthUser { id: profile.id, username: profile.username.clone(), two_factor_pending: false, is_admin: false };
+	let as_user = |profile: &obsidian_auth::UserProfile| AuthUser { id: profile.id, username: profile.username.clone(), two_factor_pending: false, is_admin: false, scope: None };
 	assert!(f.auth.instance_permission(&as_user(&member), 1).await.unwrap().contains(Permission::POWER_START));
 
 	assert!(f.auth.suspend_user(owner.id, Some("Unpaid invoice"), "billing").await.unwrap());
@@ -146,7 +146,7 @@ async fn suspension_is_idempotent_and_limits_members() {
 	assert_eq!(suspended.suspension_reason.as_deref(), Some("Unpaid invoice"));
 	assert_eq!(f.auth.instance_permission(&as_user(&owner), 1).await.unwrap(), Permission::SUSPENDED);
 	assert_eq!(f.auth.instance_permission(&as_user(&member), 1).await.unwrap(), Permission::CONSOLE_READ);
-	let admin = AuthUser { id: f.admin, username: "admin".into(), is_admin: true, two_factor_pending: false };
+	let admin = AuthUser { id: f.admin, username: "admin".into(), is_admin: true, two_factor_pending: false, scope: None };
 	assert_eq!(f.auth.instance_permission(&admin, 1).await.unwrap(), Permission::all());
 
 	let promote = obsidian_auth::UserUpdate { email: None, is_admin: Some(true), instance_limit: None };
