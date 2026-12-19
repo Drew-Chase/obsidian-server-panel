@@ -2,16 +2,18 @@
 //! the version, so there are no loader builds.
 
 use async_trait::async_trait;
-use obsidian_common::{Loader, Result, TaskHandle};
+use obsidian_common::{CommonError, Loader, Result, TaskHandle};
 use serde::Deserialize;
 
-use crate::http::{download, get_json};
+use crate::checksum::Checksum;
+use crate::http::{download_verified, get_json};
 use crate::progress::Stage;
 use crate::versions::{sort_newest_first, validate_version};
 use crate::{InstallRequest, LaunchSpec, LoaderBuild, SERVER_JAR, ServerLoader, cache, finalize};
 
 const RELEASES: &str = "https://api.github.com/repos/SpigotMC/BungeeCord/releases?per_page=50";
-const DOWNLOAD: &str = "https://github.com/SpigotMC/BungeeCord/releases/download/build";
+const RELEASE_BY_TAG: &str = "https://api.github.com/repos/SpigotMC/BungeeCord/releases/tags/build";
+const JAR: &str = "BungeeCord.jar";
 const TAG_PREFIX: &str = "build/";
 const JAVA_MAJOR: u8 = 21;
 
@@ -25,6 +27,18 @@ struct Release {
 	prerelease: bool,
 	#[serde(default)]
 	draft: bool,
+}
+
+#[derive(Deserialize)]
+struct BuildRelease {
+	assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+	name: String,
+	browser_download_url: String,
+	digest: Option<String>,
 }
 
 fn build_versions(releases: Vec<Release>) -> Vec<String> {
@@ -58,8 +72,18 @@ impl ServerLoader for BungeeCord {
 
 	async fn install(&self, request: &InstallRequest, task: &TaskHandle) -> Result<LaunchSpec> {
 		validate_version(&request.mc_version)?;
-		let url = format!("{DOWNLOAD}/{}/BungeeCord.jar", request.mc_version);
-		download(&url, &request.instance_dir.join(SERVER_JAR), Stage::new(task), "Downloading BungeeCord").await?;
+		let release: BuildRelease = get_json(&format!("{RELEASE_BY_TAG}/{}", request.mc_version)).await?;
+		let asset = release
+			.assets
+			.into_iter()
+			.find(|asset| asset.name == JAR)
+			.ok_or_else(|| CommonError::NotFound(format!("BungeeCord {} has no {JAR}", request.mc_version)))?;
+		let checksum = asset.digest.as_deref().map(Checksum::parse_prefixed).transpose()?;
+		if checksum.is_none() {
+			tracing::warn!(build = %request.mc_version, "GitHub publishes no checksum for this BungeeCord build, so it is not verified");
+		}
+		let destination = request.instance_dir.join(SERVER_JAR);
+		download_verified(&asset.browser_download_url, &destination, checksum.as_ref(), Stage::new(task), "Downloading BungeeCord").await?;
 		finalize(request, LaunchSpec::jar(SERVER_JAR)).await
 	}
 }
@@ -81,5 +105,16 @@ mod tests {
 		)
 		.unwrap();
 		assert_eq!(build_versions(releases), vec!["b2119", "b2118"]);
+	}
+
+	#[test]
+	fn the_jar_digest_comes_from_the_release_asset() {
+		let release: BuildRelease = serde_json::from_str(
+			r#"{"assets": [{"name": "BungeeCord.jar", "browser_download_url": "https://example.test/BungeeCord.jar",
+				"digest": "sha256:3c5465b7800e6be44837450d57684c2f48c9fcb8f30be168d57b9f128704bfbb"}]}"#,
+		)
+		.unwrap();
+		let digest = release.assets[0].digest.as_deref().map(Checksum::parse_prefixed).transpose().unwrap();
+		assert_eq!(digest.unwrap().digest(), "3c5465b7800e6be44837450d57684c2f48c9fcb8f30be168d57b9f128704bfbb");
 	}
 }

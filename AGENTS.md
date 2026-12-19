@@ -516,7 +516,7 @@ Examples of what to record:
   - Entries keep the server and user names, so they outlive deletion.
     `activity_retention_days` (`OBSIDIAN_ACTIVITY_RETENTION_DAYS`, default
     90) is pruned hourly.
-- **Download verification:** every loader download goes through `http::download_verified` in `obsidian-loaders`, which hashes while streaming and moves the file into place only on a match, so a cached jar is always a verified one. Sources: Paper (`checksums.sha256` in the Fill build), Purpur (`md5`), Quilt installer (`hashes.sha256` from its meta), Forge and NeoForge installers (Maven `.sha256`/`.sha1`/`.md5` sidecars), BuildTools.jar (GitHub release asset `digest`) and vanilla (piston-mc verifies the sha1). Temurin Java archives go through `fetch_verified` with the Adoptium sha256. Fabric's launcher jar is generated on request and publishes nothing, so it stays unverified. `ServerLoader::loader_builds` marks each build stable or not. Fabric meta flags only its newest loader as `stable`, so `is_stable_loader` also counts any release without a `-` suffix. An install with no build named takes the newest stable one and fails with `no_stable_build` when there is none, so an unstable build is only installed when someone names it. `GET /loaders/{kind}/builds/{mc}` exposes the flag and the UI blocks creating or changing software until a build is chosen.
+- **Download verification:** every loader download goes through `http::download_verified` in `obsidian-loaders`, which hashes while streaming and moves the file into place only on a match, so a cached jar is always a verified one. Sources: Paper, Folia, Velocity and Waterfall (`checksums.sha256` in the Fill build), Purpur (`md5`), Quilt installer (`hashes.sha256` from its meta), Forge and NeoForge installers (Maven `.sha256`/`.sha1`/`.md5` sidecars), BuildTools.jar and BungeeCord.jar (GitHub release asset `digest`) and vanilla (piston-mc verifies the sha1). Temurin Java archives go through `fetch_verified` with the Adoptium sha256. Fabric's launcher jar is generated on request and publishes nothing, so it stays unverified. `ServerLoader::loader_builds` marks each build stable or not. Fabric meta flags only its newest loader as `stable`, so `is_stable_loader` also counts any release without a `-` suffix. An install with no build named takes the newest stable one and fails with `no_stable_build` when there is none, so an unstable build is only installed when someone names it. `GET /loaders/{kind}/builds/{mc}` exposes the flag and the UI blocks creating or changing software until a build is chosen.
 - **Webhooks:** the `obsidian-webhooks` crate, `state.webhooks` in Actix,
   managed under the server's Settings tab with `settings.edit`.
   - Events come from the bus, not from new hooks: `EventTracker` (moved to
@@ -584,8 +584,8 @@ Examples of what to record:
     from `JavaManager::requirement_for(loader, version)`, which reads the
     Fill API's minimum Java for Velocity and Waterfall and assumes 21 for
     BungeeCord. Content search sends no game version for a proxy, Hangar
-    version ids carry `@VELOCITY` or `@WATERFALL`, and Spiget's proxy category
-    is 3.
+    version ids carry `@VELOCITY` or `@WATERFALL`, and Spiget keeps results
+    from "Bungee - Proxy" (3), its subcategories (9 to 13) and "Universal" (21).
   - Readiness and stop come from `readiness::console_profile`, sent to the
     runner as `RunnerConfig::console`: Velocity is ready on `Done (` and stops
     with `shutdown`, Bungee forks on `Listening on /` and `end`. Folia and the
