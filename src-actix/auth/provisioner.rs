@@ -4,7 +4,7 @@ use std::pin::Pin;
 use actix_web::{FromRequest, HttpRequest, dev::Payload, web};
 use obsidian_activity::{Actor, Source};
 use obsidian_auth::ServiceClient;
-use obsidian_common::CommonError;
+use obsidian_common::{CommonError, UserId};
 
 use super::extractors::{AuthUser, Credential, credential};
 use crate::error::{ApiError, ApiResult};
@@ -23,6 +23,13 @@ impl Provisioner {
 		match self {
 			Self::Admin(user) => user.username.clone(),
 			Self::Service { client, .. } => client.label(),
+		}
+	}
+
+	pub fn user_id(&self) -> Option<UserId> {
+		match self {
+			Self::Admin(user) => Some(user.id),
+			Self::Service { .. } => None,
 		}
 	}
 

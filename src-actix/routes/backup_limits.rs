@@ -4,7 +4,7 @@ use obsidian_auth::Permission;
 use obsidian_backups::{BackupLimits, BackupQuota, UserBackupQuota};
 use obsidian_common::{CommonError, InstanceId, UserId};
 
-use crate::auth::{AdminUser, AuthUser, require_instance_perm};
+use crate::auth::{AuthUser, Provisioner, require_instance_perm};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -69,14 +69,14 @@ pub async fn set_instance_limits(
 	params(("id" = i64, Path, description = "User id")),
 	responses(
 		(status = 200, description = "The limits shared by every server the user owns, and how much of them is used", body = UserBackupQuota),
-		(status = 403, description = "Administrator only"),
+		(status = 403, description = "Administrator or service token only"),
 		(status = 404, description = "Unknown user"),
 	)
 )]
 #[get("/users/{id}/backup-limits")]
 pub async fn user_limits(
 	state: web::Data<AppState>,
-	_admin: AdminUser,
+	_by: Provisioner,
 	path: web::Path<UserId>,
 ) -> ApiResult<web::Json<UserBackupQuota>> {
 	Ok(web::Json(state.backups.user_quota(path.into_inner()).await?))
@@ -90,14 +90,14 @@ pub async fn user_limits(
 	request_body = BackupLimits,
 	responses(
 		(status = 200, description = "Limits saved. Omitted or null fields are unlimited", body = UserBackupQuota),
-		(status = 403, description = "Administrator only"),
+		(status = 403, description = "Administrator or service token only"),
 		(status = 404, description = "Unknown user"),
 	)
 )]
 #[put("/users/{id}/backup-limits")]
 pub async fn set_user_limits(
 	state: web::Data<AppState>,
-	_admin: AdminUser,
+	_by: Provisioner,
 	path: web::Path<UserId>,
 	body: web::Json<BackupLimits>,
 ) -> ApiResult<web::Json<UserBackupQuota>> {
