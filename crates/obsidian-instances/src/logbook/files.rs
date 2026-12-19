@@ -55,8 +55,16 @@ fn describe(path: String, name: &str, kind: LogKind, metadata: &fs::Metadata) ->
 	}
 }
 
+/// A linked `logs` or `crash-reports` folder could point outside the instance, so only real folders count.
+fn real_folder(path: &Path) -> bool {
+	fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+}
+
 fn scan(root: &Path, folder: Option<&str>, files: &mut Vec<LogFile>) {
 	let directory = folder.map_or_else(|| root.to_path_buf(), |name| root.join(name));
+	if folder.is_some() && !real_folder(&directory) {
+		return;
+	}
 	let Ok(entries) = fs::read_dir(directory) else { return };
 	for entry in entries.flatten() {
 		let Ok(metadata) = fs::symlink_metadata(entry.path()) else { continue };
@@ -92,6 +100,11 @@ pub fn resolve(root: &Path, relative: &str) -> Result<(PathBuf, LogKind)> {
 		return Err(invalid());
 	}
 	let kind = kind_of(folder, name).ok_or_else(invalid)?;
+	if let Some(folder) = folder
+		&& !real_folder(&root.join(folder))
+	{
+		return Err(invalid());
+	}
 	let path = folder.map_or_else(|| root.join(name), |folder| root.join(folder).join(name));
 	let metadata = fs::symlink_metadata(&path)
 		.map_err(|error| if error.kind() == std::io::ErrorKind::NotFound { CommonError::NotFound("log file does not exist".into()) } else { error.into() })?;
@@ -144,5 +157,18 @@ mod tests {
 		let dir = instance();
 		std::os::unix::fs::symlink(dir.path().join("server.properties"), dir.path().join("logs/link.log")).unwrap();
 		assert!(resolve(dir.path(), "logs/link.log").is_err());
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn linked_log_folders_are_ignored() {
+		let dir = instance();
+		let outside = tempfile::tempdir().unwrap();
+		std::fs::write(outside.path().join("secret.log"), "x").unwrap();
+		std::fs::remove_dir_all(dir.path().join("crash-reports")).unwrap();
+		std::os::unix::fs::symlink(outside.path(), dir.path().join("crash-reports")).unwrap();
+		std::fs::write(outside.path().join("crash-2.txt"), "x").unwrap();
+		assert!(list(dir.path()).iter().all(|file| file.kind != LogKind::Crash || file.path.starts_with("hs_err")));
+		assert!(resolve(dir.path(), "crash-reports/crash-2.txt").is_err());
 	}
 }

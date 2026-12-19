@@ -114,7 +114,7 @@ pub async fn upload(text: String) -> std::result::Result<SharedLog, ShareError> 
 		.await
 		.map_err(|_| ShareError(format!("mclo.gs answered with an unexpected response ({status})")))?;
 	match body {
-		UploadResponse { success: true, id: Some(id), url: Some(url), .. } => Ok(SharedLog { id, url }),
+		UploadResponse { success: true, id: Some(id), url: Some(url), .. } if url.starts_with("https://") => Ok(SharedLog { id, url }),
 		UploadResponse { error, .. } => Err(ShareError(format!("mclo.gs refused the log: {}", error.unwrap_or_else(|| status.to_string())))),
 	}
 }
