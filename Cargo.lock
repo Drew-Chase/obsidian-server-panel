@@ -4520,6 +4520,7 @@ dependencies = [
  "ipnet",
  "lettre",
  "local-ip-address",
+ "obsidian-activity",
  "obsidian-auth",
  "obsidian-backups",
  "obsidian-common",
@@ -4559,6 +4560,23 @@ dependencies = [
  "windows-service",
  "xz2",
  "zip",
+]
+
+[[package]]
+name = "obsidian-activity"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "obsidian-common",
+ "obsidian-db",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "strum",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "utoipa",
 ]
 
 [[package]]

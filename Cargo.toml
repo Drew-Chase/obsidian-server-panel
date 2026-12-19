@@ -35,6 +35,7 @@ repository = "https://github.com/Drew-Chase/obsidian-server-panel"
 
 [workspace.dependencies]
 shlex = "1"
+obsidian-activity = { path = "crates/obsidian-activity" }
 obsidian-common = { path = "crates/obsidian-common" }
 obsidian-db = { path = "crates/obsidian-db" }
 obsidian-auth = { path = "crates/obsidian-auth" }
@@ -154,6 +155,7 @@ async-trait = { workspace = true }
 obsidian-net = { workspace = true }
 obsidian-sftp = { workspace = true }
 obsidian-migration = { workspace = true }
+obsidian-activity = { workspace = true }
 actix-web = { workspace = true }
 actix-files = { workspace = true }
 actix-governor = { workspace = true }

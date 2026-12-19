@@ -51,7 +51,8 @@ impl Role {
 			| Permission::CONTENT_REMOVE
 			| Permission::PLAYERS_MANAGE
 			| Permission::BACKUPS_CREATE
-			| Permission::BACKUPS_DOWNLOAD;
+			| Permission::BACKUPS_DOWNLOAD
+			| Permission::ACTIVITY_READ;
 		let admin = moderator
 			| Permission::FILES_SFTP
 			| Permission::BACKUPS_RESTORE
