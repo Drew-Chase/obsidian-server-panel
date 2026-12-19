@@ -22,6 +22,7 @@ pub(crate) struct Draft {
 	pub dir: PathBuf,
 	pub platform: Platform,
 	pub project_id: String,
+	pub version_id: String,
 	pub loader_version: Option<String>,
 	pub result: AnalysisResult,
 	pub mod_paths: Vec<Option<PathBuf>>,

@@ -7,15 +7,21 @@ use serde_json::Value;
 use super::ContentManager;
 
 impl ContentManager {
-	/// Runs a task that creates a server. Cancelling it removes the server again.
+	/// Runs a task that creates a server. Cancelling it removes the server again; any other failure
+	/// leaves a tracked modpack install stopped, so it can be resumed or removed.
 	pub(crate) async fn run_creation(&self, instances: &InstanceManager, task: &TaskHandle, work: impl Future<Output = Result<Value>>) {
 		match task.cancellable(work).await {
 			Ok(result) => task.finish(result),
 			Err(error) => {
-				if let (CommonError::Cancelled, Some(id)) = (&error, task.created())
-					&& let Err(error) = instances.discard(id).await
-				{
-					tracing::warn!(%error, instance = id, "could not remove the server of a cancelled install");
+				match (&error, task.created()) {
+					(CommonError::Cancelled, Some(id)) => {
+						if let Err(error) = instances.discard(id).await {
+							tracing::warn!(%error, instance = id, "could not remove the server of a cancelled install");
+							self.stop_tracking(id, &CommonError::Cancelled).await;
+						}
+					}
+					(_, Some(id)) => self.stop_tracking(id, &error).await,
+					(_, None) => {}
 				}
 				task.fail(error);
 			}

@@ -6,24 +6,26 @@ mod manifest;
 mod mrpack;
 mod listing;
 mod official;
+mod unfinished;
 pub(crate) use listing::{ListedFile, Listing, Origin, PackEnv, read};
 pub(crate) use mrpack::ensure_trusted;
+pub use unfinished::{FileOrigin, InstallSource, InstallStep, PendingFile, UnfinishedInstall};
+pub(crate) use unfinished::Progress;
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use futures_util::{StreamExt, stream};
 use obsidian_common::{CommonError, Loader, Result, TaskHandle, UserId, ensure_room};
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
 use crate::archive;
-use crate::http::{self, Checksums};
 use crate::icon;
 use crate::manager::store;
-use crate::manager::{ContentManager, NewRecord, safe_filename};
+use crate::manager::{ContentManager, NewRecord};
 use crate::model::{ModpackRequest, PackSource};
 use crate::platform::{Kind, Platform};
+pub(crate) use unfinished::failures;
 
 const FILE_CONCURRENCY: usize = 6;
 const AVERAGE_MOD_BYTES: u64 = 4 * 1024 * 1024;
@@ -82,31 +84,17 @@ impl ContentManager {
 		if request.source == PackSource::ServerPack {
 			return self.install_server_pack(instances, owner, request, task).await;
 		}
-		task.progress(0.02, "Resolving modpack");
+		task.progress(0.02, "Downloading modpack");
 		let provider = self.provider(request.platform)?;
-		let version = provider.version(&request.project_id, &request.version_id).await?;
-		let url = version
-			.download_url
-			.as_deref()
-			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
-		task.progress(0.05, "Downloading modpack");
-		let staged = self.staged_download();
-		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
-		http::download_to(&self.http, url, staged.path(), checksums).await?;
-		let pack = parse_pack(request.platform, staged.path().to_owned()).await?;
-		let Pack {
-			name,
-			mc_version,
-			loader,
-			loader_version,
-			files,
-			overrides,
-		} = pack;
+		let staged = self.download_pack(request.platform, &request.project_id, &request.version_id).await?;
+		let Pack { name, mc_version, loader, loader_version, files, .. } = parse_pack(request.platform, staged.path().to_owned()).await?;
 		let estimate = tokio::fs::metadata(staged.path()).await.map_or(0, |meta| meta.len()).saturating_add(files.len() as u64 * AVERAGE_MOD_BYTES);
 		ensure_room(&self.paths.instances_dir, estimate, "this modpack")?;
 		task.progress(0.1, "Creating instance");
-		let instance = self
-			.create_instance(
+		let mut progress = Progress::new(InstallSource::Client, InstallStep::Files);
+		progress.files = files.into_iter().enumerate().map(|(index, file)| file.pending(index)).collect();
+		let (instance, mut tracked) = self
+			.create_tracked(
 				instances,
 				CreateInstance {
 					name: request.name.unwrap_or(name),
@@ -123,80 +111,29 @@ impl ContentManager {
 				},
 				owner,
 				task,
+				(request.platform, &request.project_id, &request.version_id),
+				progress,
 			)
 			.await?;
-		let (instance_id, directory) = (instance.id, instance.directory);
 		let warnings = self
-			.apply_branding(instances, instance_id, provider.as_ref(), &request.project_id)
+			.apply_branding(instances, instance.id, provider.as_ref(), &request.project_id)
 			.await;
-		let total = files.len().max(1);
-		let mut completed = 0usize;
-		let mut installed = 0usize;
-		let mut failed = Vec::new();
-		let mut outcomes = stream::iter(files)
-			.map(|file| self.fetch_pack_file(instance_id, &directory, file))
-			.buffer_unordered(FILE_CONCURRENCY);
-		while let Some((label, outcome)) = outcomes.next().await {
-			completed += 1;
-			task.progress(
-				0.1 + 0.8 * completed as f32 / total as f32,
-				format!("Installed {completed} of {total}"),
-			);
-			match outcome {
-				Ok(()) => installed += 1,
-				Err(error) => failed.push(json!({ "file": label, "error": error.to_string() })),
-			}
-		}
-		task.progress(0.9, "Applying overrides");
-		let (source, target) = (staged.path().to_owned(), directory.clone());
-		archive::on_task(task, 0.9, 0.99, move |progress| {
-			archive::extract_prefixes(archive::file_reader(&source)?, &overrides, &target, Some(progress))
-		})
-		.await?;
-		Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": failed, "warnings": warnings }))
+		let installed = self.advance(instances, &mut tracked, &instance.directory, Some(staged.path()), task).await?;
+		self.settle(&tracked).await?;
+		Ok(json!({
+			"instance_id": instance.id,
+			"installed": installed,
+			"failed": failures(&tracked.progress),
+			"unfinished": !tracked.progress.files.is_empty(),
+			"warnings": warnings,
+		}))
 	}
 
-	async fn fetch_pack_file(&self, instance_id: i64, directory: &Path, file: PackFile) -> (String, Result<()>) {
-		let label = file.path.clone().unwrap_or_else(|| match &file.source {
-			Source::Direct { url, .. } => url.clone(),
-			Source::CurseForge { project_id, file_id } => format!("curseforge {project_id}/{file_id}"),
-		});
-		let outcome = self.write_pack_file(instance_id, directory, file).await;
-		(label, outcome)
-	}
-
-	async fn write_pack_file(&self, instance_id: i64, directory: &Path, file: PackFile) -> Result<()> {
-		let (relative, url, sha1, sha256, link) = match file.source {
-			Source::Direct { url, sha1 } => {
-				mrpack::ensure_trusted(&url)?;
-				let relative = file
-					.path
-					.ok_or_else(|| CommonError::Invalid("modpack file has no destination".into()))?;
-				(relative, url, sha1, None, None)
-			}
-			Source::CurseForge { project_id, file_id } => {
-				let version = self
-					.provider(Platform::CurseForge)?
-					.version(&project_id, &file_id)
-					.await?;
-				let url = version.download_url.clone().ok_or_else(|| {
-					CommonError::Conflict(format!("CurseForge file {file_id} must be downloaded manually"))
-				})?;
-				let relative = format!("mods/{}", safe_filename(&version.file_name)?);
-				(relative, url, version.sha1, version.sha256, Some((project_id, version.id)))
-			}
-		};
-		let target = join_relative(directory, &relative)?;
-		let checksums = Checksums { sha1: sha1.as_deref(), sha256: sha256.as_deref() };
-		http::download_to(&self.http, &url, &target, checksums).await?;
-		self.register_pack_mod(instance_id, &relative, link, &target).await
-	}
-
-	async fn register_pack_mod(
+	pub(super) async fn register_pack_mod(
 		&self,
 		instance_id: i64,
 		relative: &str,
-		link: Option<(String, String)>,
+		link: Option<(Platform, String, String)>,
 		jar: &Path,
 	) -> Result<()> {
 		let Some((folder, name)) = relative.split_once('/') else {
@@ -209,14 +146,39 @@ impl ContentManager {
 		let record = NewRecord {
 			instance_id,
 			filename: name,
-			project_id: link.as_ref().map(|(project, _)| project.as_str()),
-			version_id: link.as_ref().map(|(_, version)| version.as_str()),
-			platform: link.as_ref().map(|_| Platform::CurseForge),
+			project_id: link.as_ref().map(|(_, project, _)| project.as_str()),
+			version_id: link.as_ref().map(|(_, _, version)| version.as_str()),
+			platform: link.as_ref().map(|(platform, _, _)| *platform),
 			kind,
 			icon: jar_icon(jar.to_owned()).await,
 		};
-		store::insert(self.db.pool(), &record).await?;
-		Ok(())
+		match store::insert(self.db.pool(), &record).await {
+			Err(CommonError::Conflict(_)) => Ok(()),
+			outcome => outcome.map(drop),
+		}
+	}
+}
+
+impl PackFile {
+	fn pending(self, index: usize) -> PendingFile {
+		match self.source {
+			Source::Direct { url, sha1 } => {
+				let mut file = PendingFile::new(
+					index,
+					self.path.clone().unwrap_or_else(|| url.clone()),
+					FileOrigin::Direct { url, sha1: sha1.clone() },
+					self.path,
+				);
+				file.sha1 = sha1;
+				file
+			}
+			Source::CurseForge { project_id, file_id } => PendingFile::new(
+				index,
+				format!("CurseForge file {file_id}"),
+				FileOrigin::Platform { platform: Platform::CurseForge, project_id, version_id: file_id },
+				None,
+			),
+		}
 	}
 }
 

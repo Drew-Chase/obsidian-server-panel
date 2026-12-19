@@ -25,6 +25,7 @@ pub mod loaders;
 pub mod members;
 pub mod metrics;
 pub mod migration;
+pub mod modpack_installs;
 pub mod modpacks;
 pub mod serverpack;
 pub mod streaming;
@@ -77,6 +78,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(map_proxy::configure)
 			.configure(content_matching::configure)
 			.configure(modpacks::configure)
+			.configure(modpack_installs::configure)
 			.configure(serverpack::configure)
 			.configure(imports::configure)
 			.configure(backups::configure)

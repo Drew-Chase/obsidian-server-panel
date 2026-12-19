@@ -110,6 +110,7 @@ impl AppState {
 			Arc::clone(&backups),
 		));
 		migrations.recover().await?;
+		content.recover_installs().await?;
 		let worlds = Arc::new(WorldManager::new(Arc::clone(&instances), Arc::clone(&backups), tasks.clone(), bus.clone()));
 		let templates = Arc::new(TemplateManager::new(
 			db.clone(),

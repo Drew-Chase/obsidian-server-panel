@@ -13,7 +13,8 @@ use super::model::{AnalyzedMod, ExportRequest, FolderChoice, FolderDecision, Mod
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::{ContentManager, NewRecord};
-use crate::modpack::ensure_trusted;
+use crate::manager::subdirectory;
+use crate::modpack::{FileOrigin, InstallSource, InstallStep, PendingFile, Progress, ensure_trusted, failures};
 
 impl ContentManager {
 	pub fn start_export(
@@ -56,8 +57,8 @@ impl ContentManager {
 			"" => draft.result.pack_name.clone(),
 			name => name.to_owned(),
 		};
-		let instance = self
-			.create_instance(
+		let (instance, mut tracked) = self
+			.create_tracked(
 				instances,
 				CreateInstance {
 					name,
@@ -74,11 +75,14 @@ impl ContentManager {
 				},
 				owner,
 				task,
+				(draft.platform, &draft.project_id, &draft.version_id),
+				Progress::new(InstallSource::Builder, InstallStep::Build),
 			)
 			.await?;
 		let (instance_id, directory) = (instance.id, instance.directory);
 		let mut warnings = Vec::new();
 		let mut included = 0_usize;
+		let mut missing = Vec::new();
 		task.progress(0.2, "Copying mods");
 		for (view, keep) in draft.result.mods.iter().zip(&include) {
 			if !keep {
@@ -89,7 +93,10 @@ impl ContentManager {
 					self.copy_mod(instance_id, view, path, &draft.dir).await?;
 					included += 1;
 				}
-				None => warnings.push(format!("{} could not be downloaded, so it was left out", view.filename)),
+				None => {
+					warnings.push(format!("{} could not be downloaded, so it is listed as missing", view.filename));
+					missing.push(missing_file(missing.len(), view));
+				}
 			}
 		}
 		task.progress(0.6, "Copying extra files");
@@ -129,11 +136,16 @@ impl ContentManager {
 			self.apply_branding(instances, instance_id, provider.as_ref(), &draft.project_id)
 				.await,
 		);
+		tracked.progress.files = missing;
+		tracked.progress.step = InstallStep::Done;
+		self.settle(&tracked).await?;
 		let excluded = include.iter().filter(|keep| !**keep).count();
 		Ok(json!({
 			"instance_id": instance_id,
 			"included": included,
 			"excluded": excluded,
+			"failed": failures(&tracked.progress),
+			"unfinished": !tracked.progress.files.is_empty(),
 			"warnings": warnings,
 		}))
 	}
@@ -199,4 +211,19 @@ fn safe_join(root: &Path, relative: &str) -> Result<PathBuf> {
 		return Err(CommonError::Invalid(format!("unsafe path in modpack: {relative}")));
 	}
 	Ok(root.join(path))
+}
+
+fn missing_file(index: usize, view: &AnalyzedMod) -> PendingFile {
+	let origin = match (view.platform, &view.project_id, &view.version_id) {
+		(Some(platform), Some(project_id), Some(version_id)) => FileOrigin::Platform {
+			platform,
+			project_id: project_id.clone(),
+			version_id: version_id.clone(),
+		},
+		_ => FileOrigin::Manual,
+	};
+	let target = format!("{}/{}", subdirectory(view.kind), view.filename);
+	let mut file = PendingFile::new(index, view.filename.clone(), origin, Some(target));
+	file.sha1 = view.sha1.clone();
+	file
 }

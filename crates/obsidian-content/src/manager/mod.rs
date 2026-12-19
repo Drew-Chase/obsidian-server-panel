@@ -44,7 +44,6 @@ use crate::serverpack::DraftStore;
 use crate::{CURSEFORGE_API_KEY, http, icon};
 
 pub(crate) use install::{content_filename, jar_filename, safe_filename};
-#[cfg(test)]
 pub(crate) use install::verify_checksums;
 pub(crate) use store::{DISABLED_SUFFIX, NewRecord};
 

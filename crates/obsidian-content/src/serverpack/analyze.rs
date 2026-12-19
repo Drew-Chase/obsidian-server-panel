@@ -43,6 +43,7 @@ struct Job {
 	owner: UserId,
 	platform: Platform,
 	project_id: String,
+	version_id: String,
 }
 
 impl ContentManager {
@@ -77,6 +78,7 @@ impl ContentManager {
 			owner,
 			platform: request.platform,
 			project_id: request.project_id,
+			version_id: request.version_id,
 		};
 		let folder = Unfinished::new(&job.dir);
 		let pack_file = job.dir.join(PACK_FILE);
@@ -222,6 +224,7 @@ impl ContentManager {
 				dir: job.dir.clone(),
 				platform: job.platform,
 				project_id: job.project_id.clone(),
+				version_id: job.version_id.clone(),
 				loader_version: listing.loader_version,
 				result,
 				mod_paths: paths,

@@ -15,6 +15,7 @@ mod serverpack;
 mod tests;
 
 pub use icon::mime as icon_mime;
+pub use modpack::{FileOrigin, InstallSource, InstallStep, PendingFile, UnfinishedInstall};
 pub use manager::{
 	ContentManager, ContentRecord, ContentRelations, ContentSource, DependencyEntry, DependentEntry, InstalledWorld, MatchSummary,
 	PortableContent, QuickAdded, PublicBase, ResourcePack, ResourcePackList, ServerActivity, StagedFailure, StagedReport,

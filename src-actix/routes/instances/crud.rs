@@ -188,6 +188,7 @@ pub(crate) async fn ensure_not_suspended(state: &AppState, id: InstanceId) -> Ap
 /// Deletes a server, then keeps or removes its backups as asked.
 pub(crate) async fn remove_server(state: &AppState, instance: &Instance, backups: BackupsOnDelete, actor: Actor) -> ApiResult<()> {
 	let id = instance.id;
+	state.content.ensure_install_idle(id).await?;
 	let _backups = state.backups.try_exclusive(id)?;
 	// Once the row is gone the server is deleted even if removing its files failed, so its backups are still handled.
 	let deleted = match state.instances.delete(id).await {

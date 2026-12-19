@@ -4,7 +4,7 @@ use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished, UserI
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
-use super::{loader_named, manifest};
+use super::{InstallSource, InstallStep, Progress, loader_named, manifest};
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::ContentManager;
@@ -57,8 +57,11 @@ impl ContentManager {
 		task: &TaskHandle,
 	) -> Result<Value> {
 		let provider = self.provider(request.platform)?;
-		let (server, archive_file) = match request.prepared_id.as_deref() {
-			Some(id) => load_prepared(&self.paths.cache_dir, id, owner).await?,
+		let (prepared_id, server, archive_file) = match request.prepared_id.clone() {
+			Some(id) => {
+				let (server, archive_file) = load_prepared(&self.paths.cache_dir, &id, owner).await?;
+				(id, server, archive_file)
+			}
 			None => {
 				let (id, server) = self
 					.prepare_server_pack(
@@ -70,7 +73,8 @@ impl ContentManager {
 						task,
 					)
 					.await?;
-				(server, archive_path(&self.paths.cache_dir, &id)?)
+				let archive_file = archive_path(&self.paths.cache_dir, &id)?;
+				(id, server, archive_file)
 			}
 		};
 		if server.platform != request.platform as u8
@@ -79,6 +83,8 @@ impl ContentManager {
 		{
 			return Err(CommonError::Conflict("the prepared server does not match this request".into()));
 		}
+		let mut progress = Progress::new(InstallSource::ServerPack, InstallStep::Extract);
+		progress.prepared_id = Some(prepared_id);
 		if server.bootstrap {
 			let digest = server.report.as_ref().map(|report| report.digest.as_str());
 			if digest.is_none() || request.script_ack.as_deref() != digest {
@@ -86,9 +92,10 @@ impl ContentManager {
 					"acknowledge this server's install script before creating the server".into(),
 				));
 			}
-			return self.install_bootstrap(instances, owner, &request, &server, archive_file, task).await;
+			progress.script_digest = digest.map(str::to_owned);
+			return self.install_bootstrap(instances, owner, &request, &server, archive_file, progress, task).await;
 		}
-		self.install_standard(instances, owner, &request, archive_file, task).await
+		self.install_standard(instances, owner, &request, archive_file, progress, task).await
 	}
 
 	pub(crate) async fn prepare_server_pack(
@@ -143,6 +150,7 @@ impl ContentManager {
 		Ok((id, server))
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	async fn install_bootstrap(
 		&self,
 		instances: &InstanceManager,
@@ -150,14 +158,10 @@ impl ContentManager {
 		request: &ModpackRequest,
 		server: &PreparedServer,
 		archive_file: PathBuf,
+		progress: Progress,
 		task: &TaskHandle,
 	) -> Result<Value> {
 		let provider = self.provider(request.platform)?;
-		let digest = server
-			.report
-			.as_ref()
-			.map(|report| report.digest.clone())
-			.ok_or_else(|| CommonError::Conflict("the server pack has no install script".into()))?;
 		let loader = server
 			.loader
 			.as_deref()
@@ -173,8 +177,8 @@ impl ContentManager {
 			.filter(|name| !name.trim().is_empty())
 			.unwrap_or_else(|| server.name.clone());
 		task.progress(0.1, "Creating instance");
-		let instance = self
-			.create_instance(
+		let (instance, mut tracked) = self
+			.create_tracked(
 				instances,
 				CreateInstance {
 					name,
@@ -191,25 +195,18 @@ impl ContentManager {
 				},
 				owner,
 				task,
+				(request.platform, &request.project_id, &request.version_id),
+				progress,
 			)
 			.await?;
-		let (instance_id, directory) = (instance.id, instance.directory);
 		let warnings = self
-			.apply_branding(instances, instance_id, provider.as_ref(), &request.project_id)
+			.apply_branding(instances, instance.id, provider.as_ref(), &request.project_id)
 			.await;
-		instances.acknowledge_scripts(instance_id, &digest, owner).await?;
-		task.progress(0.2, "Extracting server files");
-		let target = directory.clone();
-		archive::on_task(task, 0.2, 0.3, move |progress| {
-			archive::extract_all(archive::file_reader(&archive_file)?, &target, Some(progress))
-		})
-		.await?;
-		task.progress(0.3, "Running the server installer");
-		instances.install_and_wait(instance_id).await?;
-		self.refresh(instance_id).await?;
+		self.advance(instances, &mut tracked, &instance.directory, Some(&archive_file), task).await?;
+		self.settle(&tracked).await?;
 		Ok(json!({
-			"instance_id": instance_id,
-			"installed": installed_jars(&directory),
+			"instance_id": instance.id,
+			"installed": installed_jars(&instance.directory),
 			"failed": [],
 			"warnings": warnings,
 		}))
@@ -221,18 +218,12 @@ impl ContentManager {
 		owner: UserId,
 		request: &ModpackRequest,
 		archive_file: PathBuf,
+		progress: Progress,
 		task: &TaskHandle,
 	) -> Result<Value> {
 		let provider = self.provider(request.platform)?;
 		task.progress(0.02, "Reading modpack metadata");
-		let version = provider.version(&request.project_id, &request.version_id).await?;
-		let url = version
-			.download_url
-			.as_deref()
-			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
-		let staged = self.staged_download();
-		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
-		http::download_to(&self.http, url, staged.path(), checksums).await?;
+		let staged = self.download_pack(request.platform, &request.project_id, &request.version_id).await?;
 		let manifest_file = staged.path().to_owned();
 		let pack = archive::blocking(move || manifest::parse(archive::file_reader(&manifest_file)?)).await?;
 		drop(staged);
@@ -242,8 +233,8 @@ impl ContentManager {
 			.filter(|name| !name.trim().is_empty())
 			.unwrap_or(pack.name);
 		task.progress(0.1, "Creating instance");
-		let instance = self
-			.create_instance(
+		let (instance, mut tracked) = self
+			.create_tracked(
 				instances,
 				CreateInstance {
 					name,
@@ -260,20 +251,19 @@ impl ContentManager {
 				},
 				owner,
 				task,
+				(request.platform, &request.project_id, &request.version_id),
+				progress,
 			)
 			.await?;
-		let (instance_id, directory) = (instance.id, instance.directory);
 		let warnings = self
-			.apply_branding(instances, instance_id, provider.as_ref(), &request.project_id)
+			.apply_branding(instances, instance.id, provider.as_ref(), &request.project_id)
 			.await;
-		task.progress(0.2, "Extracting server pack");
-		let installed = self.register_standard_pack(instance_id, &directory, archive_file, task).await?;
-		task.progress(0.6, "Installing server");
-		instances.install_and_wait(instance_id).await?;
-		Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": [], "warnings": warnings }))
+		let installed = self.advance(instances, &mut tracked, &instance.directory, Some(&archive_file), task).await?;
+		self.settle(&tracked).await?;
+		Ok(json!({ "instance_id": instance.id, "installed": installed, "failed": [], "warnings": warnings }))
 	}
 
-	async fn register_standard_pack(
+	pub(super) async fn register_standard_pack(
 		&self,
 		instance_id: i64,
 		directory: &Path,
