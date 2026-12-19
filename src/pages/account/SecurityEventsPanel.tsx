@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   user_created: "Account created",
   user_updated: "Account updated",
   user_deleted: "Account deleted",
+  instance_transferred: "Transferred a server",
 };
 
 export function SecurityEventsPanel() {

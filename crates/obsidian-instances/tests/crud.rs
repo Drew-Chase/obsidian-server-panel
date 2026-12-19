@@ -206,11 +206,11 @@ async fn transfer_moves_the_server_and_its_quota() {
 		.await
 		.expect("add member");
 
-	assert!(matches!(manager.transfer(created.id, alice, None).await, Err(CommonError::Conflict(_))));
-	assert!(matches!(manager.transfer(created.id, 9999, None).await, Err(CommonError::NotFound(_))));
+	assert!(matches!(manager.transfer(created.id, alice, alice, None).await, Err(CommonError::Conflict(_))));
+	assert!(matches!(manager.transfer(created.id, alice, 9999, None).await, Err(CommonError::NotFound(_))));
 
-	let done = manager.transfer(created.id, bob, Some(Role::Operator)).await.expect("transfer");
-	assert_eq!(done.previous_owner, alice);
+	assert!(matches!(manager.transfer(created.id, bob, alice, None).await, Err(CommonError::Conflict(_))));
+	manager.transfer(created.id, alice, bob, Some(Role::Operator)).await.expect("transfer");
 	let moved = manager.get(created.id).await.expect("get");
 	assert_eq!(moved.owner_id, bob);
 	assert_eq!(moved.port, 25570);
@@ -224,9 +224,9 @@ async fn transfer_moves_the_server_and_its_quota() {
 	assert_eq!(manager.list_for(bob).await.expect("bob list").len(), 1);
 	assert!(manager.create(request("Over", None), bob).await.is_err());
 	let carol = add_user(&db, "carol", 0).await;
-	assert!(matches!(manager.transfer(created.id, carol, None).await, Err(CommonError::Conflict(_))));
+	assert!(matches!(manager.transfer(created.id, bob, carol, None).await, Err(CommonError::Conflict(_))));
 
-	manager.transfer(created.id, alice, None).await.expect("hand back");
+	manager.transfer(created.id, bob, alice, None).await.expect("hand back");
 	let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM instance_members WHERE instance_id = ?")
 		.bind(created.id)
 		.fetch_one(db.pool())

@@ -10,7 +10,7 @@ use crate::error::ApiResult;
 use crate::routes::members::store::user_by_name;
 use crate::state::AppState;
 
-const NOTIFICATION_KIND: &str = "instance_transferred";
+const NOTIFICATION_KIND: &str = "instance.transfer";
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct TransferRequest {
@@ -32,7 +32,7 @@ pub struct TransferRequest {
 		(status = 400, description = "Unknown role"),
 		(status = 403, description = "Only the owner or an administrator may transfer a server"),
 		(status = 404, description = "Instance or user not found"),
-		(status = 409, description = "The user already owns the server or has reached their instance limit"),
+		(status = 409, description = "The user already owns the server, has reached their instance limit, or the owner changed meanwhile"),
 	)
 )]
 #[post("/instances/{id}/transfer")]
@@ -56,13 +56,16 @@ pub async fn transfer_instance(
 		.await?
 		.ok_or_else(|| CommonError::NotFound(format!("user {}", body.username.trim())))?;
 
-	let transferred = state.instances.transfer(id, target.id, keep_as).await?;
+	let previous_owner = instance.owner_id;
+	state.instances.transfer(id, previous_owner, target.id, keep_as).await?;
 
 	crate::ws::access_changed(&state.bus, target.id);
-	crate::ws::access_changed(&state.bus, transferred.previous_owner);
-	let details = json!({ "instance": id, "from": transferred.previous_owner, "to": target.id }).to_string();
-	state.auth.record_event(Some(user.id), "instance_transferred", None, Some(&details)).await?;
-	notify(&state, &instance.name, &user.username, target.id, transferred.previous_owner).await;
+	crate::ws::access_changed(&state.bus, previous_owner);
+	let details = json!({ "instance": id, "from": previous_owner, "to": target.id }).to_string();
+	if let Err(error) = state.auth.record_event(Some(user.id), "instance_transferred", None, Some(&details)).await {
+		tracing::warn!(%error, instance = id, "could not record the transfer");
+	}
+	notify(&state, &instance.name, &user.username, target.id, previous_owner).await;
 	Ok(HttpResponse::NoContent().finish())
 }
 
