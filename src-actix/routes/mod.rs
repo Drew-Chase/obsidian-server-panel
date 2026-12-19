@@ -10,6 +10,7 @@ pub mod files;
 pub mod health;
 pub mod imports;
 pub mod instances;
+pub mod logs;
 pub mod invites;
 pub mod map_proxy;
 pub mod maps;
@@ -49,6 +50,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(loaders::configure)
 			.configure(instances::configure)
 			.configure(files::configure)
+			.configure(logs::configure)
 			.configure(content::configure)
 			.configure(content_targets::configure)
 			.configure(resource_packs::configure)

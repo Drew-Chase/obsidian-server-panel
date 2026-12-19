@@ -4,7 +4,7 @@ mod compress;
 pub mod search;
 mod stored_zip;
 pub mod uploads;
-mod util;
+pub mod util;
 
 use actix_web::web;
 

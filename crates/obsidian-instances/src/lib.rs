@@ -10,6 +10,7 @@ mod identity;
 mod install;
 mod launch_preview;
 mod lifecycle;
+pub mod logbook;
 mod live;
 mod manager;
 mod map_upnp;
