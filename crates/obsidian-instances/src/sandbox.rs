@@ -68,11 +68,14 @@ impl InstanceManager {
 	}
 
 	/// Every TCP port allocated to the server: game, RCON, web maps and extra ports. UDP binds are never restricted.
-	/// Web map ports are recorded only when a map is looked at, so they are looked at here first: a map installed or
-	/// edited since would otherwise be refused its port.
+	/// Web map and extra ports are recorded only when they are looked at, so they are looked at here first: a map
+	/// installed or edited since, or an extra port whose clash has cleared, would otherwise be refused its port.
 	async fn listen_ports(&self, instance: &Instance) -> Result<Vec<u16>> {
 		if let Err(error) = self.maps(instance.id).await {
 			tracing::warn!(%error, instance = instance.id, "could not read the web map settings before the start");
+		}
+		if let Err(error) = self.stored_extra_ports(instance.id).await {
+			tracing::warn!(%error, instance = instance.id, "could not check the extra ports before the start");
 		}
 		let allocated: Vec<i64> = sqlx::query_scalar("SELECT port FROM port_allocations WHERE instance_id = ? AND protocol = 'tcp'")
 			.bind(instance.id)
@@ -80,6 +83,7 @@ impl InstanceManager {
 			.await?;
 		let mut ports: Vec<u16> = allocated.into_iter().filter_map(|port| u16::try_from(port).ok()).collect();
 		ports.push(instance.port);
+		ports.extend(instance.rcon_port);
 		Ok(ports)
 	}
 }
