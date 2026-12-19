@@ -70,10 +70,11 @@ fn architectures(os: &str, arch: &str) -> &'static [&'static str] {
 	}
 }
 
+/// The JDK, not the JRE: BuildTools compiles Spigot with `javac`, which Mojang's runtimes also ship.
 pub async fn latest(major: u8) -> Result<Release> {
 	let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
 	for architecture in architectures(os, arch) {
-		let url = format!("{API}/{major}/hotspot?architecture={architecture}&image_type=jre&os={}&vendor=eclipse", os_name(os));
+		let url = format!("{API}/{major}/hotspot?architecture={architecture}&image_type=jdk&os={}&vendor=eclipse", os_name(os));
 		let releases: Vec<Release> = obsidian_loaders::get_json(&url).await?;
 		if let Some(release) = releases.into_iter().next() {
 			return Ok(release);
