@@ -200,6 +200,10 @@ Examples of what to record:
   - Writes of unknown size use `SpaceBudget` (measured once) or `SpaceGuard` (looks again every 64 MiB, stops at half the reserve). Backups need the whole source only for a server's first snapshot, a tenth of it after that. The database writes use `ensure_room_above` with a 64 MiB floor, so a full disk cannot take the database down with it.
   - `src-actix/disk_monitor.rs` checks every minute and notifies admins through `Alerts`: once per level change, again after 24 h. The threshold is the `disk_warn_gb` setting or `OBSIDIAN_DISK_WARN_GB`. `GET /api/v1/system/disk` serves volumes and per-server sizes, cached 5 minutes in `DirSizes`.
   - New code that writes a lot to disk should call one of these before it starts.
+- **Pruning old records:** `obsidian-db/src/retention.rs` (`Db::spawn_pruner`, hourly, first pass after 60 s) deletes in 2000-row batches so the single in-memory database is never held for long.
+  - Admin-tunable windows live in the `settings` table (`retention_*_days`) with `OBSIDIAN_*_RETENTION_DAYS` pins. Activity keeps its own pruner in `obsidian-activity`.
+  - Fixed rules cover expired sessions, API tokens (30 d), invites (30 d), one-time codes (1 d) and reported account conflicts (90 d). Schedule runs always keep the 20 newest per schedule (`previous_run_failed` reads them), cap at 1000, and never touch `running` rows.
+  - A new table that grows without bound needs a rule there, and `purge` takes a table with an `id` column.
 - **Windows tests:** `obsidian-runner::runner_round_trip` runs the test binary
   as its own child, so it needs no `/bin/sh`. `obsidian-backups` writes chunks
   with a no-clobber persist and retries file operations that Windows refuses for
