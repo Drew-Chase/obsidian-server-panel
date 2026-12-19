@@ -41,9 +41,12 @@ impl Manifest {
 			size_bytes: self.size_bytes,
 			created_at: self.created_at,
 			damaged: false,
+			locked: false,
 		}
 	}
 }
+
+const LOCK_EXTENSION: &str = "locked";
 
 pub(crate) fn check_id(id: &str) -> Result<()> {
 	if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
@@ -55,6 +58,41 @@ pub(crate) fn check_id(id: &str) -> Result<()> {
 
 fn file_path(snapshots: &Path, id: &str) -> PathBuf {
 	snapshots.join(format!("{id}.json"))
+}
+
+// The lock lives next to the manifest, so it survives a lost database and moves with the folder.
+fn lock_path(snapshots: &Path, id: &str) -> PathBuf {
+	snapshots.join(format!("{id}.{LOCK_EXTENSION}"))
+}
+
+pub(crate) fn file_len(snapshots: &Path, id: &str) -> u64 {
+	fs::metadata(file_path(snapshots, id)).map_or(0, |metadata| metadata.len())
+}
+
+pub(crate) fn is_locked(snapshots: &Path, id: &str) -> bool {
+	lock_path(snapshots, id).is_file()
+}
+
+pub(crate) fn set_locked(snapshots: &Path, id: &str, locked: bool) -> Result<()> {
+	if !file_path(snapshots, id).is_file() {
+		return Err(CommonError::NotFound(format!("snapshot {id}")));
+	}
+	if locked {
+		File::create(lock_path(snapshots, id))?.sync_all()?;
+		return Ok(());
+	}
+	remove_lock(snapshots, id)
+}
+
+fn remove_lock(snapshots: &Path, id: &str) -> Result<()> {
+	match locked::retry(|| fs::remove_file(lock_path(snapshots, id))) {
+		Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+		_ => Ok(()),
+	}
+}
+
+pub(crate) fn locked_ids(snapshots: &Path) -> Result<HashSet<String>> {
+	Ok(stems(snapshots, LOCK_EXTENSION)?.into_iter().collect())
 }
 
 pub(crate) fn read(snapshots: &Path, id: &str) -> Result<Manifest> {
@@ -83,13 +121,17 @@ pub(crate) fn write(snapshots: &Path, manifest: &Manifest) -> Result<()> {
 
 pub(crate) fn remove(snapshots: &Path, id: &str) -> Result<()> {
 	match locked::retry(|| fs::remove_file(file_path(snapshots, id))) {
-		Ok(()) => Ok(()),
-		Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-		Err(error) => Err(error.into()),
+		Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+		_ => {}
 	}
+	remove_lock(snapshots, id)
 }
 
 pub(crate) fn list_ids(snapshots: &Path) -> Result<Vec<String>> {
+	stems(snapshots, "json")
+}
+
+fn stems(snapshots: &Path, extension: &str) -> Result<Vec<String>> {
 	let entries = match fs::read_dir(snapshots) {
 		Ok(entries) => entries,
 		Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -98,7 +140,7 @@ pub(crate) fn list_ids(snapshots: &Path) -> Result<Vec<String>> {
 	let mut ids = Vec::new();
 	for entry in entries {
 		let path = entry?.path();
-		if path.extension().is_some_and(|ext| ext == "json")
+		if path.extension().is_some_and(|ext| ext == extension)
 			&& let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
 		{
 			ids.push(stem.to_owned());

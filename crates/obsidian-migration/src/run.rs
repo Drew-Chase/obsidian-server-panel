@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use obsidian_backups::OverLimit;
 use obsidian_common::{CommonError, Result, TaskHandle};
 use obsidian_instances::{OperationLock, UpdateInstance};
 use serde_json::json;
@@ -43,7 +44,7 @@ impl MigrationManager {
 			let label = format!("Before upgrade to {}", job.target.mc_version);
 			let snapshot = self
 				.backups
-				.snapshot(instance_id, self.instances.instance_dir(instance_id), &label, task)
+				.snapshot(instance_id, self.instances.instance_dir(instance_id), &label, OverLimit::Refuse, task)
 				.await?;
 			store::set_snapshot(self.db.pool(), job.migration_id, &snapshot.id).await?;
 		}

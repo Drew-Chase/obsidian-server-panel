@@ -14,6 +14,7 @@ struct SnapshotRow {
 	file_count: i64,
 	size_bytes: i64,
 	created_at: i64,
+	locked: bool,
 }
 
 impl From<SnapshotRow> for SnapshotInfo {
@@ -25,6 +26,7 @@ impl From<SnapshotRow> for SnapshotInfo {
 			size_bytes: row.size_bytes.max(0) as u64,
 			created_at: DateTime::from_timestamp(row.created_at, 0).unwrap_or(DateTime::<Utc>::UNIX_EPOCH),
 			damaged: false,
+			locked: row.locked,
 		}
 	}
 }
@@ -63,7 +65,7 @@ pub(crate) async fn insert(
 
 pub(crate) async fn list(pool: &SqlitePool, instance: InstanceId) -> Result<Vec<SnapshotInfo>> {
 	let rows = sqlx::query_as::<_, SnapshotRow>(
-		"SELECT id, label, file_count, size_bytes, created_at FROM backup_snapshots \
+		"SELECT id, label, file_count, size_bytes, created_at, locked FROM backup_snapshots \
 		 WHERE instance_id = ? ORDER BY created_at DESC, id DESC",
 	)
 	.bind(instance)
@@ -74,7 +76,7 @@ pub(crate) async fn list(pool: &SqlitePool, instance: InstanceId) -> Result<Vec<
 
 pub(crate) async fn find(pool: &SqlitePool, instance: InstanceId, id: &str) -> Result<SnapshotInfo> {
 	sqlx::query_as::<_, SnapshotRow>(
-		"SELECT id, label, file_count, size_bytes, created_at FROM backup_snapshots \
+		"SELECT id, label, file_count, size_bytes, created_at, locked FROM backup_snapshots \
 		 WHERE instance_id = ? AND id = ?",
 	)
 	.bind(instance)
@@ -94,14 +96,46 @@ pub(crate) async fn remove(pool: &SqlitePool, instance: InstanceId, id: &str) ->
 	Ok(())
 }
 
-pub(crate) async fn totals(pool: &SqlitePool, instance: InstanceId) -> Result<(u64, u64)> {
-	let (count, bytes): (i64, i64) = sqlx::query_as(
-		"SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM backup_snapshots WHERE instance_id = ?",
+pub(crate) struct Totals {
+	pub count: u64,
+	pub bytes: u64,
+	pub locked: u64,
+}
+
+pub(crate) async fn totals(pool: &SqlitePool, instance: InstanceId) -> Result<Totals> {
+	let (count, bytes, locked): (i64, i64, i64) = sqlx::query_as(
+		"SELECT COUNT(*), COALESCE(SUM(size_bytes), 0), COALESCE(SUM(locked), 0) FROM backup_snapshots \
+		 WHERE instance_id = ?",
 	)
 	.bind(instance)
 	.fetch_one(pool)
 	.await?;
-	Ok((count.max(0) as u64, bytes.max(0) as u64))
+	Ok(Totals { count: count.max(0) as u64, bytes: bytes.max(0) as u64, locked: locked.max(0) as u64 })
+}
+
+pub(crate) async fn set_locked(pool: &SqlitePool, instance: InstanceId, id: &str, locked: bool) -> Result<()> {
+	sqlx::query("UPDATE backup_snapshots SET locked = ? WHERE instance_id = ? AND id = ?")
+		.bind(locked)
+		.bind(instance)
+		.bind(id)
+		.execute(pool)
+		.await?;
+	Ok(())
+}
+
+/// Makes the index agree with the lock files on disk, which win because they survive a lost or restored database.
+pub(crate) async fn sync_locks(pool: &SqlitePool, locked: &HashSet<(InstanceId, String)>) -> Result<()> {
+	let mut tx = pool.begin().await?;
+	sqlx::query("UPDATE backup_snapshots SET locked = 0 WHERE locked != 0").execute(&mut *tx).await?;
+	for (instance, id) in locked {
+		sqlx::query("UPDATE backup_snapshots SET locked = 1 WHERE instance_id = ? AND id = ?")
+			.bind(instance)
+			.bind(id)
+			.execute(&mut *tx)
+			.await?;
+	}
+	tx.commit().await?;
+	Ok(())
 }
 
 pub(crate) async fn indexed_ids(pool: &SqlitePool) -> Result<HashSet<(InstanceId, String)>> {
@@ -119,6 +153,7 @@ pub(crate) async fn live_instances(pool: &SqlitePool) -> Result<HashSet<Instance
 pub(crate) async fn forget_instance(pool: &SqlitePool, instance: InstanceId) -> Result<()> {
 	sqlx::query("DELETE FROM backup_snapshots WHERE instance_id = ?").bind(instance).execute(pool).await?;
 	sqlx::query("DELETE FROM backup_policies WHERE instance_id = ?").bind(instance).execute(pool).await?;
+	sqlx::query("DELETE FROM backup_limits WHERE instance_id = ?").bind(instance).execute(pool).await?;
 	Ok(())
 }
 

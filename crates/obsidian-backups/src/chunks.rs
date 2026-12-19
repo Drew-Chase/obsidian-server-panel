@@ -68,6 +68,10 @@ impl ChunkStore {
 		dir_size(&self.dir)
 	}
 
+	pub fn size_of<'a>(&self, hashes: impl IntoIterator<Item = &'a String>) -> u64 {
+		hashes.into_iter().filter_map(|hash| fs::metadata(self.path(hash)).ok()).map(|metadata| metadata.len()).sum()
+	}
+
 	fn path(&self, hash: &str) -> PathBuf {
 		self.dir.join(&hash[..2]).join(hash)
 	}

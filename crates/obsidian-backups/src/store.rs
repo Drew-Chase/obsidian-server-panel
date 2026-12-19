@@ -11,13 +11,14 @@ use obsidian_db::Db;
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard, OwnedRwLockReadGuard, RwLock as AsyncRwLock};
 use tokio::task::spawn_blocking;
 
-use crate::chunks::{ChunkStore, dir_size};
+use crate::chunks::ChunkStore;
 use crate::manifest;
-use crate::model::{BackupPolicy, PruneReport, RetentionPolicy, SnapshotInfo, StoreStats, TreeEntry};
+use crate::model::{BackupPolicy, OverLimit, PruneReport, RetentionPolicy, SnapshotInfo, StoreStats, TreeEntry};
 use crate::safe_restore::{self, Files, SAFETY_LABEL};
 use crate::{archive, index, relocate, restore, retention, snapshot};
 
 mod archived;
+mod quota;
 
 pub(crate) const CHUNKS_DIR: &str = "chunks";
 pub(crate) const SNAPSHOTS_DIR: &str = "snapshots";
@@ -86,13 +87,16 @@ impl BackupStore {
 			.map_err(|_| CommonError::Conflict("a backup or restore of this server is running".into()))
 	}
 
+	/// Takes a snapshot of `source`. `over_limit` decides what happens when it would not fit within the backup limits.
 	pub async fn snapshot(
 		&self,
 		instance: InstanceId,
 		source: PathBuf,
 		label: &str,
+		over_limit: OverLimit,
 		task: &TaskHandle,
 	) -> Result<SnapshotInfo> {
+		self.make_room(instance, over_limit, None).await?;
 		let (policy_id, policy) = index::load_policy(self.db.pool(), instance).await?;
 		let repo = self.repo(instance).await;
 		let id = new_snapshot_id();
@@ -107,6 +111,28 @@ impl BackupStore {
 		.await?;
 		let info = built.info();
 		index::insert(self.db.pool(), instance, &info, policy_id).await?;
+		if let Err(error) = self.make_room(instance, over_limit, Some(&info.id)).await {
+			if let Err(cleanup) = self.delete(instance, &info.id).await {
+				tracing::warn!(%cleanup, instance, snapshot = %info.id, "could not remove a backup that went over the limits");
+			}
+			return Err(error);
+		}
+		Ok(info)
+	}
+
+	/// Locked snapshots cannot be deleted, by hand, by retention or to stay within the limits.
+	pub async fn set_locked(&self, instance: InstanceId, id: &str, locked: bool) -> Result<SnapshotInfo> {
+		manifest::check_id(id)?;
+		let mut info = index::find(self.db.pool(), instance, id).await?;
+		let repo = self.repo(instance).await;
+		let owned = id.to_owned();
+		blocking(move || {
+			let _guard = read_guard(&repo.lock);
+			manifest::set_locked(&repo.snapshots, &owned, locked)
+		})
+		.await?;
+		index::set_locked(self.db.pool(), instance, id, locked).await?;
+		info.locked = locked;
 		Ok(info)
 	}
 
@@ -183,7 +209,11 @@ impl BackupStore {
 
 	async fn prune_safety_snapshots(&self, instance: InstanceId) -> Result<()> {
 		let snapshots = index::list(self.db.pool(), instance).await?;
-		let old = snapshots.iter().filter(|snapshot| snapshot.label == SAFETY_LABEL).skip(SAFETY_SNAPSHOTS_KEPT);
+		let old = snapshots
+			.iter()
+			.filter(|snapshot| snapshot.label == SAFETY_LABEL)
+			.skip(SAFETY_SNAPSHOTS_KEPT)
+			.filter(|snapshot| !snapshot.locked);
 		for snapshot in old {
 			self.delete(instance, &snapshot.id).await?;
 		}
@@ -214,6 +244,9 @@ impl BackupStore {
 		let owned = id.to_owned();
 		blocking(move || {
 			let _guard = write_guard(&repo.lock);
+			if manifest::is_locked(&repo.snapshots, &owned) {
+				return Err(CommonError::Conflict("this backup is locked. Unlock it before deleting it".into()));
+			}
 			manifest::remove(&repo.snapshots, &owned)?;
 			sweep(&repo)?;
 			Ok(())
@@ -227,34 +260,42 @@ impl BackupStore {
 
 	pub async fn prune(&self, instance: InstanceId, label: &str, keep: &RetentionPolicy) -> Result<PruneReport> {
 		let mut snapshots = index::list(self.db.pool(), instance).await?;
-		snapshots.retain(|snapshot| snapshot.label == label);
+		snapshots.retain(|snapshot| snapshot.label == label && !snapshot.locked);
 		let expired = retention::expired(&snapshots, keep);
 		if expired.is_empty() {
 			return Ok(PruneReport::default());
 		}
 		let repo = self.repo(instance).await;
-		let doomed = expired.clone();
-		let freed_bytes = blocking(move || {
+		let (removed, freed_bytes) = blocking(move || {
 			let _guard = write_guard(&repo.lock);
-			for id in &doomed {
-				manifest::remove(&repo.snapshots, id)?;
+			let mut removed = Vec::with_capacity(expired.len());
+			for id in expired {
+				if !manifest::is_locked(&repo.snapshots, &id) {
+					manifest::remove(&repo.snapshots, &id)?;
+					removed.push(id);
+				}
 			}
 			let (_, freed) = sweep(&repo)?;
-			Ok(freed)
+			Ok((removed, freed))
 		})
 		.await?;
-		for id in &expired {
+		for id in &removed {
 			index::remove(self.db.pool(), instance, id).await?;
 		}
-		Ok(PruneReport { removed: expired, freed_bytes })
+		Ok(PruneReport { removed, freed_bytes })
 	}
 
 	pub async fn stats(&self, instance: InstanceId) -> Result<StoreStats> {
-		let (snapshots, total_bytes) = index::totals(self.db.pool(), instance).await?;
-		let repo = self.repo(instance).await;
-		let stored_bytes = blocking(move || Ok(repo.chunks.size() + dir_size(&repo.snapshots))).await?;
-		let dedup_ratio = if stored_bytes == 0 { 0.0 } else { total_bytes as f64 / stored_bytes as f64 };
-		Ok(StoreStats { snapshots, total_bytes, stored_bytes, dedup_ratio })
+		let totals = index::totals(self.db.pool(), instance).await?;
+		let stored_bytes = self.stored_bytes(instance).await?;
+		let dedup_ratio = if stored_bytes == 0 { 0.0 } else { totals.bytes as f64 / stored_bytes as f64 };
+		Ok(StoreStats {
+			snapshots: totals.count,
+			locked: totals.locked,
+			total_bytes: totals.bytes,
+			stored_bytes,
+			dedup_ratio,
+		})
 	}
 
 	pub async fn policy(&self, instance: InstanceId) -> Result<BackupPolicy> {
@@ -355,12 +396,12 @@ impl BackupStore {
 			index::remove(self.db.pool(), *instance, id).await?;
 		}
 		let missing: Vec<(InstanceId, String)> = on_disk.difference(&indexed).cloned().collect();
-		let root = root.to_path_buf();
+		let reading = root.to_path_buf();
 		let manifests = blocking(move || {
 			Ok(missing
 				.into_iter()
 				.map(|(instance, id)| {
-					let snapshots = root.join(instance.to_string()).join(SNAPSHOTS_DIR);
+					let snapshots = reading.join(instance.to_string()).join(SNAPSHOTS_DIR);
 					let read = manifest::read(&snapshots, &id);
 					(instance, id, read)
 				})
@@ -380,7 +421,9 @@ impl BackupStore {
 				tracing::warn!(instance, %error, "could not re-index backup snapshot");
 			}
 		}
-		Ok(())
+		let scanned = root.to_path_buf();
+		let locked = blocking(move || Ok(disk_locks(&scanned))).await?;
+		index::sync_locks(self.db.pool(), &locked).await
 	}
 }
 
@@ -397,6 +440,20 @@ fn disk_snapshots(root: &Path) -> Result<HashSet<(InstanceId, String)>> {
 		}
 	}
 	Ok(found)
+}
+
+fn disk_locks(root: &Path) -> HashSet<(InstanceId, String)> {
+	let mut found = HashSet::new();
+	for dir in relocate::instance_dirs(root).unwrap_or_default() {
+		let Some(instance) = dir.file_name().and_then(|name| name.to_str()).and_then(|name| name.parse().ok()) else {
+			continue;
+		};
+		match manifest::locked_ids(&dir.join(SNAPSHOTS_DIR)) {
+			Ok(ids) => found.extend(ids.into_iter().map(|id| (instance, id))),
+			Err(error) => tracing::error!(instance, %error, "backup locks cannot be read"),
+		}
+	}
+	found
 }
 
 // Chunks a damaged manifest may still reference must survive, so nothing is swept until that snapshot is deleted.
@@ -441,5 +498,5 @@ pub(crate) fn damaged_info(id: String) -> SnapshotInfo {
 		.next()
 		.and_then(|stamp| NaiveDateTime::parse_from_str(stamp, SNAPSHOT_STAMP).ok())
 		.map_or(DateTime::UNIX_EPOCH, |stamp| stamp.and_utc());
-	SnapshotInfo { id, label: "damaged".into(), file_count: 0, size_bytes: 0, created_at, damaged: true }
+	SnapshotInfo { id, label: "damaged".into(), file_count: 0, size_bytes: 0, created_at, damaged: true, locked: false }
 }

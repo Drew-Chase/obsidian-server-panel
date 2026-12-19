@@ -140,6 +140,7 @@ mod tests {
 			size_bytes: 1,
 			created_at: Utc::now(),
 			damaged,
+			locked: false,
 		};
 		ArchivedServer {
 			key: "7-20261218000000".into(),

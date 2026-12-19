@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use obsidian_activity::{Action as Activity, ActivityLog, Actor, NewActivity};
-use obsidian_backups::{BackupStore, SnapshotInfo};
+use obsidian_backups::{BackupStore, OverLimit, SnapshotInfo};
 use obsidian_common::{CommonError, EventBus, InstanceId, Result, TaskHandle, TaskRegistry};
 use obsidian_content::ContentManager;
 use obsidian_databases::DatabaseManager;
@@ -177,7 +177,9 @@ async fn run_backup(
 		if live {
 			instances.pause_saves(instance_id).await?;
 		}
-		backups.snapshot(instance_id, instances.instance_dir(instance_id), label, task).await
+		// Scheduled backups rotate like a ring, while someone asking for a backup is told why it cannot be taken.
+		let over_limit = if label == SCHEDULED_LABEL { OverLimit::RemoveOldest } else { OverLimit::Refuse };
+		backups.snapshot(instance_id, instances.instance_dir(instance_id), label, over_limit, task).await
 	}
 	.await;
 	if live && let Err(error) = instances.resume_saves(instance_id).await {

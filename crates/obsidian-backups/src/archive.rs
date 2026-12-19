@@ -163,11 +163,16 @@ fn summarize(dir: &Path, deleted_at: DateTime<Utc>) -> Summary {
 		tracing::error!(%error, path = %dir.display(), "backup folder cannot be read");
 		Vec::new()
 	});
+	let locked = manifest::locked_ids(&snapshots_dir).unwrap_or_default();
 	let mut snapshots: Vec<SnapshotInfo> = ids
 		.into_iter()
-		.map(|id| match manifest::read(&snapshots_dir, &id) {
-			Ok(built) => built.info(),
-			Err(_) => damaged_info(id),
+		.map(|id| {
+			let mut info = match manifest::read(&snapshots_dir, &id) {
+				Ok(built) => built.info(),
+				Err(_) => damaged_info(id),
+			};
+			info.locked = locked.contains(&info.id);
+			info
 		})
 		.collect();
 	snapshots.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));

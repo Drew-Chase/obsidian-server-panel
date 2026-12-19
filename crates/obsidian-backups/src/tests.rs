@@ -6,7 +6,7 @@ use obsidian_db::Db;
 
 use crate::chunks::ChunkStore;
 use crate::manifest;
-use crate::model::{BackupPolicy, RetentionPolicy, ServerRecord, SnapshotInfo};
+use crate::model::{BackupPolicy, OverLimit, RetentionPolicy, ServerRecord, SnapshotInfo};
 use crate::store::BackupStore;
 use crate::{restore, retention, snapshot};
 
@@ -18,6 +18,7 @@ fn snapshot_at(id: &str, created_at: &str) -> SnapshotInfo {
 		size_bytes: 0,
 		created_at: created_at.parse::<DateTime<Utc>>().expect("valid timestamp"),
 		damaged: false,
+		locked: false,
 	}
 }
 
@@ -106,12 +107,12 @@ async fn store_round_trips_through_database() -> Result<()> {
 		excludes: vec!["*.log".to_owned()],
 	};
 	store.set_policy(1, &policy).await?;
-	store.snapshot(1, source.clone(), "scheduled", &task).await?;
+	store.snapshot(1, source.clone(), "scheduled", OverLimit::Refuse, &task).await?;
 	fs::write(source.join("level.dat"), vec![8u8; 5000])?;
-	let newest = store.snapshot(1, source.clone(), "scheduled", &task).await?;
+	let newest = store.snapshot(1, source.clone(), "scheduled", OverLimit::Refuse, &task).await?;
 	assert_eq!(store.list(1).await?.len(), 2);
 
-	let manual = store.snapshot(1, source.clone(), "manual", &task).await?;
+	let manual = store.snapshot(1, source.clone(), "manual", OverLimit::Refuse, &task).await?;
 	let report = store.prune(1, "scheduled", &store.policy(1).await?.retention).await?;
 	assert_eq!(report.removed.len(), 1);
 	assert_eq!(store.list(1).await?.len(), 2);
@@ -162,7 +163,7 @@ async fn relocation_moves_or_leaves_snapshots() -> Result<()> {
 	fs::write(source.join("level.dat"), vec![3u8; 4000])?;
 	let task = TaskRegistry::new(EventBus::new()).create("test", "test", None);
 	let store = BackupStore::open(&paths.backups_dir, db.clone()).await?;
-	let taken = store.snapshot(1, source.clone(), "manual", &task).await?;
+	let taken = store.snapshot(1, source.clone(), "manual", OverLimit::Refuse, &task).await?;
 
 	let elsewhere = dir.path().join("elsewhere");
 	assert!(store.check_location(paths.backups_dir.join("inner"), true).await.is_err(), "nested folders are refused");
@@ -203,9 +204,9 @@ async fn deleted_servers_keep_or_drop_their_backups() -> Result<()> {
 	fs::write(source.join("level.dat"), vec![5u8; 3000])?;
 	let task = TaskRegistry::new(EventBus::new()).create("test", "test", None);
 	let store = BackupStore::open(&paths.backups_dir, db.clone()).await?;
-	let kept = store.snapshot(1, source.clone(), "manual", &task).await?;
-	store.snapshot(2, source.clone(), "manual", &task).await?;
-	store.snapshot(3, source.clone(), "manual", &task).await?;
+	let kept = store.snapshot(1, source.clone(), "manual", OverLimit::Refuse, &task).await?;
+	store.snapshot(2, source.clone(), "manual", OverLimit::Refuse, &task).await?;
+	store.snapshot(3, source.clone(), "manual", OverLimit::Refuse, &task).await?;
 
 	sqlx::query("DELETE FROM instances WHERE id IN (1, 2, 3)").execute(db.pool()).await?;
 	let record = ServerRecord { name: "Survival".into(), owner_id: Some(1), ..ServerRecord::default() };

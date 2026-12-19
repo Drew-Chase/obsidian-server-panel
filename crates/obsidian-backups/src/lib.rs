@@ -4,6 +4,7 @@ mod index;
 mod locked;
 mod manifest;
 mod model;
+mod quota;
 mod relocate;
 mod restore;
 mod retention;
@@ -12,9 +13,12 @@ mod snapshot;
 mod store;
 
 #[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
 mod tests;
 
 pub use model::{
-	ArchivedServer, BackupPolicy, PruneReport, RetentionPolicy, ServerRecord, SnapshotInfo, StoreStats, TreeEntry,
+	ArchivedServer, BackupLimits, BackupPolicy, BackupQuota, BackupUsage, OverLimit, PruneReport, RetentionPolicy,
+	ServerRecord, SnapshotInfo, StoreStats, TreeEntry, UserBackupQuota,
 };
 pub use store::BackupStore;

@@ -4611,6 +4611,7 @@ name = "obsidian-backups"
 version = "0.0.0"
 dependencies = [
  "blake3",
+ "bytesize",
  "chrono",
  "dunce",
  "fastcdc",
