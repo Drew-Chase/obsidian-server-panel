@@ -92,6 +92,12 @@ function StepRow({ step, index, isFirst, isLast, onChange, onRemove, onMove }: S
         >
           Only if the server is running
         </CheckboxRow>
+        <CheckboxRow
+          isSelected={step.continue_on_failure}
+          onChange={(continue_on_failure) => onChange({ ...step, continue_on_failure })}
+        >
+          Carry on if this step fails
+        </CheckboxRow>
       </div>
     </li>
   );

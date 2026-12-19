@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import {
   useCreateSchedule,
   useDeleteSchedule,
+  useDuplicateSchedule,
   useRunSchedule,
   useSchedules,
   useUpdateSchedule,
@@ -29,13 +30,14 @@ export function SchedulesTab() {
   const create = useCreateSchedule(instanceId);
   const update = useUpdateSchedule(instanceId);
   const remove = useDeleteSchedule(instanceId);
+  const duplicate = useDuplicateSchedule(instanceId);
   const run = useRunSchedule();
 
   const [editor, setEditor] = useState<Editor | null>(null);
   const [formKey, setFormKey] = useState(0);
 
-  const busy = create.isPending || update.isPending || remove.isPending || run.isPending;
-  const failure = remove.error ?? run.error ?? (editor ? null : update.error);
+  const busy = create.isPending || update.isPending || remove.isPending || duplicate.isPending || run.isPending;
+  const failure = remove.error ?? duplicate.error ?? run.error ?? (editor ? null : update.error);
   const formError = (create.error ?? (editor ? update.error : null))?.message ?? null;
 
   const openEditor = (next: Editor) => {
@@ -83,6 +85,7 @@ export function SchedulesTab() {
             <ScheduleForm
               key={formKey}
               initial={editor.initial}
+              others={list.filter((record) => record.id !== editor.recordId)}
               submitLabel={editor.recordId === null ? "Create schedule" : "Save changes"}
               pending={create.isPending || update.isPending}
               error={formError}
@@ -118,6 +121,7 @@ export function SchedulesTab() {
                   onToggle={(enabled) => update.mutate({ id: record.id, patch: { enabled } })}
                   onRun={() => run.mutate(record.id)}
                   onEdit={() => openEditor({ recordId: record.id, initial: record.schedule })}
+                  onDuplicate={() => duplicate.mutate(record.id)}
                   onDelete={() => remove.mutate(record.id)}
                 />
               </li>

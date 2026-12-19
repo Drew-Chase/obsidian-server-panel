@@ -14,10 +14,11 @@ interface ScheduleCardProps {
   onToggle: (enabled: boolean) => void;
   onRun: () => void;
   onEdit: () => void;
+  onDuplicate: () => void;
   onDelete: () => void;
 }
 
-export function ScheduleCard({ record, busy, onToggle, onRun, onEdit, onDelete }: ScheduleCardProps) {
+export function ScheduleCard({ record, busy, onToggle, onRun, onEdit, onDuplicate, onDelete }: ScheduleCardProps) {
   const [showHistory, setShowHistory] = useState(false);
   const { schedule } = record;
 
@@ -52,6 +53,9 @@ export function ScheduleCard({ record, busy, onToggle, onRun, onEdit, onDelete }
         </GhostButton>
         <GhostButton size="sm" isDisabled={busy} onPress={onEdit}>
           Edit
+        </GhostButton>
+        <GhostButton size="sm" isDisabled={busy} onPress={onDuplicate}>
+          Duplicate
         </GhostButton>
         <GhostButton size="sm" onPress={() => setShowHistory((open) => !open)}>
           {showHistory ? "Hide history" : "History"}

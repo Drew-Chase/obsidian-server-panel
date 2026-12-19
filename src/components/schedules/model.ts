@@ -1,4 +1,4 @@
-import type { Action, Schedule, Step, Trigger, Weekday } from "../../api/schedules";
+import type { Action, ChainCondition, Schedule, Step, Trigger, Weekday } from "../../api/schedules";
 
 export type TriggerKind = Trigger["kind"];
 export type ActionKind = Action["type"];
@@ -20,6 +20,7 @@ export const TRIGGER_OPTIONS: { id: TriggerKind; label: string }[] = [
   { id: "on_crash", label: "When the server crashes" },
   { id: "empty_for", label: "After the server is empty" },
   { id: "player_joined", label: "When a player joins" },
+  { id: "after_schedule", label: "After another schedule" },
 ];
 
 export const ACTION_OPTIONS: { id: ActionKind; label: string }[] = [
@@ -29,6 +30,12 @@ export const ACTION_OPTIONS: { id: ActionKind; label: string }[] = [
   { id: "start", label: "Start server" },
   { id: "stop", label: "Stop server" },
   { id: "update_content", label: "Update content" },
+];
+
+export const CONDITION_OPTIONS: { id: ChainCondition; label: string }[] = [
+  { id: "finished", label: "finishes" },
+  { id: "succeeded", label: "succeeds" },
+  { id: "failed", label: "fails" },
 ];
 
 export const UNIT_OPTIONS = [
@@ -49,6 +56,7 @@ const TRIGGER_FACTORIES: Record<TriggerKind, () => Trigger> = {
   on_crash: () => ({ kind: "on_crash" }),
   empty_for: () => ({ kind: "empty_for", minutes: 10 }),
   player_joined: () => ({ kind: "player_joined" }),
+  after_schedule: () => ({ kind: "after_schedule", schedule_id: 0, condition: "finished" }),
 };
 
 const ACTION_FACTORIES: Record<ActionKind, () => Action> = {
@@ -65,17 +73,18 @@ export function defaultTrigger(kind: TriggerKind): Trigger {
 }
 
 export function newStep(kind: ActionKind): Step {
-  return { action: ACTION_FACTORIES[kind](), delay_secs: 0, only_if_running: false };
+  return { action: ACTION_FACTORIES[kind](), delay_secs: 0, only_if_running: false, continue_on_failure: false };
 }
 
 export function blankSchedule(): Schedule {
-  return { name: "", enabled: true, trigger: defaultTrigger("daily"), steps: [newStep("backup")] };
+  return { name: "", enabled: true, notify_on_failure: true, trigger: defaultTrigger("daily"), steps: [newStep("backup")] };
 }
 
 export function describeStep(step: Step): string {
   const { action, delay_secs: delay } = step;
   const label = action.type === "command" ? `Command: ${action.line}` : ACTION_LABELS[action.type];
-  return delay > 0 ? `${label} after ${delay}s` : label;
+  const text = delay > 0 ? `${label} after ${delay}s` : label;
+  return step.continue_on_failure ? `${text} (carries on if it fails)` : text;
 }
 
 export function toInputTime(wire: string): string {

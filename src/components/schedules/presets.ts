@@ -10,8 +10,8 @@ export interface Preset {
 
 const RESTART_COUNTDOWN = [300, 60, 10];
 
-function step(action: Action, options: Partial<Pick<Step, "delay_secs" | "only_if_running">> = {}): Step {
-  return { action, delay_secs: 0, only_if_running: false, ...options };
+function step(action: Action, options: Partial<Pick<Step, "delay_secs" | "only_if_running" | "continue_on_failure">> = {}): Step {
+  return { action, delay_secs: 0, only_if_running: false, continue_on_failure: false, ...options };
 }
 
 export const PRESETS: Preset[] = [
@@ -23,6 +23,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Daily restart",
       enabled: true,
+      notify_on_failure: true,
       trigger: { kind: "daily", time: "04:00:00" },
       steps: [step({ type: "restart", countdown_secs: RESTART_COUNTDOWN }, { only_if_running: true })],
     },
@@ -35,6 +36,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Hourly backup",
       enabled: true,
+      notify_on_failure: true,
       trigger: { kind: "interval", every: 1, unit: "hours" },
       steps: [step({ type: "backup" })],
     },
@@ -47,6 +49,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Weekly cleanup",
       enabled: true,
+      notify_on_failure: true,
       trigger: { kind: "weekly", days: ["Sun"], time: "03:00:00" },
       steps: [
         step({ type: "backup" }),
@@ -62,6 +65,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Stop when empty",
       enabled: true,
+      notify_on_failure: true,
       trigger: { kind: "empty_for", minutes: 15 },
       steps: [step({ type: "stop" }, { only_if_running: true })],
     },
@@ -74,6 +78,7 @@ export const PRESETS: Preset[] = [
     schedule: {
       name: "Restart after crash",
       enabled: true,
+      notify_on_failure: true,
       trigger: { kind: "on_crash" },
       steps: [step({ type: "start" }, { delay_secs: 30 })],
     },

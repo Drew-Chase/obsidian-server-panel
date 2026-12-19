@@ -1,30 +1,37 @@
 import { Label } from "@heroui/react";
-import type { Trigger } from "../../api/schedules";
+import type { ChainCondition, ScheduleRecord, Trigger } from "../../api/schedules";
 import { OptionSelect } from "../runtime/OptionSelect";
 import { DateTimeInput, NumberInput, TimeInput } from "./FormFields";
-import { TRIGGER_OPTIONS, UNIT_OPTIONS, defaultTrigger, type TriggerKind } from "./model";
+import { CONDITION_OPTIONS, TRIGGER_OPTIONS, UNIT_OPTIONS, defaultTrigger, type TriggerKind } from "./model";
 import { WeekdayPicker } from "./WeekdayPicker";
 
 interface TriggerEditorProps {
   value: Trigger;
+  others: ScheduleRecord[];
   onChange: (trigger: Trigger) => void;
 }
 
-export function TriggerEditor({ value, onChange }: TriggerEditorProps) {
+export function TriggerEditor({ value, others, onChange }: TriggerEditorProps) {
+  const options = TRIGGER_OPTIONS.filter((option) => option.id !== "after_schedule" || others.length > 0 || value.kind === option.id);
+  const select = (kind: TriggerKind) => {
+    const next = defaultTrigger(kind);
+    onChange(next.kind === "after_schedule" ? { ...next, schedule_id: others[0]?.id ?? 0 } : next);
+  };
+
   return (
     <div className="space-y-4">
       <OptionSelect
         label="When"
-        options={TRIGGER_OPTIONS}
+        options={options}
         value={value.kind}
-        onChange={(kind) => kind && onChange(defaultTrigger(kind as TriggerKind))}
+        onChange={(kind) => kind && select(kind as TriggerKind)}
       />
-      <TriggerFields value={value} onChange={onChange} />
+      <TriggerFields value={value} others={others} onChange={onChange} />
     </div>
   );
 }
 
-function TriggerFields({ value, onChange }: TriggerEditorProps) {
+function TriggerFields({ value, others, onChange }: TriggerEditorProps) {
   switch (value.kind) {
     case "interval":
       return (
@@ -63,6 +70,26 @@ function TriggerFields({ value, onChange }: TriggerEditorProps) {
     case "empty_for":
       return (
         <NumberInput label="Minutes empty" min={1} value={value.minutes} onChange={(minutes) => onChange({ ...value, minutes })} />
+      );
+    case "after_schedule":
+      return (
+        <div className="flex flex-wrap items-end gap-3">
+          <OptionSelect
+            label="Schedule"
+            options={others.map((other) => ({ id: String(other.id), label: other.schedule.name }))}
+            value={value.schedule_id ? String(value.schedule_id) : null}
+            onChange={(id) => id && onChange({ ...value, schedule_id: Number(id) })}
+            placeholder="Choose a schedule"
+            className="min-w-52 flex-1"
+          />
+          <OptionSelect
+            label="Runs when it"
+            options={CONDITION_OPTIONS}
+            value={value.condition}
+            onChange={(condition) => condition && onChange({ ...value, condition: condition as ChainCondition })}
+            className="min-w-36"
+          />
+        </div>
       );
     default:
       return null;

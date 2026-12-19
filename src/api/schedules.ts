@@ -4,6 +4,8 @@ import { REFRESH_MS } from "./polling";
 
 export type Weekday = "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun";
 
+export type ChainCondition = "finished" | "succeeded" | "failed";
+
 export type Trigger =
   | { kind: "interval"; every: number; unit: "minutes" | "hours" }
   | { kind: "daily"; time: string }
@@ -14,7 +16,8 @@ export type Trigger =
   | { kind: "on_stop" }
   | { kind: "on_crash" }
   | { kind: "empty_for"; minutes: number }
-  | { kind: "player_joined" };
+  | { kind: "player_joined" }
+  | { kind: "after_schedule"; schedule_id: number; condition: ChainCondition };
 
 export type Action =
   | { type: "backup" }
@@ -28,11 +31,13 @@ export interface Step {
   action: Action;
   delay_secs: number;
   only_if_running: boolean;
+  continue_on_failure: boolean;
 }
 
 export interface Schedule {
   name: string;
   enabled: boolean;
+  notify_on_failure: boolean;
   trigger: Trigger;
   steps: Step[];
 }
@@ -119,6 +124,14 @@ export function useDeleteSchedule(instanceId: number) {
   const invalidate = useInvalidateSchedules(instanceId);
   return useMutation({
     mutationFn: (id: number) => api.delete(`/schedules/${id}`),
+    onSettled: invalidate,
+  });
+}
+
+export function useDuplicateSchedule(instanceId: number) {
+  const invalidate = useInvalidateSchedules(instanceId);
+  return useMutation({
+    mutationFn: (id: number) => api.post<ScheduleRecord>(`/schedules/${id}/duplicate`),
     onSettled: invalidate,
   });
 }
