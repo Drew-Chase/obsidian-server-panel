@@ -19,6 +19,7 @@ pub mod billing {
 	pub const ACCOUNT_TIER: &str = "/api/v1/accounts/{slug}/tier";
 	pub const ACCOUNT_SUSPEND: &str = "/api/v1/accounts/{slug}/suspend";
 	pub const ACCOUNT_RESUME: &str = "/api/v1/accounts/{slug}/resume";
+	pub const ACCOUNT_RENAME: &str = "/api/v1/accounts/{slug}/rename";
 	pub const TIERS: &str = "/api/v1/tiers";
 	pub const PORTS: &str = "/api/v1/ports";
 }
@@ -32,7 +33,7 @@ pub fn for_account(template: &str, account: &AccountSlug) -> String {
 mod tests {
 	use super::*;
 
-	const ALL: [&str; 11] = [
+	const ALL: [&str; 12] = [
 		HEALTH,
 		panel::ROUTES,
 		panel::ROUTE_STATUS,
@@ -42,6 +43,7 @@ mod tests {
 		billing::ACCOUNT_TIER,
 		billing::ACCOUNT_SUSPEND,
 		billing::ACCOUNT_RESUME,
+		billing::ACCOUNT_RENAME,
 		billing::TIERS,
 		billing::PORTS,
 	];
