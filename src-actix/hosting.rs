@@ -147,6 +147,8 @@ pub struct HostingInfo {
 	pub account_host: String,
 	/// Settings the hosting provider owns, which the UI shows read-only or hides.
 	pub managed: Vec<&'static str>,
+	/// Host ports forwarded into this account, for extra ports, Geyser and Bedrock.
+	pub published_ports: Vec<PublishedPort>,
 }
 
 pub fn info(state: &AppState) -> Option<HostingInfo> {
@@ -165,5 +167,6 @@ pub fn info(state: &AppState) -> Option<HostingInfo> {
 		account: hosting.account.to_string(),
 		account_host: hosting.account_host(),
 		managed,
+		published_ports: hosting.published.clone(),
 	})
 }
