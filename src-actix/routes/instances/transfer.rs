@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 use utoipa::ToSchema;
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, refuse_limited_token};
 use crate::error::ApiResult;
 use crate::routes::members::store::user_by_name;
 use crate::state::AppState;
@@ -42,6 +42,7 @@ pub async fn transfer_instance(
 	path: web::Path<InstanceId>,
 	body: web::Json<TransferRequest>,
 ) -> ApiResult<HttpResponse> {
+	refuse_limited_token(&user, "transfer a server")?;
 	let id = path.into_inner();
 	let instance = state.instances.get(id).await?;
 	if instance.owner_id != user.id && !user.is_admin {

@@ -10,7 +10,7 @@ use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 
 use super::dto::InstanceView;
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, refuse_limited_token};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -44,7 +44,10 @@ async fn view_for(state: &AppState, user: &User, instance: Instance) -> ApiResul
 #[get("/instances")]
 pub async fn list_instances(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
 	let instances = state.instances.list_for(user.id).await?;
-	let views = try_join_all(instances.into_iter().map(|instance| view_for(&state, &user, instance))).await?;
+	let mut views = try_join_all(instances.into_iter().map(|instance| view_for(&state, &user, instance))).await?;
+	if user.is_limited() {
+		views.retain(|view| !view.permissions.is_empty());
+	}
 	Ok(HttpResponse::Ok().json(views))
 }
 
@@ -148,6 +151,7 @@ pub async fn delete_instance(
 	path: web::Path<InstanceId>,
 	query: web::Query<DeleteQuery>,
 ) -> ApiResult<HttpResponse> {
+	refuse_limited_token(&user, "delete a server")?;
 	let id = path.into_inner();
 	let instance = state.instances.get(id).await?;
 	if instance.owner_id != user.id && !user.is_admin {

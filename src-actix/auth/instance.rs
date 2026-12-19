@@ -16,3 +16,11 @@ pub async fn require_instance_perm(
 	}
 	Err(CommonError::Forbidden(format!("missing permission {}", permission.names().join(", "))).into())
 }
+
+/// Owner-only actions have no permission of their own, so a token limited to some permissions or servers can't take them.
+pub fn refuse_limited_token(user: &AuthUser, action: &str) -> ApiResult<()> {
+	if user.is_limited() {
+		return Err(CommonError::Forbidden(format!("a limited API token can't {action}")).into());
+	}
+	Ok(())
+}

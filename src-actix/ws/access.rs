@@ -72,7 +72,7 @@ mod tests {
 	use super::*;
 
 	fn user(id: UserId) -> AuthUser {
-		AuthUser { id, username: format!("user{id}"), is_admin: false, two_factor_pending: false }
+		AuthUser { id, username: format!("user{id}"), is_admin: false, two_factor_pending: false, scope: None }
 	}
 
 	fn event(topic: &str, target: Option<UserId>) -> Event {

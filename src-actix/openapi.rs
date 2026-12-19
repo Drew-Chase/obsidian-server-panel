@@ -1,5 +1,6 @@
 use actix_web::{HttpResponse, web};
-use utoipa::OpenApi;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme};
+use utoipa::{Modify, OpenApi};
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::routes::health::HealthResponse;
@@ -8,12 +9,13 @@ use crate::routes::tasks::TaskView;
 
 pub const DOCS_PATH: &str = "/api/docs";
 const SPEC_PATH: &str = "/api/docs/openapi.json";
+const TOKEN_SCHEME: &str = "api_token";
 
 #[derive(OpenApi)]
 #[openapi(
 	info(
 		title = "Obsidian",
-		description = "Minecraft server panel API",
+		description = "Minecraft server panel API. Sign in for a session cookie, or send an API token as `Authorization: Bearer <token>`. Tokens can expire, be limited to IP addresses or ranges, and be limited to some server permissions and servers. A limited token can only use routes under `/api/v1/instances/{id}` and `/api/v1/schedules/{id}` plus a few read-only lists, so it cannot manage the account, create servers or use administrator routes.",
 		contact(name = "Obsidian", url = "https://github.com/Drew-Chase/obsidian-server-panel")
 	),
 	paths(
@@ -476,7 +478,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			crate::routes::auth::recovery::ResetPasswordRequest,
 			crate::routes::account::PasswordChangeRequest,
 			crate::routes::account::email::EmailChangeRequest,
-			crate::routes::account::tokens::NewTokenRequest,
+			obsidian_auth::ApiTokenRequest,
 			crate::routes::account::ssh_keys::NewSshKeyRequest,
 			crate::routes::sftp::SftpConnection,
 			crate::routes::account::totp::CodeRequest,
@@ -591,9 +593,23 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 				(name = "databases", description = "MySQL and MariaDB hosts and per-server databases"),
 				(name = "worlds", description = "Upload, download, reset, switch and delete worlds"),
 				(name = "schedules", description = "Scheduled and event-triggered instance actions"),
-		(name = "instances", description = "Minecraft server instances, power, console, properties and players"))
+		(name = "instances", description = "Minecraft server instances, power, console, properties and players")),
+	modifiers(&TokenSecurity)
 )]
 pub struct ApiDoc;
+
+struct TokenSecurity;
+
+impl Modify for TokenSecurity {
+	fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+		let scheme = HttpBuilder::new()
+			.scheme(HttpAuthScheme::Bearer)
+			.description(Some("An API token from Account → API tokens. It acts with its owner's rights, narrowed by its limits."))
+			.build();
+		openapi.components.get_or_insert_with(Default::default).add_security_scheme(TOKEN_SCHEME, SecurityScheme::Http(scheme));
+		openapi.security.get_or_insert_with(Vec::new).push(SecurityRequirement::new(TOKEN_SCHEME, Vec::<String>::new()));
+	}
+}
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
 	let doc = document();

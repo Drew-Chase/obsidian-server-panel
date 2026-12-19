@@ -1,8 +1,8 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use obsidian_auth::{
-	AuthService, AuthUser, ClientInfo, LoginOutcome, LoginRequest, NewUser, SecretBox, TWO_FACTOR_POLICY_KEY,
-	TwoFactorPolicy, generate_token,
+	ApiTokenRequest, AuthService, AuthUser, ClientInfo, LoginOutcome, LoginRequest, NewUser, SecretBox,
+	TWO_FACTOR_POLICY_KEY, TwoFactorPolicy, generate_token,
 };
 use obsidian_common::{CommonError, EventBus, Paths};
 use obsidian_db::Db;
@@ -135,9 +135,9 @@ async fn required_policy_holds_users_at_enrolment_until_they_set_up_two_factor()
 
 	let password = generate_token();
 	auth.create_user(admin.id, &new_user("member", &password)).await.unwrap();
-	let token = auth.create_api_token(admin.id, "ci", None).await.unwrap().token;
+	let token = auth.create_api_token(admin.id, &ApiTokenRequest::named("ci")).await.unwrap().token;
 	auth.set_two_factor_policy(None, TwoFactorPolicy::Required).await.unwrap();
-	assert!(auth.user_for_api_token(&token).await.unwrap().unwrap().two_factor_pending);
+	assert!(auth.user_for_api_token(&token, None).await.unwrap().unwrap().two_factor_pending);
 
 	let home = client("10.0.4.1");
 	let outcome = auth.login(&login("member", &password, None), &home, false).await.unwrap();
@@ -162,5 +162,5 @@ async fn required_policy_holds_users_at_enrolment_until_they_set_up_two_factor()
 	auth.set_setting(TWO_FACTOR_POLICY_KEY, "bogus").await.unwrap();
 	assert_eq!(auth.two_factor_policy().await.unwrap(), TwoFactorPolicy::Optional);
 	assert_eq!(auth.profile(admin.id).await.unwrap().two_factor_policy, TwoFactorPolicy::Optional);
-	assert!(!auth.user_for_api_token(&token).await.unwrap().unwrap().two_factor_pending);
+	assert!(!auth.user_for_api_token(&token, None).await.unwrap().unwrap().two_factor_pending);
 }

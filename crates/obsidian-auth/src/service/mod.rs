@@ -11,6 +11,7 @@ mod settings;
 mod sessions;
 mod sftp;
 mod ssh_keys;
+mod token_auth;
 mod tokens;
 mod totp;
 mod trusted;
@@ -36,7 +37,7 @@ pub use sftp::{SftpCredential, SftpLogin};
 
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 const DEFAULT_INSTANCE_LIMIT: i64 = 5;
-const TOUCH_INTERVAL_SECS: i64 = 60;
+pub(crate) const TOUCH_INTERVAL_SECS: i64 = 60;
 
 macro_rules! profile_select {
 	($tail:literal) => {
@@ -149,31 +150,7 @@ impl AuthService {
 				.execute(self.pool())
 				.await?;
 		}
-		Ok(Some(AuthUser { id, username, is_admin, two_factor_pending }))
-	}
-
-	pub async fn user_for_api_token(&self, token: &str) -> Result<Option<AuthUser>> {
-		let row: Option<(UserId, String, bool, bool, i64, bool)> = sqlx::query_as(concat!(
-			"SELECT u.id, u.username, u.is_admin, ",
-			pending_sql!(),
-			", t.id, coalesce(t.last_used_at, 0) < unixepoch() - ? FROM api_tokens t \
-			 JOIN users u ON u.id = t.user_id \
-			 WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())"
-		))
-		.bind(TOUCH_INTERVAL_SECS)
-		.bind(hash_token(token))
-		.fetch_optional(self.pool())
-		.await?;
-		let Some((id, username, is_admin, two_factor_pending, token_id, stale)) = row else {
-			return Ok(None);
-		};
-		if stale {
-			sqlx::query("UPDATE api_tokens SET last_used_at = unixepoch() WHERE id = ?")
-				.bind(token_id)
-				.execute(self.pool())
-				.await?;
-		}
-		Ok(Some(AuthUser { id, username, is_admin, two_factor_pending }))
+		Ok(Some(AuthUser { id, username, is_admin, two_factor_pending, scope: None }))
 	}
 
 	pub async fn logout(&self, token: &str) -> Result<()> {
@@ -184,8 +161,17 @@ impl AuthService {
 		Ok(())
 	}
 
+	/// What `user` may do on `instance`, narrowed to the token's limits when the request used a limited API token.
 	pub async fn instance_permission(&self, user: &AuthUser, instance: InstanceId) -> Result<Permission> {
-		if user.is_admin {
+		match &user.scope {
+			Some(scope) if !scope.reaches(instance) => Ok(Permission::empty()),
+			Some(scope) => Ok(scope.restrict(instance, self.held_permission(user.id, scope.owner_is_admin, instance).await?)),
+			None => self.held_permission(user.id, user.is_admin, instance).await,
+		}
+	}
+
+	async fn held_permission(&self, user_id: UserId, is_admin: bool, instance: InstanceId) -> Result<Permission> {
+		if is_admin {
 			return Ok(Permission::all());
 		}
 		let owner: Option<i64> = sqlx::query_scalar("SELECT owner_id FROM instances WHERE id = ?")
@@ -194,13 +180,13 @@ impl AuthService {
 			.await?;
 		match owner {
 			None => Err(CommonError::NotFound(format!("instance {instance}"))),
-			Some(owner) if owner == user.id => Ok(Permission::all()),
+			Some(owner) if owner == user_id => Ok(Permission::all()),
 			Some(_) => {
 				let bits: Option<i64> = sqlx::query_scalar(
 					"SELECT permissions FROM instance_members WHERE instance_id = ? AND user_id = ?",
 				)
 				.bind(instance)
-				.bind(user.id)
+				.bind(user_id)
 				.fetch_optional(self.pool())
 				.await?;
 				Ok(Permission::from_bits_truncate(bits.unwrap_or(0) as u32))

@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::net::IpAddr;
 use std::ops::Deref;
 use std::pin::Pin;
 
@@ -7,6 +8,7 @@ use actix_web::{FromRequest, HttpRequest, web, dev::Payload};
 use obsidian_activity::{Actor, Source};
 use obsidian_common::CommonError;
 
+use super::scope::limited_token_allowed;
 use crate::error::{ApiError, ApiResult};
 use crate::routes::auth::support::client_ip;
 use crate::state::AppState;
@@ -78,7 +80,7 @@ impl FromRequest for AuthUser {
 	fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {
 		let user = authenticate(req);
 		let source = match credential(req) {
-			Some(Credential::ApiToken(_)) => Source::Api,
+			Some(Credential::ApiToken { .. }) => Source::Api,
 			_ => Source::Panel,
 		};
 		let ip = client_ip(req).map(|ip| ip.to_string());
@@ -105,7 +107,7 @@ impl FromRequest for AdminUser {
 
 #[derive(Clone)]
 pub enum Credential {
-	ApiToken(String),
+	ApiToken { token: String, ip: Option<IpAddr> },
 	Session(String),
 }
 
@@ -116,7 +118,7 @@ pub fn credential(req: &HttpRequest) -> Option<Credential> {
 		.and_then(|value| value.to_str().ok())
 		.and_then(|value| value.strip_prefix(BEARER_PREFIX));
 	match bearer {
-		Some(token) => Some(Credential::ApiToken(token.trim().to_owned())),
+		Some(token) => Some(Credential::ApiToken { token: token.trim().to_owned(), ip: client_ip(req) }),
 		None => req.cookie(SESSION_COOKIE).map(|cookie| Credential::Session(cookie.value().to_owned())),
 	}
 }
@@ -124,17 +126,25 @@ pub fn credential(req: &HttpRequest) -> Option<Credential> {
 fn authenticate(req: &HttpRequest) -> Authenticating<obsidian_auth::AuthUser> {
 	let state = req.app_data::<web::Data<AppState>>().cloned();
 	let credential = credential(req);
+	let route_open_to_limited_tokens = limited_token_allowed(req);
 	Box::pin(async move {
 		let state = state.ok_or_else(|| CommonError::Other("application state is not registered".into()))?;
 		let user = credential.ok_or(ApiError::Unauthorized)?.resolve(&state).await?;
-		user.ok_or(ApiError::Unauthorized)
+		let user = user.ok_or(ApiError::Unauthorized)?;
+		if user.is_limited() && !route_open_to_limited_tokens {
+			return Err(CommonError::Forbidden(
+				"this API token is limited to certain servers or permissions and can't use this route".into(),
+			)
+			.into());
+		}
+		Ok(user)
 	})
 }
 
 impl Credential {
 	pub async fn resolve(&self, state: &AppState) -> ApiResult<Option<obsidian_auth::AuthUser>> {
 		let user = match self {
-			Self::ApiToken(token) => state.auth.user_for_api_token(token).await?,
+			Self::ApiToken { token, ip } => state.auth.user_for_api_token(token, *ip).await?,
 			Self::Session(token) => state.auth.user_for_session(token).await?,
 		};
 		Ok(user)

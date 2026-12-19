@@ -1,6 +1,9 @@
+use std::net::IpAddr;
+
 use obsidian_common::{CommonError, Result, UserId};
 
 use super::AuthService;
+use super::token_auth::{TokenLookup, refusal};
 use crate::policy::pending_sql;
 use crate::{AuthUser, ClientInfo, LoginRequest, hash_token};
 
@@ -11,7 +14,7 @@ const ENROLMENT_REQUIRED: &str = "an administrator requires two-factor authentic
 #[derive(Debug, Clone)]
 pub enum SftpCredential {
 	Password { hash: String },
-	ApiToken { hash: String },
+	ApiToken { hash: String, ip: Option<IpAddr> },
 	PublicKey { fingerprint: String },
 }
 
@@ -24,8 +27,20 @@ pub struct SftpLogin {
 impl AuthService {
 	/// `None` means the secret is not an API token at all and should be tried as a password.
 	pub async fn sftp_token_login(&self, username: &str, token: &str, client: &ClientInfo) -> Result<Option<SftpLogin>> {
-		let Some(user) = self.user_for_api_token(token).await? else {
-			return Ok(None);
+		let hash = hash_token(token);
+		let ip = client.ip.parse::<IpAddr>().ok();
+		let user = match self.lookup_api_token(&hash, ip, true).await? {
+			TokenLookup::Unknown => return Ok(None),
+			TokenLookup::Refused => {
+				let details = refusal(ip);
+				let owner: Option<UserId> = sqlx::query_scalar("SELECT user_id FROM api_tokens WHERE token_hash = ?")
+					.bind(&hash)
+					.fetch_optional(self.pool())
+					.await?;
+				self.record_event(owner, "sftp_login_blocked", Some(&client.ip), Some(&details)).await?;
+				return Err(CommonError::Unauthorized(details));
+			}
+			TokenLookup::Valid(user) => user,
 		};
 		if !user.username.eq_ignore_ascii_case(username) {
 			self.record_event(Some(user.id), "sftp_login_failed", Some(&client.ip), None).await?;
@@ -36,7 +51,7 @@ impl AuthService {
 			return Err(CommonError::Unauthorized(ENROLMENT_REQUIRED.into()));
 		}
 		self.record_event(Some(user.id), "sftp_login", Some(&client.ip), Some("API token")).await?;
-		Ok(Some(SftpLogin { user, credential: SftpCredential::ApiToken { hash: hash_token(token) } }))
+		Ok(Some(SftpLogin { user, credential: SftpCredential::ApiToken { hash, ip } }))
 	}
 
 	pub async fn ssh_key_registered(&self, username: &str, fingerprint: &str) -> Result<bool> {
@@ -70,7 +85,7 @@ impl AuthService {
 			return Err(CommonError::Unauthorized(ENROLMENT_REQUIRED.into()));
 		}
 		sqlx::query("UPDATE ssh_keys SET last_used_at = unixepoch() WHERE id = ?").bind(key_id).execute(self.pool()).await?;
-		let user = AuthUser { id, username, is_admin, two_factor_pending };
+		let user = AuthUser { id, username, is_admin, two_factor_pending, scope: None };
 		let details = format!("SSH key {name}");
 		self.record_event(Some(user.id), "sftp_login", Some(&client.ip), Some(&details)).await?;
 		Ok(SftpLogin { user, credential: SftpCredential::PublicKey { fingerprint: fingerprint.to_owned() } })
@@ -120,7 +135,7 @@ impl AuthService {
 
 	/// The signed-in user, or `None` once the password, token, key or account it used is no longer valid.
 	pub async fn revalidate_sftp(&self, login: &SftpLogin) -> Result<Option<AuthUser>> {
-		let (sql, hash) = match &login.credential {
+		let (sql, secret) = match &login.credential {
 			SftpCredential::Password { hash } => (
 				concat!(
 					"SELECT id, username, is_admin, ",
@@ -129,15 +144,13 @@ impl AuthService {
 				),
 				hash,
 			),
-			SftpCredential::ApiToken { hash } => (
-				concat!(
-					"SELECT u.id, u.username, u.is_admin, ",
-					pending_sql!(),
-					" FROM users u JOIN api_tokens t ON t.user_id = u.id \
-					 WHERE u.id = ? AND t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())"
-				),
-				hash,
-			),
+			SftpCredential::ApiToken { hash, ip } => {
+				let user = match self.lookup_api_token(hash, *ip, false).await? {
+					TokenLookup::Valid(user) if user.id == login.user.id => Some(user),
+					_ => None,
+				};
+				return Ok(user.filter(|user| !user.two_factor_pending));
+			}
 			SftpCredential::PublicKey { fingerprint } => (
 				concat!(
 					"SELECT u.id, u.username, u.is_admin, ",
@@ -147,7 +160,7 @@ impl AuthService {
 				fingerprint,
 			),
 		};
-		let user: Option<AuthUser> = sqlx::query_as(sql).bind(login.user.id).bind(hash).fetch_optional(self.pool()).await?;
+		let user: Option<AuthUser> = sqlx::query_as(sql).bind(login.user.id).bind(secret).fetch_optional(self.pool()).await?;
 		Ok(user.filter(|user| !user.two_factor_pending))
 	}
 }

@@ -90,7 +90,7 @@ pub struct UserUpdate {
 	pub instance_limit: Option<i64>,
 }
 
-#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ApiTokenInfo {
 	pub id: i64,
 	pub name: String,
@@ -103,6 +103,29 @@ pub struct ApiTokenInfo {
 	#[serde(serialize_with = "serialize_optional_timestamp")]
 	#[schema(value_type = Option<String>)]
 	pub last_used_at: Option<i64>,
+	pub last_used_ip: Option<String>,
+	/// Server permissions the token is limited to; `null` means every permission its owner holds.
+	pub permissions: Option<Vec<&'static str>>,
+	/// Servers the token is limited to; `null` means every server its owner can reach.
+	pub instance_ids: Option<Vec<i64>>,
+	/// Addresses and CIDR ranges the token works from; empty means any address.
+	pub allowed_ips: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct ApiTokenRequest {
+	pub name: String,
+	/// Days until the token expires. Ignored when `expires_at` is set; leave both out for a token that never expires.
+	pub expires_in_days: Option<i64>,
+	pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+	/// Server permissions such as `console.read`. Leave out for every permission you hold. A limited token can't manage
+	/// your account, create servers or use administrator routes.
+	pub permissions: Option<Vec<String>>,
+	/// Servers the token may reach. Leave out for every server you can reach; this also limits the token.
+	pub instance_ids: Option<Vec<i64>>,
+	/// IP addresses or CIDR ranges such as `203.0.113.0/24`. Empty allows any address.
+	#[serde(default)]
+	pub allowed_ips: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -199,4 +222,10 @@ pub struct SshKeyInfo {
 	#[serde(serialize_with = "serialize_optional_timestamp")]
 	#[schema(value_type = Option<String>)]
 	pub last_used_at: Option<i64>,
+}
+
+impl ApiTokenRequest {
+	pub fn named(name: impl Into<String>) -> Self {
+		Self { name: name.into(), ..Self::default() }
+	}
 }

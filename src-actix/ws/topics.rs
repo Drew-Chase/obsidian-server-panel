@@ -13,6 +13,9 @@ const GLOBAL_TOPICS: [&str; 2] = ["tasks", "notifications"];
 
 pub async fn authorize(state: &AppState, user: &AuthUser, topic: &str) -> ApiResult<()> {
 	if GLOBAL_TOPICS.contains(&topic) {
+		if user.is_limited() {
+			return Err(CommonError::Forbidden(format!("a limited API token can't subscribe to {topic}")).into());
+		}
 		return Ok(());
 	}
 	let mut parts = topic.split('.');

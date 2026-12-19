@@ -12,6 +12,7 @@ blake3 = { workspace = true }
 chacha20poly1305 = { workspace = true }
 chrono = { workspace = true }
 hex = { workspace = true }
+ipnet = { workspace = true }
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
 qrcode = { workspace = true }

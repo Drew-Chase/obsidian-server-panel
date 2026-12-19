@@ -1,4 +1,4 @@
-use obsidian_auth::{AuthService, ClientInfo, LoginOutcome, LoginRequest, NewUser, SecretBox, generate_token};
+use obsidian_auth::{ApiTokenRequest, AuthService, ClientInfo, LoginOutcome, LoginRequest, NewUser, SecretBox, generate_token};
 use obsidian_common::{CommonError, EventBus, Paths};
 use obsidian_db::Db;
 use totp_rs::{Builder, Secret};
@@ -90,6 +90,7 @@ async fn totp_gates_new_addresses_and_recovery_codes_work_once() {
 		username: admin.username.clone(),
 		is_admin: true,
 		two_factor_pending: false,
+		scope: None,
 	};
 
 	let setup = auth.totp_setup(&user).await.unwrap();
@@ -203,16 +204,16 @@ async fn api_tokens_authenticate_and_record_use_until_revoked() {
 		.create_first_admin(&new_user("admin", &password))
 		.await
 		.unwrap();
-	let created = auth.create_api_token(admin.id, "ci", Some(30)).await.unwrap();
+	let created = auth.create_api_token(admin.id, &ApiTokenRequest { expires_in_days: Some(30), ..ApiTokenRequest::named("ci") }).await.unwrap();
 	assert!(created.info.last_used_at.is_none());
 
-	let user = auth.user_for_api_token(&created.token).await.unwrap().unwrap();
+	let user = auth.user_for_api_token(&created.token, None).await.unwrap().unwrap();
 	assert_eq!(user.id, admin.id);
 	let listed = auth.list_api_tokens(admin.id).await.unwrap();
 	assert!(listed[0].last_used_at.is_some());
 
 	auth.revoke_api_token(admin.id, created.info.id).await.unwrap();
-	assert!(auth.user_for_api_token(&created.token).await.unwrap().is_none());
+	assert!(auth.user_for_api_token(&created.token, None).await.unwrap().is_none());
 }
 
 #[tokio::test]

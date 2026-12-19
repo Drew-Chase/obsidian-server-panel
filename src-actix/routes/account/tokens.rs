@@ -1,17 +1,9 @@
 use actix_web::{HttpResponse, web};
-use obsidian_auth::{ApiTokenInfo, NewApiToken};
-use serde::Deserialize;
-use utoipa::ToSchema;
+use obsidian_auth::{ApiTokenInfo, ApiTokenRequest, NewApiToken};
 
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::state::AppState;
-
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct NewTokenRequest {
-	pub name: String,
-	pub expires_in_days: Option<i64>,
-}
 
 #[utoipa::path(
 	get,
@@ -27,18 +19,18 @@ pub async fn list_api_tokens(state: web::Data<AppState>, user: AuthUser) -> ApiR
 	post,
 	path = "/api/v1/account/tokens",
 	tag = "account",
-	request_body = NewTokenRequest,
-	responses((status = 201, description = "Token created; the secret is shown once", body = NewApiToken))
+	request_body = ApiTokenRequest,
+	responses(
+		(status = 201, description = "Token created; the secret is shown once", body = NewApiToken),
+		(status = 400, description = "Unknown permission, unreachable server, bad address range or expiry"),
+	)
 )]
 pub async fn create_api_token(
 	state: web::Data<AppState>,
 	user: AuthUser,
-	body: web::Json<NewTokenRequest>,
+	body: web::Json<ApiTokenRequest>,
 ) -> ApiResult<HttpResponse> {
-	let token = state
-		.auth
-		.create_api_token(user.id, &body.name, body.expires_in_days)
-		.await?;
+	let token = state.auth.create_api_token(user.id, &body).await?;
 	Ok(HttpResponse::Created().json(token))
 }
 

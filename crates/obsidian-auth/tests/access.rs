@@ -1,4 +1,4 @@
-use obsidian_auth::{AuthService, AuthUser, ClientInfo, NewUser, SecretBox, generate_token};
+use obsidian_auth::{ApiTokenRequest, AuthService, AuthUser, ClientInfo, NewUser, SecretBox, generate_token};
 use obsidian_common::{CommonError, EventBus, Paths};
 use obsidian_db::Db;
 
@@ -44,7 +44,7 @@ async fn every_reset_path_revokes_sessions_tokens_and_addresses() {
 		let home = client("10.0.0.1");
 		f.auth.trust_ip(f.id, &home).await.unwrap();
 		let session = f.auth.start_session(f.id, &home).await.unwrap();
-		let token = f.auth.create_api_token(f.id, "ci", None).await.unwrap().token;
+		let token = f.auth.create_api_token(f.id, &ApiTokenRequest::named("ci")).await.unwrap().token;
 		let new = generate_token();
 		match path {
 			"email" => {
@@ -55,7 +55,7 @@ async fn every_reset_path_revokes_sessions_tokens_and_addresses() {
 			_ => f.auth.reset_password("admin", &new).await.unwrap(),
 		}
 		assert!(f.auth.user_for_session(&session).await.unwrap().is_none(), "{path}");
-		assert!(f.auth.user_for_api_token(&token).await.unwrap().is_none(), "{path}");
+		assert!(f.auth.user_for_api_token(&token, None).await.unwrap().is_none(), "{path}");
 		assert!(f.auth.list_trusted_ips(f.id).await.unwrap().is_empty(), "{path}");
 		assert!(f.events().await.iter().any(|kind| kind == event), "{path}");
 	}
@@ -67,14 +67,14 @@ async fn changing_a_password_keeps_the_current_address_and_offers_to_keep_tokens
 	let home = client("10.0.0.1");
 	f.auth.trust_ip(f.id, &home).await.unwrap();
 	f.auth.trust_ip(f.id, &client("10.0.0.2")).await.unwrap();
-	let token = f.auth.create_api_token(f.id, "ci", None).await.unwrap().token;
+	let token = f.auth.create_api_token(f.id, &ApiTokenRequest::named("ci")).await.unwrap().token;
 	let second = generate_token();
 	f.auth.change_password(f.id, &f.password, &second, None, true, &home).await.unwrap();
-	assert!(f.auth.user_for_api_token(&token).await.unwrap().is_some());
+	assert!(f.auth.user_for_api_token(&token, None).await.unwrap().is_some());
 	let trusted = f.auth.list_trusted_ips(f.id).await.unwrap();
 	assert_eq!(trusted.iter().map(|known| known.ip.as_str()).collect::<Vec<_>>(), ["10.0.0.1"]);
 	f.auth.change_password(f.id, &second, &generate_token(), None, false, &home).await.unwrap();
-	assert!(f.auth.user_for_api_token(&token).await.unwrap().is_none());
+	assert!(f.auth.user_for_api_token(&token, None).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn sftp_passwords_follow_the_new_address_rules() {
 async fn open_sftp_sessions_end_with_their_credentials() {
 	let f = fixture().await;
 	let home = client("10.0.0.1");
-	let token = f.auth.create_api_token(f.id, "ci", None).await.unwrap();
+	let token = f.auth.create_api_token(f.id, &ApiTokenRequest::named("ci")).await.unwrap();
 	let by_token = f.auth.sftp_token_login("admin", &token.token, &home).await.unwrap().unwrap();
 	let by_password = f.auth.sftp_password_login("admin", &f.password, &home, false).await.unwrap();
 	assert!(f.auth.sftp_token_login("admin", &f.password, &home).await.unwrap().is_none());
