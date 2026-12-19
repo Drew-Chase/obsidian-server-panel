@@ -99,13 +99,7 @@ function TotpManage({ user, onCodes }: { user: CurrentUser; onCodes: (codes: str
       </Chip>
       <EveryLogin user={user} />
       <RegenerateCodes onCodes={onCodes} />
-      {required ? (
-        <p className="border-t border-line pt-5 text-sm text-ink-3">
-          An administrator requires two-factor for every account, so it cannot be turned off.
-        </p>
-      ) : (
-        <DisableTotp />
-      )}
+      <DisableTotp required={required} />
     </div>
   );
 }
@@ -164,7 +158,7 @@ function RegenerateCodes({ onCodes }: { onCodes: (codes: string[]) => void }) {
   );
 }
 
-function DisableTotp() {
+function DisableTotp({ required }: { required: boolean }) {
   const disable = useTotpDisable();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -180,11 +174,15 @@ function DisableTotp() {
 
   return (
     <form onSubmit={submit} className="space-y-4 border-t border-line pt-5">
-      <p className="text-sm text-ink-2">Turning off two-factor makes your account easier to break into.</p>
+      <p className="text-sm text-ink-2">
+        {required
+          ? "An administrator requires two-factor, so turning it off takes you straight to setting up a new authenticator app. Use this to move to a new phone."
+          : "Turning off two-factor makes your account easier to break into."}
+      </p>
       <FormField label="Current password" type="password" value={password} onChange={setPassword} autoComplete="current-password" isRequired />
       <Feedback error={error} saved={null} />
       <PrimaryButton type="submit" isPending={disable.isPending} isDisabled={!password} className="bg-rose text-ink-0">
-        Turn off two-factor
+        {required ? "Replace authenticator app" : "Turn off two-factor"}
       </PrimaryButton>
     </form>
   );

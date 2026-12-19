@@ -115,14 +115,11 @@ impl AuthService {
 		Ok(codes)
 	}
 
+	/// Allowed while an administrator requires two-factor: the user is then held at enrolment, which is how they move to a new
+	/// authenticator app.
 	pub async fn totp_disable(&self, user: &AuthUser, password: &str) -> Result<()> {
 		if !self.verify_user_password(user.id, password).await? {
 			return Err(CommonError::Invalid("password is incorrect".into()));
-		}
-		if self.two_factor_policy().await?.requires_enrollment() {
-			return Err(CommonError::Conflict(
-				"an administrator requires two-factor authentication, so it cannot be turned off".into(),
-			));
 		}
 		let mut tx = self.pool().begin().await?;
 		sqlx::query("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_every_login = 0 WHERE id = ?")

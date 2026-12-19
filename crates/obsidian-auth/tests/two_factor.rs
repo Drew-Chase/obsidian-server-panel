@@ -149,14 +149,15 @@ async fn required_policy_holds_users_at_enrolment_until_they_set_up_two_factor()
 
 	enrol(&auth, &member).await;
 	assert!(!auth.user_for_session(&session).await.unwrap().unwrap().two_factor_pending);
-	let disable = auth.totp_disable(&member, &password).await;
-	assert!(matches!(disable, Err(CommonError::Conflict(_))));
 	let trusted = auth.login(&login("member", &password, None), &home, false).await.unwrap();
 	assert!(matches!(trusted, LoginOutcome::Authenticated { .. }));
 
 	auth.set_two_factor_policy(None, TwoFactorPolicy::EveryLogin).await.unwrap();
 	let asked = auth.login(&login("member", &password, None), &home, false).await.unwrap();
 	assert!(matches!(asked, LoginOutcome::TotpRequired));
+
+	auth.totp_disable(&member, &password).await.unwrap();
+	assert!(auth.user_for_session(&session).await.unwrap().unwrap().two_factor_pending);
 
 	auth.set_setting(TWO_FACTOR_POLICY_KEY, "bogus").await.unwrap();
 	assert_eq!(auth.two_factor_policy().await.unwrap(), TwoFactorPolicy::Optional);

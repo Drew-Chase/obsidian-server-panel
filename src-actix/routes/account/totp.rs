@@ -71,6 +71,7 @@ pub async fn totp_disable(
 	body: web::Json<PasswordRequest>,
 ) -> ApiResult<HttpResponse> {
 	state.auth.totp_disable(&user, &body.password).await?;
+	crate::ws::access_changed(&state.bus, user.id);
 	Ok(HttpResponse::NoContent().finish())
 }
 
