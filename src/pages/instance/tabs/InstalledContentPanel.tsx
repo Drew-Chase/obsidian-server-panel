@@ -12,10 +12,18 @@ import {
   useUploadContent,
 } from "../../../api/content";
 import type { ContentKind, InstalledContent } from "../../../api/content";
+import {
+  useApplyStagedContent,
+  useContentSettings,
+  usePinContent,
+  useSaveContentSettings,
+  useUndoContentUpdate,
+} from "../../../api/contentUpdates";
 import { hasPermission, useInstance } from "../../../api/instances";
 import { InstalledRow } from "../../../components/content/InstalledRow";
 import { InstalledToolbar } from "../../../components/content/InstalledToolbar";
 import { RelationsModal, type RelationsTarget } from "../../../components/content/RelationsModal";
+import { StagedBanner } from "../../../components/content/StagedBanner";
 import { SwitchVersionModal } from "../../../components/content/SwitchVersionModal";
 import { ServerWorldPanel } from "../../../components/content/ServerWorldPanel";
 import { kindForLoader, plainFilename } from "../../../components/content/meta";
@@ -25,6 +33,7 @@ import { PrimaryButton } from "../../../components/ui/PrimaryButton";
 import { ProgressBar } from "../../../components/ui/ProgressBar";
 
 const NON_CONTENT_LOADERS = new Set(["vanilla", "custom"]);
+const ACTIVE_STATES = new Set(["starting", "running", "stopping"]);
 
 const GROUPS: { label: string; kinds: ContentKind[] }[] = [
   { label: "Mods & plugins", kinds: ["mod", "plugin"] },
@@ -60,6 +69,11 @@ export function InstalledContentPanel() {
   const upload = useUploadContent(instanceId);
   const remove = useRemoveContent(instanceId);
   const matches = useFindContentMatches(instanceId);
+  const settings = useContentSettings(instanceId);
+  const saveSettings = useSaveContentSettings(instanceId);
+  const undo = useUndoContentUpdate(instanceId);
+  const pin = usePinContent(instanceId);
+  const applyStaged = useApplyStagedContent(instanceId);
   const [pendingRemove, setPendingRemove] = useState<number | null>(null);
   const [relations, setRelations] = useState<RelationsTarget | null>(null);
   const [switching, setSwitching] = useState<InstalledContent | null>(null);
@@ -84,9 +98,31 @@ export function InstalledContentPanel() {
   const shown = items.filter(
     (item) => (!onlyDisabled || !item.enabled) && (!onlyUpdates || updateByMod.has(item.id)) && matchesQuery(item, query),
   );
+  const stagedCount = items.filter((item) => item.staged !== null).length;
+  const serverActive = instance.data ? ACTIVE_STATES.has(instance.data.status.state) : false;
   const canInstall = instance.data ? hasPermission(instance.data, "content.install") : false;
-  const busy = toggle.isPending || applyUpdate.isPending || updateAll.isPending || remove.isPending || matches.isPending;
-  const error = matches.error ?? toggle.error ?? applyUpdate.error ?? updateAll.error ?? remove.error ?? upload.error ?? installed.error;
+  const busy =
+    toggle.isPending ||
+    applyUpdate.isPending ||
+    updateAll.isPending ||
+    remove.isPending ||
+    matches.isPending ||
+    undo.isPending ||
+    pin.isPending ||
+    applyStaged.isPending;
+  const error =
+    matches.error ??
+    toggle.error ??
+    applyUpdate.error ??
+    updateAll.error ??
+    remove.error ??
+    undo.error ??
+    pin.error ??
+    applyStaged.error ??
+    saveSettings.error ??
+    upload.error ??
+    installed.error;
+  const stagedFailures = applyStaged.data?.failed ?? [];
 
   const browse = () => {
     const params = new URLSearchParams({ kind: kindForLoader(instance.data?.loader ?? "vanilla"), instance: id });
@@ -165,6 +201,18 @@ export function InstalledContentPanel() {
         </div>
       )}
       {error && <p className="text-sm text-rose">{error.message}</p>}
+      <StagedBanner
+        count={stagedCount}
+        serverActive={serverActive}
+        canApply={canInstall}
+        applying={applyStaged.isPending}
+        onApply={() => applyStaged.mutate()}
+      />
+      {stagedFailures.map((failure) => (
+        <p key={failure.filename} className="text-sm text-rose">
+          {failure.filename}: {failure.error}
+        </p>
+      ))}
       {matches.data && (
         <p className={`flex items-center gap-2 text-sm ${matches.data.linked > 0 ? "text-green" : "text-ink-3"}`}>
           <Icon icon={matches.data.linked > 0 ? "lucide:circle-check" : "lucide:search-x"} width={16} height={16} />
@@ -192,6 +240,8 @@ export function InstalledContentPanel() {
           onUpdatesChange={setUpdatesOn}
           busy={busy}
           onUpdateAll={() => updateAll.mutate()}
+          channel={settings.data?.channel ?? null}
+          onChannelChange={canInstall ? (channel) => saveSettings.mutate({ channel }) : null}
         />
       )}
 
@@ -236,6 +286,8 @@ export function InstalledContentPanel() {
                   onRelations={(tab) => setRelations({ item, tab })}
                   onAssociate={() => associate(item)}
                   onSwitchVersion={() => setSwitching(item)}
+                  onUndo={() => undo.mutate(item.id)}
+                  onTogglePin={() => pin.mutate({ modId: item.id, pinned: !item.pinned })}
                 />
               ))}
             </section>

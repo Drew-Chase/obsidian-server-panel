@@ -24,6 +24,14 @@ interface InstalledRowProps {
   onRelations: (tab: RelationsTab) => void;
   onAssociate: () => void;
   onSwitchVersion: () => void;
+  onUndo: () => void;
+  onTogglePin: () => void;
+}
+
+function undoLabel(item: InstalledContent): string | null {
+  if (item.staged) return item.staged.revert ? "Cancel staged undo" : "Cancel staged update";
+  if (item.previous) return `Undo update (back to ${plainFilename(item.previous.filename)})`;
+  return null;
 }
 
 export function InstalledRow({
@@ -37,10 +45,14 @@ export function InstalledRow({
   onRelations,
   onAssociate,
   onSwitchVersion,
+  onUndo,
+  onTogglePin,
 }: InstalledRowProps) {
   const filename = plainFilename(item.filename);
   const title = item.name ?? filename;
   const menu = useContextMenu();
+  const undo = undoLabel(item);
+  const linked = item.platform !== null && item.project_id !== null;
 
   const actions: MenuAction[] = [
     {
@@ -59,8 +71,17 @@ export function InstalledRow({
           },
         ]
       : []),
-    ...(item.platform !== null && item.project_id !== null
-      ? [{ key: "versions", label: "Switch version…", icon: "lucide:history", run: onSwitchVersion }]
+    ...(undo ? [{ key: "undo", label: undo, icon: "lucide:undo-2", run: onUndo }] : []),
+    ...(linked
+      ? [
+          { key: "versions", label: "Switch version…", icon: "lucide:history", run: onSwitchVersion },
+          {
+            key: "pin",
+            label: item.pinned ? "Unpin version" : "Pin this version",
+            icon: item.pinned ? "lucide:pin-off" : "lucide:pin",
+            run: onTogglePin,
+          },
+        ]
       : []),
     { key: "dependencies", label: "Show dependencies", icon: "lucide:list-tree", run: () => onRelations("dependencies") },
     { key: "dependents", label: "Show dependents", icon: "lucide:network", run: () => onRelations("dependents") },
@@ -95,9 +116,21 @@ export function InstalledRow({
           ) : (
             <Chip tone="amber">Not linked</Chip>
           )}
+          {item.pinned && (
+            <Chip tone="accent">
+              <Icon icon="lucide:pin" width={11} height={11} />
+              Pinned
+            </Chip>
+          )}
+          {item.staged && (
+            <Chip tone="secondary" pulse>
+              {item.staged.revert ? "Undo" : "Update"} at restart · {plainFilename(item.staged.filename)}
+            </Chip>
+          )}
           {update && (
             <Chip tone="amber" pulse>
               Update · {update.latest.version_number}
+              {update.latest.channel !== "release" && ` · ${update.latest.channel}`}
             </Chip>
           )}
         </div>
@@ -107,6 +140,12 @@ export function InstalledRow({
           <PrimaryButton size="sm" isDisabled={busy} onPress={() => onApplyUpdate(update)}>
             Update
           </PrimaryButton>
+        )}
+        {item.staged && (
+          <GhostButton size="sm" isDisabled={busy} onPress={onUndo}>
+            <Icon icon="lucide:undo-2" width={15} height={15} />
+            Cancel
+          </GhostButton>
         )}
         <Switch isSelected={item.enabled} isDisabled={busy} onChange={onToggle}>
           <Switch.Content aria-label={item.enabled ? "Disable" : "Enable"}>

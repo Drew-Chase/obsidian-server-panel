@@ -90,6 +90,9 @@ function SwitchVersionBody({ instance, item, platform, projectId, onClose }: Swi
         </div>
         {versions.isPending && <p className="text-sm text-ink-3">Loading versions…</p>}
         {versions.isError && <p className="text-sm text-rose">{versions.error.message}</p>}
+        {instance.status.state !== "stopped" && instance.status.state !== "crashed" && (
+          <p className="text-sm text-ink-3">The server is running, so the switch is staged and applied the next time it starts.</p>
+        )}
         {applyUpdate.error && <p className="text-sm text-rose">{applyUpdate.error.message}</p>}
         {versions.isSuccess && listed.length === 0 && (
           <EmptyState icon="lucide:list-x" title="No versions" description="Nothing matches these filters." />
