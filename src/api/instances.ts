@@ -31,6 +31,8 @@ export interface Instance {
   id: number;
   owner_id: number;
   name: string;
+  /** The DNS label a hosted panel routes players by: `{slug}.{account}.{domain}`. Unique across the panel. */
+  slug: string;
   loader: LoaderKind;
   mc_version: string;
   loader_version: string | null;
@@ -46,6 +48,10 @@ export interface Instance {
   auto_start: boolean;
   crash_restart: boolean;
   wake_on_join: boolean;
+  /** The largest maximum heap an administrator lets this server have. */
+  memory_limit_mb: number | null;
+  /** Gigabytes an administrator lets this server's folder and backups hold. */
+  disk_limit_gb: number | null;
   imported: boolean;
   icon_path: string | null;
   banner_path: string | null;
@@ -92,7 +98,13 @@ export interface InstanceView extends Instance {
   permissions: string[];
   /** Set while the server, or its owner's account, is suspended. It can't start until the suspension is lifted. */
   suspension: Suspension | null;
+  /** What players type to join. `null` for a server linked behind a proxy, which players join through the proxy. */
+  join_address: string | null;
+  /** How the host agent routes the address, on a hosted panel once the agent has answered. */
+  route: RouteState | null;
 }
+
+export type RouteState = "routed" | "asleep" | "not_routed" | "unknown";
 
 export function hasPermission(view: Pick<InstanceView, "permissions">, permission: InstancePermission): boolean {
   return view.permissions.includes(permission);
@@ -196,6 +208,8 @@ export interface UpnpInfo extends UpnpMapping {
 
 export interface CreateInstanceInput {
   name: string;
+  /** The address label. Made from the name when omitted. */
+  slug?: string;
   loader: LoaderKind;
   mc_version: string;
   loader_version?: string | null;
@@ -210,6 +224,7 @@ export type UpdateInstanceInput = Partial<
   Pick<
     Instance,
     | "name"
+    | "slug"
     | "jvm_args"
     | "minecraft_args"
     | "memory_min_mb"

@@ -6,6 +6,8 @@ export interface MemoryLimits {
   total_mb: number;
   usable_mb: number;
   recommended_mb: number;
+  /** The most heap a server of the caller may get under the panel's and their own memory limits. `null` for no limit. */
+  heap_limit_mb: number | null;
 }
 
 export function useMemoryLimits() {
@@ -61,10 +63,18 @@ export interface InstanceDisk {
   backup_bytes: number | null;
 }
 
+export interface QuotaView {
+  label: string;
+  limit_bytes: number;
+  used_bytes: number;
+}
+
 export interface DiskView {
   warn_gb: number;
   volumes: DiskVolume[];
   instances: InstanceDisk[];
+  /** Disk quotas that cover the caller's servers, or every quota for administrators. Measured every few minutes. */
+  quotas: QuotaView[];
 }
 
 export function useDiskUsage() {

@@ -12,7 +12,41 @@ export interface Health {
   sftp_port: number | null;
   sftp_running: boolean;
   updater_enabled: boolean;
+  /** The panel runs in a hosting account, behind the host agent. */
+  hosted: boolean;
+  hosting: HostingInfo | null;
   started_at: string;
+}
+
+export type PublishedProtocol = "tcp" | "udp" | "both";
+
+export interface PublishedPort {
+  port: number;
+  protocol: PublishedProtocol;
+  purpose: "sftp" | "extra" | "unknown";
+}
+
+/** Settings the hosting provider owns, which the UI hides or shows read-only. */
+export type ManagedSetting =
+  | "upnp"
+  | "public_url"
+  | "backups_dir"
+  | "port_ranges"
+  | "service_tokens"
+  | "suspension"
+  | "data_paths"
+  | "smtp"
+  | "database_host"
+  | "memory_limit"
+  | "disk_quota";
+
+export interface HostingInfo {
+  domain: string;
+  account: string;
+  /** `{account}.{domain}`: the panel, SFTP and every published port. */
+  account_host: string;
+  managed: ManagedSetting[];
+  published_ports: PublishedPort[];
 }
 
 export type TwoFactorPolicy = "optional" | "required" | "every_login";

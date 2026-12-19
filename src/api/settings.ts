@@ -17,7 +17,7 @@ export interface SmtpView {
 export interface SettingsView {
   timezone: string;
   upnp_default: boolean;
-  upnp_default_source: "env" | "panel" | null;
+  upnp_default_source: "env" | "panel" | "hosting" | null;
   stop_timeout_secs: number;
   stop_timeout_source: "env" | "panel" | null;
   stop_grace_secs: number | null;
@@ -26,12 +26,12 @@ export interface SettingsView {
   disk_warn_gb: number;
   disk_warn_source: "env" | "panel" | null;
   public_url: string | null;
-  public_url_source: "config" | "panel" | null;
+  public_url_source: "config" | "panel" | "hosting" | null;
   smtp: SmtpView | null;
   smtp_source: "config" | "panel" | null;
   backups_dir: string;
   default_backups_dir: string;
-  backups_dir_source: "env" | "panel" | null;
+  backups_dir_source: "env" | "panel" | "hosting" | null;
   activity_retention_days: number;
   activity_retention_source: "env" | "panel" | null;
   retention: RetentionView;
