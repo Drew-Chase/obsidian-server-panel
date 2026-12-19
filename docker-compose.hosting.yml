@@ -4,8 +4,9 @@
 #
 #   docker compose -f docker-compose.hosting.yml up -d
 #
-# Put host.toml (see packaging/host/host.example.toml) and, optionally, a
-# tiers.toml next to this file. Secrets come from .env or the shell.
+# Put host.toml (see packaging/host/host.example.toml) next to this file.
+# The image ships placeholder tiers; to sell your own, put a tiers.toml here
+# too and uncomment its mount below. Secrets come from .env or the shell.
 
 services:
   obsidian-host:
@@ -23,6 +24,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./host.toml:/etc/obsidian-host/host.toml:ro
+      # - ./tiers.toml:/etc/obsidian-host/tiers.toml:ro
       - obsidian-host-data:/var/lib/obsidian-host
     # With host networking the agent binds 25565, 80, 443 and the billing API
     # (127.0.0.1:7400) directly, and Docker publishes each account's ports from

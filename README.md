@@ -36,6 +36,7 @@ does not stop them.
 - [Single sign-on](#single-sign-on)
 - [Running behind a reverse proxy](#running-behind-a-reverse-proxy)
 - [HTTPS](#https)
+- [Hosting platform](#hosting-platform)
 - [Command line](#command-line)
 - [Updates](#updates)
 - [Upgrading](#upgrading)
@@ -469,6 +470,9 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_PORT_RANGES`       | *unset*    | Port ranges per username, for example `alice=30000-30019,bob=30020-30039`. Each user's servers and web maps get ports only from their range, other users stay out of it, and servers outside it are moved in on boot. A range set here can't be changed in the UI; without one, admins set ranges in the user dialog. Allow each range in the host firewall. In `config.toml` use a `[port_ranges]` table such as `alice = "30000-30019"`. |
 | `OBSIDIAN_METRICS_ENABLED`   | *unset*    | `true` or `false`: whether `/api/v1/metrics` answers Prometheus scrapes. Overrides the panel setting on every boot. See [Metrics](#metrics). |
 | `OBSIDIAN_DISK_WARN_GB`      | `5`        | Free space in gigabytes below which administrators get a notification, from 0 to 100000. `0` turns the warning off. Overrides the panel setting. |
+| `OBSIDIAN_MEMORY_LIMIT_MB`   | *unset*    | Total maximum heap, in megabytes, that running servers and servers that start with the panel may add up to. A start or memory change that would go over it is refused. Administrators can also set limits per user and per server. |
+| `OBSIDIAN_DISK_QUOTA_GB`     | *unset*    | Gigabytes the data directory and the backups may hold together. When full, uploads, SFTP writes, installs, extraction and local backups are refused. |
+| `OBSIDIAN_SFTP_PUBLIC_PORT`  | *unset*    | The SFTP port users connect to, when a firewall or container maps a different one to `OBSIDIAN_SFTP_PORT`. Shown in the Files tab. |
 | `OBSIDIAN_SANDBOX`          | `on`       | `off` starts servers without isolation. On Linux, servers are otherwise confined to their own folder and ports with Landlock. See [Server isolation](SECURITY.md#server-isolation). |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
@@ -847,6 +851,142 @@ Once the panel is reached over HTTPS:
 
 Without HTTPS, passwords and session cookies cross the network in clear text.
 Use plain HTTP only on a trusted local network.
+
+## Hosting platform
+
+Obsidian can also run as a hosting platform: one host VPS with Docker, where
+every customer account gets its own panel container and its servers are
+reached by name, `{server}.{account}.{domain}`, on port 25565. The
+`obsidian-host` agent runs on the host. It creates and removes the account
+containers, routes Minecraft and HTTPS traffic to them, keeps each account's
+DNS records in Cloudflare, and holds one `*.{domain}` certificate. Billing talks
+to the agent's API, never to the panels. The design, its limits and the trust
+model are in [docs/hosting-architecture.md](docs/hosting-architecture.md).
+
+Self-hosted panels need none of this.
+
+### What to set up
+
+1. **A domain.** Panels live at `{account}.{domain}`. It can be a subdomain such
+   as `mc.example.com`. Set it as `domain` in `host.toml`.
+2. **A Cloudflare zone** for that domain, and an API token limited to
+   **Zone → DNS → Edit** on that one zone. The token goes in `CF_API_TOKEN` on
+   the host, never in a file in the repository. Put the zone ID in
+   `cloudflare.zone_id`. Each account uses 2 records (4 with IPv6). A free zone
+   created since September 2024 holds 200; set `cloudflare.record_limit` if
+   yours holds more.
+3. **Tiers.** `tiers.toml` lists the plans billing sells, each with the
+   servers' total heap (`memory_mb`), CPU (`cpu_millicores`, 1000 is one core),
+   the disk quota (`disk_gb`) and how many host ports it gets for Bedrock,
+   Geyser, voice chat and Votifier (`published_ports`). The image ships
+   [placeholder numbers](crates/obsidian-host/tiers.toml); put your own
+   `tiers.toml` next to the compose file and uncomment its mount there.
+4. **`host.toml`**, copied from
+   [`packaging/host/host.example.toml`](packaging/host/host.example.toml).
+   Set `tls.acme_terms_agreed = true` to accept the Let's Encrypt subscriber
+   agreement; the agent then gets the certificate through a DNS-01 challenge
+   in the same zone. Try `tls.acme_directory =
+   "https://acme-staging-v02.api.letsencrypt.org/directory"` first.
+5. **A billing token** of at least 32 characters in
+   `OBSIDIAN_HOST_SERVICE_TOKEN`.
+
+Then start the agent with
+[`docker-compose.hosting.yml`](docker-compose.hosting.yml):
+
+```bash
+docker compose -f docker-compose.hosting.yml run --rm obsidian-host check-config
+docker compose -f docker-compose.hosting.yml up -d
+```
+
+The agent runs with host networking and the Docker socket, so treat it as root
+on the host. Billing reaches its API on `127.0.0.1:7400`. The API reference is
+at `http://127.0.0.1:7400/api/docs`, and `obsidian-host openapi` prints it.
+`just host-dev` runs the agent against local Docker with a self-signed
+certificate and no DNS, at `https://{account}.obsidian.localhost:8443`.
+
+### Host firewall
+
+| Port                      | Protocol | Open to                 | Purpose |
+|---------------------------|----------|-------------------------|---------|
+| `25565`                   | TCP      | everyone                | Minecraft, routed by host name |
+| `443`                     | TCP      | everyone                | Panels over HTTPS |
+| `80`                      | TCP      | everyone                | Redirect to HTTPS |
+| `30000-30999` (the pool)  | TCP, UDP | everyone                | Each account's published ports and its SFTP port (`docker.port_pool`) |
+| `7401`                    | TCP      | the `obsidian-hosting` subnet only | The panel API, on the network's gateway address (`listen.panel_port`) |
+| `7400`                    | TCP      | nobody (localhost)      | The billing API (`listen.billing`) |
+
+Docker opens the published pool itself, ahead of `ufw`. The panel API needs an
+explicit rule, because containers reach it through the host's input chain:
+
+```bash
+sudo ufw allow 25565/tcp && sudo ufw allow 80,443/tcp
+sudo ufw allow from 172.30.0.0/16 to 172.30.0.1 port 7401 proto tcp
+```
+
+Don't add port mappings to account containers by hand. Servers that read the
+PROXY protocol header trust it from anyone, so only the router may reach their
+game ports, and RCON must stay inside the container.
+
+### Agent settings
+
+`obsidian-host` reads `/etc/obsidian-host/host.toml` (or `--config`), then
+`OBSIDIAN_HOST_*` variables with `__` between section and key, for example
+`OBSIDIAN_HOST_DOCKER__IMAGE`. `obsidian-host check-config` validates them
+without starting anything.
+
+| Variable                              | Default | Description |
+|---------------------------------------|---------|-------------|
+| `OBSIDIAN_HOST_CONFIG`                | `/etc/obsidian-host/host.toml` | The config file. |
+| `OBSIDIAN_HOST_DOMAIN`                | *required* | The hosting domain (`domain`). |
+| `OBSIDIAN_HOST_SERVICE_TOKEN`         | *required* | Bearer token billing sends, at least 32 characters. |
+| `CF_API_TOKEN`                        | *unset* | Cloudflare token with Zone.DNS:Edit on the zone. Without it the agent writes no DNS records and can only use `manual` or `self-signed` TLS. `OBSIDIAN_HOST_CLOUDFLARE__API_TOKEN` overrides it. |
+| `OBSIDIAN_HOST_CLOUDFLARE__ZONE_ID`   | *unset* | The zone's ID (`cloudflare.zone_id`). Required with a token. |
+| `OBSIDIAN_HOST_DATA_DIR`              | `/var/lib/obsidian-host` | Registry database, certificates and ACME account. |
+| `OBSIDIAN_HOST_TIERS`                 | `tiers.toml` | The tiers file, relative to the config file's folder. |
+| `OBSIDIAN_HOST_PUBLIC_IPV4`, `_IPV6`  | detected | Addresses the DNS records point at. Set them when the host sits behind NAT. |
+| `OBSIDIAN_HOST_PUBLIC_HTTPS_PORT`     | `443` | The port in each panel's public URL. |
+| `OBSIDIAN_HOST_DOCKER__IMAGE`         | `ghcr.io/drew-chase/obsidian-server-panel:latest` | The panel image for account containers. |
+| `OBSIDIAN_HOST_DOCKER__SUBNET`        | `172.30.0.0/16` | Subnet of the `obsidian-hosting` network, used when the agent creates it. |
+| `OBSIDIAN_HOST_DOCKER__PORT_POOL`     | `30000-30999` | Host ports handed to accounts. Must miss 1421, 2022, the RCON range and the agent's own ports. |
+| `OBSIDIAN_HOST_DOCKER__PUBLISH_IP`    | every address | Host address published ports bind to. |
+| `OBSIDIAN_HOST_DOCKER__STOP_TIMEOUT_SECS` | `120` | Docker's stop grace period. A panel warns when its servers' stop timeout does not fit inside it. |
+| `OBSIDIAN_HOST_TLS__MODE`             | `acme`  | `acme`, `manual` (`{data_dir}/tls/fullchain.pem` and `privkey.pem`, reloaded on change) or `self-signed`. |
+| `OBSIDIAN_HOST_TLS__ACME_EMAIL`       | *unset* | Let's Encrypt contact address. |
+| `OBSIDIAN_HOST_TLS__ACME_DIRECTORY`   | Let's Encrypt | ACME directory URL. |
+| `OBSIDIAN_HOST_TLS__ACME_TERMS_AGREED`| `false` | Must be `true` for `acme`. |
+| `OBSIDIAN_HOST_CLOUDFLARE__RECORD_LIMIT` | `200` | Records the zone may hold. New accounts that would not fit are refused. |
+| `RUST_LOG`                            | `info`  | Log filter. |
+
+Extra environment for every panel, such as `OBSIDIAN_SMTP_*` or
+`OBSIDIAN_DATABASE_HOST`, goes in the `[docker.env]` table of `host.toml`.
+Panels show those settings read-only.
+
+### Hosted panels
+
+The agent configures each account's panel through these variables. Don't set
+them by hand. A panel is hosted when `OBSIDIAN_HOSTED_DOMAIN` and
+`OBSIDIAN_HOSTED_ACCOUNT` are both set.
+
+| Variable                      | Description |
+|-------------------------------|-------------|
+| `OBSIDIAN_HOSTED_DOMAIN`      | The hosting domain. |
+| `OBSIDIAN_HOSTED_ACCOUNT`     | The account's name, the `{account}` in every address. |
+| `OBSIDIAN_HOST_AGENT_URL`     | The agent's panel API, on the network gateway. |
+| `OBSIDIAN_HOST_AGENT_TOKEN`   | The account's token for that API. A recreated container gets a new one. |
+| `OBSIDIAN_PUBLISHED_PORTS`    | Host ports forwarded into the container, such as `30001/both,30002/udp`. Extra ports, Geyser and voice chat may only use these. |
+| `OBSIDIAN_SFTP_PUBLIC_PORT`   | The published SFTP port the Files tab shows. |
+| `OBSIDIAN_MEMORY_LIMIT_MB`    | The tier's heap budget for all servers together. |
+| `OBSIDIAN_DISK_QUOTA_GB`      | The tier's disk quota. |
+
+It also sets `OBSIDIAN_PUBLIC_URL`, `OBSIDIAN_TRUSTED_PROXIES` (the gateway),
+`OBSIDIAN_PORT`, `OBSIDIAN_SFTP_PORT`, `OBSIDIAN_STOP_GRACE_SECS`, and on the
+first create only, `OBSIDIAN_ADMIN_*` from the billing request. A hosted panel
+ignores `OBSIDIAN_ACME_*`, because the agent terminates TLS, and hides what the
+host manages: UPnP, Java servers' game ports, the public URL, the backup
+folder, the provisioning tokens, port ranges and server suspension. Landlock
+isolation (`OBSIDIAN_SANDBOX`) stays on wherever the kernel and Docker's seccomp
+profile allow it, so the servers of one account can't read each other's files
+or the panel's.
 
 ## Command line
 

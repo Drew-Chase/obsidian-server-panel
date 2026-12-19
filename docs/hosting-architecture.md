@@ -260,7 +260,9 @@ Paths are constants in `obsidian_hosting_api::paths`. Every request carries
 `crates/obsidian-host` is the agent. `obsidian-host serve` reads `/etc/obsidian-host/host.toml`
 (or `--config`, or `OBSIDIAN_HOST_CONFIG`), then `OBSIDIAN_HOST_*` variables with `__` between
 section and key. `packaging/host/host.example.toml` lists every setting, and `obsidian-host
-check-config` validates one without starting anything.
+check-config` validates one without starting anything. The README's
+[Hosting platform](../README.md#hosting-platform) section has the setup steps, the host firewall
+ports and both variable tables.
 
 - **Secrets.** `OBSIDIAN_HOST_SERVICE_TOKEN` (32+ characters) and `CF_API_TOKEN` (or
   `OBSIDIAN_HOST_CLOUDFLARE__API_TOKEN`) come from the environment.
@@ -277,6 +279,7 @@ check-config` validates one without starting anything.
 - **TLS modes.** `acme` (needs Cloudflare and `tls.acme_terms_agreed = true`), `manual` (reads
   `{data_dir}/tls/fullchain.pem` and `privkey.pem`, reloading when they change) and `self-signed`
   (development).
-- `docker-compose.hosting.yml` runs the agent with host networking and the Docker socket.
+- `docker-compose.hosting.yml` runs the agent with host networking and the Docker socket. Each
+  release publishes the agent image as `ghcr.io/<owner>/obsidian-host`.
   `just host-dev` runs it locally at `https://{account}.obsidian.localhost:8443` with a
   self-signed certificate and no DNS.
