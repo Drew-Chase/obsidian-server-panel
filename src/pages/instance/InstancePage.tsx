@@ -8,6 +8,7 @@ import { useMaps } from "../../api/maps";
 import { useWorldMapStatus } from "../../api/worldmap";
 import { CrashHints } from "../../components/instance/CrashHints";
 import { InstanceBannerArea, InstanceIdentity } from "../../components/instance/InstanceHero";
+import { RunnerNotice } from "../../components/instance/RunnerNotice";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { BackupsAndSchedulesTab } from "./tabs/BackupsAndSchedulesTab";
 import { ConsoleTab } from "./tabs/ConsoleTab";
@@ -125,6 +126,7 @@ export function InstancePage() {
         </nav>
       </div>
       <CrashHints status={view.status} />
+      <RunnerNotice view={view} />
       <div ref={setTabContent} className="flex min-h-0 flex-1 flex-col pt-6">
         <ActiveTab />
       </div>

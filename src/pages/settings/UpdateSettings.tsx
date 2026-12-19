@@ -72,7 +72,7 @@ export function UpdateSettings() {
           <Row label="Checked" value={info ? new Date(info.checked_at).toLocaleString() : "…"} />
         </dl>
         <p className="mt-4 text-xs leading-relaxed text-ink-3">
-          The new release is downloaded and the panel restarts in place. Running Minecraft servers keep running.
+          The new release is downloaded and the panel restarts in place. Running Minecraft servers keep running, and each one suggests a restart when its supervisor is too old for the new panel.
         </p>
         <div className="mt-5 flex flex-col gap-4">
           <Feedback

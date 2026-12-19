@@ -11,6 +11,13 @@ export interface InstanceStatus {
   started_at: string | null;
   installing: boolean;
   crash_hints?: string[];
+  runner?: RunnerVersion;
+}
+
+export interface RunnerVersion {
+  protocol: number;
+  build: string | null;
+  restart_suggested: boolean;
 }
 
 export interface Instance {
