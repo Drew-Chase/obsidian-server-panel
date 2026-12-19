@@ -4,7 +4,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::support::{SESSION_COOKIE, cleared_session_cookie, client, client_ip, session_cookie};
-use crate::auth::AuthUser;
+use crate::auth::EnrollingUser;
 use crate::email;
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
@@ -110,6 +110,6 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> ApiResult<H
 		(status = 401, description = "Not signed in")
 	)
 )]
-pub async fn me(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
+pub async fn me(state: web::Data<AppState>, user: EnrollingUser) -> ApiResult<HttpResponse> {
 	Ok(HttpResponse::Ok().json(state.auth.profile(user.id).await?))
 }

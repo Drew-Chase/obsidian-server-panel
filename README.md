@@ -444,6 +444,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_STOP_GRACE_SECS`   | `90` in Docker, otherwise unchecked | Seconds the host lets the panel run after its stop signal. The panel warns when the stop timeout plus 5 seconds does not fit. Set it to the same value as Docker's `stop_grace_period`; `0` turns the warning off. |
 | `OBSIDIAN_DATABASE_HOST`    | *unset*    | MySQL or MariaDB server that servers get databases on, as `mysql://user:password@host:3306`. Optional query options: `name`, `public_host` (the address users connect to) and `max_databases`. The account needs to create databases and users and grant privileges. The host is read-only in the UI. |
 | `OBSIDIAN_DATABASE_LIMIT`   | `2`        | How many databases each server may have. Administrators can still set a different limit per server. Overrides the panel setting. |
+| `OBSIDIAN_TWO_FACTOR`        | *unset*    | Who must use an authenticator app: `optional`, `required` (everyone sets one up) or `every_login` (everyone sets one up and enters a code at every sign-in, even from a trusted address). Overrides the panel setting on every boot. |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |

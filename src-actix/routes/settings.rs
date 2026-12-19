@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use obsidian_activity::{MAX_RETENTION_DAYS, MIN_RETENTION_DAYS, RETENTION_KEY};
+use obsidian_auth::TwoFactorPolicy;
 use obsidian_backups::BackupStore;
 use chrono_tz::Tz;
 use obsidian_common::CommonError;
@@ -67,6 +68,10 @@ pub struct SettingsView {
 	pub activity_retention_source: Option<String>,
 	/// `config` when SMTP comes from the environment or config file and is read-only here, `panel` otherwise.
 	pub smtp_source: Option<String>,
+	/// Who must use an authenticator app, and whether it is asked for at every sign-in.
+	pub two_factor_policy: TwoFactorPolicy,
+	/// `env` when `OBSIDIAN_TWO_FACTOR` or the config file pins it read-only, `panel` when stored in the panel.
+	pub two_factor_policy_source: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -82,6 +87,8 @@ pub struct SettingsUpdate {
 	pub smtp: Option<SmtpConfig>,
 	/// Between 1 and 3650 days. Ignored when the environment sets it.
 	pub activity_retention_days: Option<u32>,
+	/// Requiring two-factor needs it on your own account first. Ignored when the environment sets it.
+	pub two_factor_policy: Option<TwoFactorPolicy>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -146,6 +153,9 @@ pub async fn seed_from_config(state: &AppState) -> ApiResult<()> {
 	if let Some(days) = state.config.activity_retention_days {
 		state.auth.set_setting(RETENTION_KEY, &validate_retention(days)?.to_string()).await?;
 	}
+	if let Some(policy) = state.config.two_factor {
+		state.auth.set_two_factor_policy(None, policy).await?;
+	}
 	Ok(())
 }
 
@@ -208,6 +218,9 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 	let stored_retention = state.auth.setting(RETENTION_KEY).await?;
 	let activity_retention_source = source(state.config.activity_retention_days.is_some(), stored_retention.is_some());
 	let activity_retention_days = state.activity.retention_days().await?;
+	let stored_policy = state.auth.setting(obsidian_auth::TWO_FACTOR_POLICY_KEY).await?;
+	let two_factor_policy_source = source(state.config.two_factor.is_some(), stored_policy.is_some());
+	let two_factor_policy = state.auth.two_factor_policy().await?;
 	let public_url = state.public_url.get();
 	let public_url_source = match (&state.config.public_url, &public_url) {
 		(Some(_), _) => Some("config".to_owned()),
@@ -232,6 +245,8 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		backups_dir_source,
 		activity_retention_days,
 		activity_retention_source,
+		two_factor_policy,
+		two_factor_policy_source,
 	})
 }
 
@@ -270,10 +285,14 @@ pub async fn get_settings(state: web::Data<AppState>, _admin: AdminUser) -> ApiR
 )]
 pub async fn update_settings(
 	state: web::Data<AppState>,
-	_admin: AdminUser,
+	admin: AdminUser,
 	body: web::Json<SettingsUpdate>,
 ) -> ApiResult<HttpResponse> {
 	let body = body.into_inner();
+	if let Some(policy) = body.two_factor_policy.filter(|_| state.config.two_factor.is_none()) {
+		state.auth.set_two_factor_policy(Some(admin.id), policy).await?;
+		crate::ws::access_changed_for_everyone(&state.bus);
+	}
 	if let Some(timezone) = &body.timezone {
 		let tz = validate_timezone(timezone)?;
 		state.auth.set_setting(TIMEZONE_KEY, timezone).await?;

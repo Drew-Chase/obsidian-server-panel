@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize, Serializer};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
+use crate::TwoFactorPolicy;
+
 fn to_rfc3339(timestamp: i64) -> String {
 	chrono::DateTime::from_timestamp(timestamp, 0)
 		.map(|at| at.to_rfc3339())
@@ -33,9 +35,33 @@ pub struct UserProfile {
 	pub is_admin: bool,
 	pub instance_limit: i64,
 	pub totp_enabled: bool,
+	/// The user asked for an authenticator code at every sign-in, even from a trusted address.
+	pub totp_every_login: bool,
+	/// The panel-wide rule set by an administrator.
+	#[sqlx(try_from = "String")]
+	pub two_factor_policy: TwoFactorPolicy,
 	#[serde(serialize_with = "serialize_timestamp")]
 	#[schema(value_type = String)]
 	pub created_at: i64,
+}
+
+#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
+pub struct SessionInfo {
+	pub id: i64,
+	/// The address the session signed in from.
+	pub ip: Option<String>,
+	pub user_agent: Option<String>,
+	#[serde(serialize_with = "serialize_timestamp")]
+	#[schema(value_type = String)]
+	pub created_at: i64,
+	#[serde(serialize_with = "serialize_timestamp")]
+	#[schema(value_type = String)]
+	pub last_seen_at: i64,
+	#[serde(serialize_with = "serialize_timestamp")]
+	#[schema(value_type = String)]
+	pub expires_at: i64,
+	/// The session making this request.
+	pub current: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

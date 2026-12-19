@@ -5,6 +5,9 @@ use serde_json::json;
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
+/// Lets the web UI tell an enrolment hold apart from an ordinary permission error.
+const TWO_FACTOR_SETUP_CODE: &str = "two_factor_setup_required";
+
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
 	#[error("authentication required")]
@@ -16,6 +19,8 @@ pub enum ApiError {
 	/// Answered with 424 rather than a 5xx, because reverse proxies may replace a 5xx body and hide the reason.
 	#[error("{0}")]
 	Upstream(String),
+	#[error("an administrator requires two-factor authentication; set it up to continue")]
+	TwoFactorSetupRequired,
 	#[error(transparent)]
 	Common(#[from] CommonError),
 }
@@ -35,7 +40,7 @@ impl ResponseError for ApiError {
 			Self::Upstream(_) => StatusCode::FAILED_DEPENDENCY,
 			Self::Common(CommonError::NotFound(_)) => StatusCode::NOT_FOUND,
 			Self::Common(CommonError::Invalid(_)) => StatusCode::BAD_REQUEST,
-			Self::Common(CommonError::Forbidden(_)) => StatusCode::FORBIDDEN,
+			Self::TwoFactorSetupRequired | Self::Common(CommonError::Forbidden(_)) => StatusCode::FORBIDDEN,
 			Self::Common(CommonError::Conflict(_) | CommonError::Cancelled) => StatusCode::CONFLICT,
 			Self::Common(CommonError::NotImplemented(_)) => StatusCode::NOT_IMPLEMENTED,
 			Self::Common(CommonError::Unavailable(_)) => StatusCode::BAD_GATEWAY,
@@ -51,6 +56,9 @@ impl ResponseError for ApiError {
 		} else {
 			self.to_string()
 		};
+		if matches!(self, Self::TwoFactorSetupRequired) {
+			return HttpResponse::build(status).json(json!({ "error": message, "code": TWO_FACTOR_SETUP_CODE }));
+		}
 		HttpResponse::build(status).json(json!({ "error": message }))
 	}
 }

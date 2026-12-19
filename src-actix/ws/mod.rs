@@ -2,7 +2,7 @@ mod access;
 mod feed;
 mod topics;
 
-pub use access::access_changed;
+pub use access::{access_changed, access_changed_for_everyone};
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};

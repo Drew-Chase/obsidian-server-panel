@@ -13,7 +13,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::auth::{AuthUser, require_instance_perm};
-use crate::error::ApiResult;
+use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 const TOKEN_CONTEXT: &str = "obsidian 2026-11 map proxy token";
@@ -120,6 +120,9 @@ pub async fn proxy_map(
 		.user(user_id)
 		.await?
 		.ok_or_else(|| CommonError::Unauthorized("the map link belongs to a removed user".into()))?;
+	if user.two_factor_pending {
+		return Err(ApiError::TwoFactorSetupRequired);
+	}
 	require_instance_perm(&state, &user, id, Permission::CONSOLE_READ).await?;
 	if !matches!(state.instances.status(id).await?.state, RunState::Running) {
 		return Err(CommonError::Conflict("start the server to open its map".into()).into());

@@ -5,6 +5,7 @@ use sqlx::FromRow;
 
 use super::AuthService;
 use super::offload;
+use crate::policy::{pending_sql, policy_sql};
 use crate::{ClientInfo, LoginRequest, UserProfile, generate_code, generate_token, hash_password, hash_token, verify_password};
 
 const EMAIL_CODE_TTL_SECS: i64 = 10 * 60;
@@ -34,6 +35,8 @@ pub(super) struct LoginRow {
 	pub password_hash: String,
 	pub totp_enabled: bool,
 	totp_secret: Option<String>,
+	totp_every_time: bool,
+	pub two_factor_pending: bool,
 }
 
 enum Step {
@@ -44,10 +47,14 @@ enum Step {
 impl AuthService {
 	pub async fn login(&self, req: &LoginRequest, client: &ClientInfo, smtp_enabled: bool) -> Result<LoginOutcome> {
 		let row = self.authenticate_password(req, client, "login_failed").await?;
-		if !self.refresh_trusted_ip(row.id, client).await? {
-			match self.second_factor(&row, req, client, smtp_enabled).await? {
+		let trusted = !row.totp_every_time && self.refresh_trusted_ip(row.id, client).await?;
+		if !trusted {
+			let method = match self.second_factor(&row, req, client, smtp_enabled).await? {
 				Step::Pending(outcome) => return Ok(outcome),
-				Step::Verified(method) => self.trust_new_ip(&row, client, method).await?,
+				Step::Verified(method) => method,
+			};
+			if !self.refresh_trusted_ip(row.id, client).await? {
+				self.trust_new_ip(&row, client, method).await?;
 			}
 		}
 		let session_token = self.start_session(row.id, client).await?;
@@ -65,9 +72,14 @@ impl AuthService {
 		client: &ClientInfo,
 		failure: &str,
 	) -> Result<LoginRow> {
-		let row: Option<LoginRow> = sqlx::query_as(
-			"SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE username = ? COLLATE NOCASE",
-		)
+		let row: Option<LoginRow> = sqlx::query_as(concat!(
+			"SELECT id, email, password_hash, totp_enabled, totp_secret, \
+			 (totp_enabled = 1 AND (totp_every_login = 1 OR ",
+			policy_sql!(),
+			" = 'every_login')) AS totp_every_time, ",
+			pending_sql!(),
+			" FROM users WHERE username = ? COLLATE NOCASE"
+		))
 		.bind(&req.username)
 		.fetch_optional(self.pool())
 		.await?;

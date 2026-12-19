@@ -24,6 +24,9 @@ pub struct AuthUser {
 
 pub struct AdminUser(pub obsidian_auth::AuthUser);
 
+/// A signed-in user who may still owe two-factor enrolment. Only the routes needed to enrol or sign out take it.
+pub struct EnrollingUser(pub obsidian_auth::AuthUser);
+
 impl Deref for AuthUser {
 	type Target = obsidian_auth::AuthUser;
 
@@ -50,6 +53,24 @@ impl Deref for AdminUser {
 	}
 }
 
+impl Deref for EnrollingUser {
+	type Target = obsidian_auth::AuthUser;
+
+	fn deref(&self) -> &Self::Target {
+		&self.0
+	}
+}
+
+impl FromRequest for EnrollingUser {
+	type Error = ApiError;
+	type Future = Authenticating<Self>;
+
+	fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {
+		let user = authenticate(req);
+		Box::pin(async move { user.await.map(Self) })
+	}
+}
+
 impl FromRequest for AuthUser {
 	type Error = ApiError;
 	type Future = Authenticating<Self>;
@@ -61,7 +82,7 @@ impl FromRequest for AuthUser {
 			_ => Source::Panel,
 		};
 		let ip = client_ip(req).map(|ip| ip.to_string());
-		Box::pin(async move { user.await.map(|user| Self { user, source, ip }) })
+		Box::pin(async move { user.await.and_then(enrolled).map(|user| Self { user, source, ip }) })
 	}
 }
 
@@ -72,7 +93,7 @@ impl FromRequest for AdminUser {
 	fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {
 		let user = authenticate(req);
 		Box::pin(async move {
-			let user = user.await?;
+			let user = enrolled(user.await?)?;
 			if user.is_admin {
 				Ok(Self(user))
 			} else {
@@ -118,4 +139,8 @@ impl Credential {
 		};
 		Ok(user)
 	}
+}
+
+fn enrolled(user: obsidian_auth::AuthUser) -> ApiResult<obsidian_auth::AuthUser> {
+	if user.two_factor_pending { Err(ApiError::TwoFactorSetupRequired) } else { Ok(user) }
 }

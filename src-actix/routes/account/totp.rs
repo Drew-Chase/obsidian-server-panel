@@ -1,9 +1,9 @@
 use actix_web::{HttpResponse, web};
-use obsidian_auth::TotpSetup;
+use obsidian_auth::{TotpSetup, UserProfile};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, EnrollingUser};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -15,6 +15,11 @@ pub struct CodeRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct PasswordRequest {
 	pub password: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EveryLoginRequest {
+	pub enabled: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -29,7 +34,7 @@ pub struct RecoveryCodes {
 	tag = "account",
 	responses((status = 200, description = "Pending authenticator secret and QR code", body = TotpSetup))
 )]
-pub async fn totp_setup(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
+pub async fn totp_setup(state: web::Data<AppState>, user: EnrollingUser) -> ApiResult<HttpResponse> {
 	Ok(HttpResponse::Ok().json(state.auth.totp_setup(&user).await?))
 }
 
@@ -45,10 +50,11 @@ pub async fn totp_setup(state: web::Data<AppState>, user: AuthUser) -> ApiResult
 )]
 pub async fn totp_confirm(
 	state: web::Data<AppState>,
-	user: AuthUser,
+	user: EnrollingUser,
 	body: web::Json<CodeRequest>,
 ) -> ApiResult<HttpResponse> {
 	let recovery_codes = state.auth.totp_confirm(&user, &body.code).await?;
+	crate::ws::access_changed(&state.bus, user.id);
 	Ok(HttpResponse::Ok().json(RecoveryCodes { recovery_codes }))
 }
 
@@ -84,9 +90,29 @@ pub async fn totp_regenerate(
 	Ok(HttpResponse::Ok().json(RecoveryCodes { recovery_codes }))
 }
 
+#[utoipa::path(
+	put,
+	path = "/api/v1/account/totp/every-login",
+	tag = "account",
+	request_body = EveryLoginRequest,
+	responses(
+		(status = 200, description = "Updated profile", body = UserProfile),
+		(status = 400, description = "Two-factor is not turned on")
+	)
+)]
+pub async fn totp_every_login(
+	state: web::Data<AppState>,
+	user: AuthUser,
+	body: web::Json<EveryLoginRequest>,
+) -> ApiResult<HttpResponse> {
+	state.auth.set_totp_every_login(user.id, body.enabled).await?;
+	Ok(HttpResponse::Ok().json(state.auth.profile(user.id).await?))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
 	cfg.service(web::resource("/account/totp/setup").route(web::post().to(totp_setup)))
 		.service(web::resource("/account/totp/confirm").route(web::post().to(totp_confirm)))
 		.service(web::resource("/account/totp/disable").route(web::post().to(totp_disable)))
-		.service(web::resource("/account/totp/recovery-codes").route(web::post().to(totp_regenerate)));
+		.service(web::resource("/account/totp/recovery-codes").route(web::post().to(totp_regenerate)))
+		.service(web::resource("/account/totp/every-login").route(web::put().to(totp_every_login)));
 }

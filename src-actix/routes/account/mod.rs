@@ -1,5 +1,6 @@
 pub mod email;
 pub mod ssh_keys;
+pub mod sessions;
 pub mod tokens;
 pub mod totp;
 pub mod trusted;
@@ -9,7 +10,7 @@ use obsidian_auth::{SecurityEvent, UserProfile};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, EnrollingUser};
 use crate::error::ApiResult;
 use crate::routes::auth::support::{client, session_token};
 use crate::state::AppState;
@@ -29,7 +30,7 @@ pub struct PasswordChangeRequest {
 	tag = "account",
 	responses((status = 200, description = "Account profile", body = UserProfile))
 )]
-pub async fn profile(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
+pub async fn profile(state: web::Data<AppState>, user: EnrollingUser) -> ApiResult<HttpResponse> {
 	Ok(HttpResponse::Ok().json(state.auth.profile(user.id).await?))
 }
 
@@ -85,6 +86,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 	.service(web::resource("/account/security-events").route(web::get().to(security_events)))
 	.configure(email::configure)
 	.configure(ssh_keys::configure)
+	.configure(sessions::configure)
 	.configure(tokens::configure)
 	.configure(totp::configure)
 	.configure(trusted::configure);

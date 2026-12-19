@@ -89,6 +89,7 @@ async fn totp_gates_new_addresses_and_recovery_codes_work_once() {
 		id: admin.id,
 		username: admin.username.clone(),
 		is_admin: true,
+		two_factor_pending: false,
 	};
 
 	let setup = auth.totp_setup(&user).await.unwrap();

@@ -16,6 +16,11 @@ pub fn access_changed(bus: &EventBus, user: UserId) {
 	bus.publish_to(user, ACCESS_TOPIC, Value::Null);
 }
 
+/// Makes every open socket check its credential again, for changes that can affect anyone such as the two-factor policy.
+pub fn access_changed_for_everyone(bus: &EventBus) {
+	bus.publish(ACCESS_TOPIC, Value::Null);
+}
+
 pub fn concerns(event: &Event, user: &AuthUser) -> bool {
 	event.topic == ACCESS_TOPIC && event.user.is_none_or(|target| target == user.id)
 }
@@ -32,7 +37,7 @@ pub async fn revalidate(
 	subscribed: &mut HashSet<String>,
 ) -> Revalidation {
 	match credential.resolve(state).await {
-		Ok(Some(current)) if current.id == user.id => *user = current,
+		Ok(Some(current)) if current.id == user.id && !current.two_factor_pending => *user = current,
 		_ => return Revalidation::Close,
 	}
 	let revoked = revoke(subscribed, |topic| {
@@ -67,7 +72,7 @@ mod tests {
 	use super::*;
 
 	fn user(id: UserId) -> AuthUser {
-		AuthUser { id, username: format!("user{id}"), is_admin: false }
+		AuthUser { id, username: format!("user{id}"), is_admin: false, two_factor_pending: false }
 	}
 
 	fn event(topic: &str, target: Option<UserId>) -> Event {

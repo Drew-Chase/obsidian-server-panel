@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN totp_every_login INTEGER NOT NULL DEFAULT 0;

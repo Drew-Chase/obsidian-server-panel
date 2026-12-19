@@ -1,6 +1,7 @@
 mod model;
 mod password;
 mod permission;
+mod policy;
 mod role;
 mod secrets;
 mod service;
@@ -8,12 +9,12 @@ mod token;
 mod user;
 
 pub use model::{
-	AccountConflict, ApiTokenInfo, ClientInfo, Invite, LoginRequest, NewApiToken, NewUser, Notification, SecurityEvent, SshKeyInfo,
-	TotpSetup,
-	TrustedIp, UserProfile, UserUpdate,
+	AccountConflict, ApiTokenInfo, ClientInfo, Invite, LoginRequest, NewApiToken, NewUser, Notification, SecurityEvent,
+	SessionInfo, SshKeyInfo, TotpSetup, TrustedIp, UserProfile, UserUpdate,
 };
 pub use password::{hash_password, verify_password};
 pub use permission::{PERMISSION_NAMES, Permission};
+pub use policy::{TWO_FACTOR_POLICY_KEY, TwoFactorPolicy};
 pub use role::Role;
 pub use secrets::SecretBox;
 pub use service::{

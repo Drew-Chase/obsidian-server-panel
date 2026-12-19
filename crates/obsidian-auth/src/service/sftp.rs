@@ -1,7 +1,11 @@
 use obsidian_common::{CommonError, Result, UserId};
 
 use super::AuthService;
+use crate::policy::pending_sql;
 use crate::{AuthUser, ClientInfo, LoginRequest, hash_token};
+
+const ENROLMENT_PENDING: &str = "two-factor authentication is required but not set up";
+const ENROLMENT_REQUIRED: &str = "an administrator requires two-factor authentication; set it up in the panel first";
 
 /// What an SFTP connection signed in with. It is checked again while the connection is open.
 #[derive(Debug, Clone)]
@@ -26,6 +30,10 @@ impl AuthService {
 		if !user.username.eq_ignore_ascii_case(username) {
 			self.record_event(Some(user.id), "sftp_login_failed", Some(&client.ip), None).await?;
 			return Err(CommonError::Unauthorized("the API token belongs to another user".into()));
+		}
+		if user.two_factor_pending {
+			self.record_event(Some(user.id), "sftp_login_blocked", Some(&client.ip), Some(ENROLMENT_PENDING)).await?;
+			return Err(CommonError::Unauthorized(ENROLMENT_REQUIRED.into()));
 		}
 		self.record_event(Some(user.id), "sftp_login", Some(&client.ip), Some("API token")).await?;
 		Ok(Some(SftpLogin { user, credential: SftpCredential::ApiToken { hash: hash_token(token) } }))
@@ -77,6 +85,10 @@ impl AuthService {
 			email_code: None,
 		};
 		let row = self.authenticate_password(&request, client, "sftp_login_failed").await?;
+		if row.two_factor_pending {
+			self.record_event(Some(row.id), "sftp_login_blocked", Some(&client.ip), Some(ENROLMENT_PENDING)).await?;
+			return Err(CommonError::Unauthorized(ENROLMENT_REQUIRED.into()));
+		}
 		if row.totp_enabled {
 			self.record_event(Some(row.id), "sftp_login_blocked", Some(&client.ip), Some("two-factor authentication is on"))
 				.await?;
@@ -103,12 +115,21 @@ impl AuthService {
 	/// The signed-in user, or `None` once the password, token, key or account it used is no longer valid.
 	pub async fn revalidate_sftp(&self, login: &SftpLogin) -> Result<Option<AuthUser>> {
 		let (sql, hash) = match &login.credential {
-			SftpCredential::Password { hash } => {
-				("SELECT id, username, is_admin FROM users WHERE id = ? AND password_hash = ? AND totp_enabled = 0", hash)
-			}
+			SftpCredential::Password { hash } => (
+				concat!(
+					"SELECT id, username, is_admin, ",
+					pending_sql!(),
+					" FROM users WHERE id = ? AND password_hash = ? AND totp_enabled = 0"
+				),
+				hash,
+			),
 			SftpCredential::ApiToken { hash } => (
-				"SELECT u.id, u.username, u.is_admin FROM users u JOIN api_tokens t ON t.user_id = u.id \
-				 WHERE u.id = ? AND t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())",
+				concat!(
+					"SELECT u.id, u.username, u.is_admin, ",
+					pending_sql!(),
+					" FROM users u JOIN api_tokens t ON t.user_id = u.id \
+					 WHERE u.id = ? AND t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())"
+				),
 				hash,
 			),
 			SftpCredential::PublicKey { fingerprint } => (
@@ -116,6 +137,7 @@ impl AuthService {
 				fingerprint,
 			),
 		};
-		Ok(sqlx::query_as(sql).bind(login.user.id).bind(hash).fetch_optional(self.pool()).await?)
+		let user: Option<AuthUser> = sqlx::query_as(sql).bind(login.user.id).bind(hash).fetch_optional(self.pool()).await?;
+		Ok(user.filter(|user| !user.two_factor_pending))
 	}
 }

@@ -8,11 +8,13 @@ mod notifications;
 mod recovery;
 mod revoke;
 mod settings;
+mod sessions;
 mod sftp;
 mod ssh_keys;
 mod tokens;
 mod totp;
 mod trusted;
+mod two_factor;
 mod users;
 mod validate;
 
@@ -20,6 +22,7 @@ use obsidian_common::{CommonError, EventBus, InstanceId, Result, UserId};
 use obsidian_db::Db;
 use sqlx::{SqliteConnection, SqlitePool};
 
+use crate::policy::pending_sql;
 use crate::{
 	AuthUser, ClientInfo, NewUser, Permission, SecretBox, UserProfile, hash_password, hash_token, verify_password,
 };
@@ -33,7 +36,7 @@ pub use sftp::{SftpCredential, SftpLogin};
 
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 const DEFAULT_INSTANCE_LIMIT: i64 = 5;
-const TOKEN_TOUCH_INTERVAL_SECS: i64 = 60;
+const TOUCH_INTERVAL_SECS: i64 = 60;
 
 macro_rules! profile_select {
 	($tail:literal) => {
@@ -41,7 +44,9 @@ macro_rules! profile_select {
 			"SELECT id, username, email, email_verified_at IS NOT NULL AS email_verified, ",
 			"(SELECT v.email FROM email_verifications v WHERE v.user_id = users.id AND v.used_at IS NULL ",
 			"ORDER BY v.id DESC LIMIT 1) AS pending_email, ",
-			"is_admin, instance_limit, totp_enabled, created_at FROM users ",
+			"is_admin, instance_limit, totp_enabled, totp_every_login, created_at, ",
+			crate::policy::policy_sql!(),
+			" AS two_factor_policy FROM users ",
 			$tail
 		)
 	};
@@ -69,7 +74,7 @@ impl AuthService {
 	}
 
 	pub async fn user(&self, user_id: UserId) -> Result<Option<AuthUser>> {
-		let user = sqlx::query_as("SELECT id, username, is_admin FROM users WHERE id = ?")
+		let user = sqlx::query_as(concat!("SELECT id, username, is_admin, ", pending_sql!(), " FROM users WHERE id = ?"))
 			.bind(user_id)
 			.fetch_optional(self.pool())
 			.await?;
@@ -124,29 +129,42 @@ impl AuthService {
 	}
 
 	pub async fn user_for_session(&self, token: &str) -> Result<Option<AuthUser>> {
-		let user = sqlx::query_as(
-			"SELECT u.id, u.username, u.is_admin FROM sessions s \
+		let row: Option<(UserId, String, bool, bool, i64, bool)> = sqlx::query_as(concat!(
+			"SELECT u.id, u.username, u.is_admin, ",
+			pending_sql!(),
+			", s.id, s.last_seen_at < unixepoch() - ? FROM sessions s \
 			 JOIN users u ON u.id = s.user_id \
-			 WHERE s.token_hash = ? AND s.expires_at > unixepoch()",
-		)
+			 WHERE s.token_hash = ? AND s.expires_at > unixepoch()"
+		))
+		.bind(TOUCH_INTERVAL_SECS)
 		.bind(hash_token(token))
 		.fetch_optional(self.pool())
 		.await?;
-		Ok(user)
+		let Some((id, username, is_admin, two_factor_pending, session_id, stale)) = row else {
+			return Ok(None);
+		};
+		if stale {
+			sqlx::query("UPDATE sessions SET last_seen_at = unixepoch() WHERE id = ?")
+				.bind(session_id)
+				.execute(self.pool())
+				.await?;
+		}
+		Ok(Some(AuthUser { id, username, is_admin, two_factor_pending }))
 	}
 
 	pub async fn user_for_api_token(&self, token: &str) -> Result<Option<AuthUser>> {
-		let row: Option<(UserId, String, bool, i64, bool)> = sqlx::query_as(
-			"SELECT u.id, u.username, u.is_admin, t.id, \
-			 coalesce(t.last_used_at, 0) < unixepoch() - ? FROM api_tokens t \
+		let row: Option<(UserId, String, bool, bool, i64, bool)> = sqlx::query_as(concat!(
+			"SELECT u.id, u.username, u.is_admin, ",
+			pending_sql!(),
+			", t.id, coalesce(t.last_used_at, 0) < unixepoch() - ? FROM api_tokens t \
 			 JOIN users u ON u.id = t.user_id \
-			 WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())",
-		)
-		.bind(TOKEN_TOUCH_INTERVAL_SECS)
+			 WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > unixepoch())"
+		))
+		.bind(TOUCH_INTERVAL_SECS)
 		.bind(hash_token(token))
 		.fetch_optional(self.pool())
 		.await?;
-		let Some((id, username, is_admin, token_id, stale)) = row else {
+		let Some((id, username, is_admin, two_factor_pending, token_id, stale)) = row else {
 			return Ok(None);
 		};
 		if stale {
@@ -155,7 +173,7 @@ impl AuthService {
 				.execute(self.pool())
 				.await?;
 		}
-		Ok(Some(AuthUser { id, username, is_admin }))
+		Ok(Some(AuthUser { id, username, is_admin, two_factor_pending }))
 	}
 
 	pub async fn logout(&self, token: &str) -> Result<()> {

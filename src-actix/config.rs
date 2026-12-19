@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use figment::providers::{Env, Format, Serialized, Toml};
 use figment::Figment;
 use ipnet::IpNet;
+use obsidian_auth::TwoFactorPolicy;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -47,6 +48,8 @@ pub struct Config {
 	pub database_host: Option<String>,
 	/// Environment override for how many databases a server may have. `None` defers to the settings table.
 	pub database_limit: Option<u32>,
+	/// Environment override for who must use two-factor (`optional`, `required`, `every_login`). `None` defers to the panel.
+	pub two_factor: Option<TwoFactorPolicy>,
 }
 
 impl Default for Config {
@@ -69,6 +72,7 @@ impl Default for Config {
 			activity_retention_days: None,
 			database_host: None,
 			database_limit: None,
+			two_factor: None,
 		}
 	}
 }
@@ -198,6 +202,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_ACTIVITY_RETENTION_DAYS", "30");
 			jail.set_env("OBSIDIAN_DATABASE_HOST", "mysql://root:secret@127.0.0.1:3306");
 			jail.set_env("OBSIDIAN_DATABASE_LIMIT", "4");
+			jail.set_env("OBSIDIAN_TWO_FACTOR", "every_login");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -215,6 +220,7 @@ mod tests {
 			assert_eq!(config.activity_retention_days, Some(30));
 			assert_eq!(config.database_host.as_deref(), Some("mysql://root:secret@127.0.0.1:3306"));
 			assert_eq!(config.database_limit, Some(4));
+			assert_eq!(config.two_factor, Some(TwoFactorPolicy::EveryLogin));
 			Ok(())
 		});
 	}

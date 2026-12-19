@@ -63,6 +63,7 @@ async fn totp_code_is_accepted_once_per_time_step() {
 		id: admin.id,
 		username: admin.username.clone(),
 		is_admin: true,
+		two_factor_pending: false,
 	};
 	let setup = auth.totp_setup(&user).await.unwrap();
 	let current = now();

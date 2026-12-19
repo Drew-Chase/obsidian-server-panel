@@ -119,8 +119,13 @@ impl AuthService {
 		if !self.verify_user_password(user.id, password).await? {
 			return Err(CommonError::Invalid("password is incorrect".into()));
 		}
+		if self.two_factor_policy().await?.requires_enrollment() {
+			return Err(CommonError::Conflict(
+				"an administrator requires two-factor authentication, so it cannot be turned off".into(),
+			));
+		}
 		let mut tx = self.pool().begin().await?;
-		sqlx::query("UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?")
+		sqlx::query("UPDATE users SET totp_enabled = 0, totp_secret = NULL, totp_every_login = 0 WHERE id = ?")
 			.bind(user.id)
 			.execute(&mut *tx)
 			.await?;
