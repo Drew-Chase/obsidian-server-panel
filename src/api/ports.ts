@@ -10,6 +10,7 @@ export interface UsedPort {
   port: number;
   protocol: "tcp" | "udp";
   purpose: string;
+  name: string | null;
   instance_id: number | null;
   instance_name: string | null;
   owned: boolean;
@@ -56,10 +57,11 @@ export function useMyPorts() {
   });
 }
 
-export function useInstancePorts(id: number) {
+export function useInstancePorts(id: number, enabled = true) {
   return useQuery({
     queryKey: [...portsKey, "instance", id],
     queryFn: () => api.get<PortOverview>(`/instances/${id}/ports`),
+    enabled,
     staleTime: 0,
   });
 }
@@ -102,6 +104,7 @@ export function purposeLabel(purpose: string): string {
   if (purpose === "sftp") return "SFTP";
   if (purpose === "rcon") return "RCON";
   if (purpose.startsWith("map:")) return `${purpose.slice(4)} map`;
+  if (purpose.startsWith("extra:")) return "Extra port";
   return purpose;
 }
 

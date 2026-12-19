@@ -13,9 +13,11 @@ interface PortRangeFieldProps {
 export function PortRangeField({ value, onChange, parsed, overview }: PortRangeFieldProps) {
   const pinned = overview?.pinned ?? false;
   const range = parsed !== null && parsed !== "none" ? parsed : null;
-  const moving = range
+  const outside = range
     ? (overview?.used ?? []).filter((used) => used.owned && used.instance_id !== null && (used.port < range.start || used.port > range.end))
     : [];
+  const moving = outside.filter((used) => !used.purpose.startsWith("extra:"));
+  const staying = outside.filter((used) => used.purpose.startsWith("extra:"));
   return (
     <div className="space-y-2.5">
       <FormField
@@ -30,7 +32,7 @@ export function PortRangeField({ value, onChange, parsed, overview }: PortRangeF
         description={
           pinned
             ? "Set by OBSIDIAN_PORT_RANGES, so it can only be changed in the server configuration."
-            : "Servers and web maps of this user get ports from this range, for example 30000-30019. Leave blank for no range."
+            : "Servers, web maps and extra ports of this user get ports from this range, for example 30000-30019. Leave blank for no range."
         }
       />
       {overview && (overview.range || overview.used.length > 0) && <PortUsage overview={overview} showUsed freeShown={8} />}
@@ -40,7 +42,18 @@ export function PortRangeField({ value, onChange, parsed, overview }: PortRangeF
           {formatRange(range)}. Running servers switch at their next start.
         </p>
       )}
-      {range && <p className="text-xs text-ink-3">Allow TCP {formatRange(range)} in the host firewall so players can reach these servers.</p>}
+      {range && staying.length > 0 && (
+        <p className="text-xs text-amber">
+          Extra ports {staying.map((used) => `${used.name ?? "port"} (${used.port})`).join(", ")} stay where they are, because the panel
+          cannot edit their mods' configs. Move them in the server settings and in those configs.
+        </p>
+      )}
+      {range && (
+        <p className="text-xs text-ink-3">
+          Allow {formatRange(range)} over TCP, and over UDP for extra ports that use it, in the host firewall so players can reach these
+          servers.
+        </p>
+      )}
     </div>
   );
 }
