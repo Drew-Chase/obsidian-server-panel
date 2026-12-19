@@ -13,6 +13,20 @@ const MAX_EMAIL_CODE_FAILURES: i64 = 5;
 
 static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| hash_password(&generate_token()).unwrap_or_default());
 
+macro_rules! login_select {
+	($tail:literal) => {
+		concat!(
+			"SELECT id, email, password_hash, totp_enabled, totp_secret, \
+			 (totp_enabled = 1 AND (totp_every_login = 1 OR ",
+			policy_sql!(),
+			" = 'every_login')) AS totp_every_time, ",
+			pending_sql!(),
+			" FROM users ",
+			$tail
+		)
+	};
+}
+
 #[derive(Debug)]
 pub enum LoginOutcome {
 	Authenticated {
@@ -72,17 +86,10 @@ impl AuthService {
 		client: &ClientInfo,
 		failure: &str,
 	) -> Result<LoginRow> {
-		let row: Option<LoginRow> = sqlx::query_as(concat!(
-			"SELECT id, email, password_hash, totp_enabled, totp_secret, \
-			 (totp_enabled = 1 AND (totp_every_login = 1 OR ",
-			policy_sql!(),
-			" = 'every_login')) AS totp_every_time, ",
-			pending_sql!(),
-			" FROM users WHERE username = ? COLLATE NOCASE"
-		))
-		.bind(&req.username)
-		.fetch_optional(self.pool())
-		.await?;
+		let row: Option<LoginRow> = sqlx::query_as(login_select!("WHERE username = ? COLLATE NOCASE"))
+			.bind(&req.username)
+			.fetch_optional(self.pool())
+			.await?;
 		let hash = row.as_ref().map(|row| row.password_hash.clone());
 		let password = req.password.clone();
 		let valid = offload(move || verify_password(&password, hash.as_deref().unwrap_or(&DUMMY_HASH))).await?;
@@ -144,7 +151,7 @@ impl AuthService {
 			.execute(self.pool())
 			.await?;
 		let row: LoginRow =
-			sqlx::query_as("SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE id = ?")
+			sqlx::query_as(login_select!("WHERE id = ?"))
 				.bind(user_id)
 				.fetch_one(self.pool())
 				.await?;
