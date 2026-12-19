@@ -30,6 +30,7 @@ export function MapSettingsCard({ instanceId, map }: { instanceId: number; map: 
       <div className="space-y-5">
         <p className="font-mono text-xs text-ink-3">{map.config_path ?? "Start the server once so the map creates its config."}</p>
         {map.error && <p className="text-sm text-rose">{map.error}</p>}
+        {map.port_conflict && <p className="text-sm text-amber">{map.port_conflict}</p>}
         {map.editable ? (
           <>
             <SwitchRow
@@ -45,7 +46,7 @@ export function MapSettingsCard({ instanceId, map }: { instanceId: number; map: 
                 type="number"
                 value={port}
                 onChange={setPort}
-                hint="Must differ from the server port."
+                hint="Must not be used by another server, the panel or another program."
                 isDisabled={update.isPending}
               />
               <FormField
