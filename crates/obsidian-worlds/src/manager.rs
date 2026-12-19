@@ -149,7 +149,7 @@ impl WorldManager {
 	}
 }
 
-async fn check(dir: &Path, active: &str, change: WorldChange) -> Result<WorldChange> {
+pub(crate) async fn check(dir: &Path, active: &str, change: WorldChange) -> Result<WorldChange> {
 	let probe_dir = dir.to_path_buf();
 	let probe = change.clone();
 	let active = active.to_owned();
@@ -174,6 +174,11 @@ async fn check(dir: &Path, active: &str, change: WorldChange) -> Result<WorldCha
 				normalize_seed(seed)?;
 				if !scan::is_plain(&active) {
 					return Err(CommonError::Invalid(format!("level-name `{active}` is not a folder of this server, so it cannot be reset")));
+				}
+				if std::fs::symlink_metadata(probe_dir.join(&active)).is_ok() && !scan::has_level(&probe_dir, &active) {
+					return Err(CommonError::Conflict(format!(
+						"`{active}` has no level.dat, so it is not reset; fix level-name in Properties or clean it up in Files"
+					)));
 				}
 			}
 			WorldChange::Activate { name } => {

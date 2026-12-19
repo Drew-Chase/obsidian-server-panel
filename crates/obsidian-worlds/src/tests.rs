@@ -12,7 +12,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::apply::apply;
 use crate::archive::{self, Layout};
-use crate::manager::WorldChange;
+use crate::manager::{WorldChange, check};
 use crate::{level, name, scan};
 
 #[derive(Serialize)]
@@ -235,4 +235,24 @@ async fn delete_removes_every_folder_of_the_world() {
 	let outcome = apply(dir.path(), "world", &WorldChange::Delete { name: "old".into() }, &task()).await.unwrap();
 	assert!(!outcome.active_changed);
 	assert!(!dir.path().join("old").exists() && !dir.path().join("old_the_end").exists());
+}
+
+#[tokio::test]
+async fn importing_under_the_active_name_changes_the_loaded_world() {
+	let dir = tempfile::tempdir().unwrap();
+	write(dir.path(), "server.properties", b"level-name=world\n");
+	let upload = zip_file(dir.path(), &[("level.dat", b"new")]);
+	let change = WorldChange::Import { archive: upload, name: "world".into(), replace: false, activate: false };
+	let outcome = apply(dir.path(), "world", &change, &task()).await.unwrap();
+	assert!(outcome.active_changed && outcome.replaced.is_none());
+	assert_eq!(fs::read(dir.path().join("world/level.dat")).unwrap(), b"new");
+}
+
+#[tokio::test]
+async fn reset_refuses_a_level_name_that_is_not_a_world() {
+	let dir = tempfile::tempdir().unwrap();
+	write(dir.path(), "mods/a.jar", b"jar");
+	assert!(check(dir.path(), "mods", WorldChange::Reset { seed: String::new() }).await.is_err());
+	assert!(dir.path().join("mods/a.jar").is_file());
+	assert!(check(dir.path(), "world", WorldChange::Reset { seed: String::new() }).await.is_ok());
 }

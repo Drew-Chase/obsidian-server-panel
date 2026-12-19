@@ -23,13 +23,29 @@ pub(crate) async fn apply(dir: &Path, active: &str, change: &WorldChange, task: 
 		WorldChange::Import { archive, name, replace, activate } => {
 			task.progress(0.0, "Unpacking the world");
 			let staging = unpack(dir, archive, task).await?;
-			if *replace && scan::has_level(dir, name) {
-				task.progress(0.95, format!("Removing the old {name}"));
-				remove_world(dir, name).await?;
-				outcome.replaced = Some(name.clone());
-				outcome.active_changed = name == active;
+			let old = if *replace && scan::has_level(dir, name) {
+				task.progress(0.95, format!("Replacing {name}"));
+				match Aside::take(dir, name).await {
+					Ok(old) => Some(old),
+					Err(error) => {
+						discard(staging).await;
+						return Err(error);
+					}
+				}
+			} else {
+				None
+			};
+			if let Err(error) = place(dir, staging, name).await {
+				if let Some(old) = old {
+					old.restore().await;
+				}
+				return Err(error);
 			}
-			place(dir, staging, name).await?;
+			if let Some(old) = old {
+				old.discard().await;
+				outcome.replaced = Some(name.clone());
+			}
+			outcome.active_changed = name == active;
 			if *activate && name != active {
 				set_properties(dir, &[(LEVEL_NAME_KEY, name)]).await?;
 				outcome.active = name.clone();
@@ -38,7 +54,7 @@ pub(crate) async fn apply(dir: &Path, active: &str, change: &WorldChange, task: 
 		}
 		WorldChange::Reset { seed } => {
 			task.progress(0.9, format!("Deleting {active}"));
-			remove_world(dir, active).await?;
+			Aside::take(dir, active).await?.discard().await;
 			set_properties(dir, &[(LEVEL_SEED_KEY, &normalize_seed(seed)?)]).await?;
 			outcome.replaced = Some(active.to_owned());
 			outcome.active_changed = true;
@@ -55,7 +71,7 @@ pub(crate) async fn apply(dir: &Path, active: &str, change: &WorldChange, task: 
 		}
 		WorldChange::Delete { name } => {
 			task.progress(0.9, format!("Deleting {name}"));
-			remove_world(dir, name).await?;
+			Aside::take(dir, name).await?.discard().await;
 			outcome.replaced = Some(name.clone());
 		}
 	}
@@ -66,49 +82,96 @@ async fn unpack(dir: &Path, archive: &Path, task: &TaskHandle) -> Result<Unfinis
 	let staging = Unfinished::new(dir.join(format!("{WORK_PREFIX}import")));
 	clear(staging.path()).await?;
 	let (source, target, progress) = (archive.to_path_buf(), staging.path().to_path_buf(), task.clone());
-	blocking(move || {
+	let unpacked = blocking(move || {
 		archive::unpack(&source, &target, |fraction| progress.progress(fraction * 0.9, "Unpacking the world")).map(drop)
 	})
-	.await?;
-	Ok(staging)
+	.await;
+	match unpacked {
+		Ok(()) => Ok(staging),
+		Err(error) => {
+			discard(staging).await;
+			Err(error)
+		}
+	}
 }
 
+/// Moves the staged folders into place. When one cannot be moved, the ones already placed go back to the staging folder.
 async fn place(dir: &Path, staging: Unfinished, name: &str) -> Result<()> {
+	let mut placed = Vec::new();
+	let mut outcome = Ok(());
 	for (staged, folder) in STAGED.iter().zip(folder_names(name)) {
 		let source = staging.path().join(staged);
-		if tokio::fs::try_exists(&source).await? {
-			tokio::fs::rename(&source, dir.join(folder)).await?;
+		if !source.exists() {
+			continue;
+		}
+		if let Err(error) = tokio::fs::rename(&source, dir.join(&folder)).await {
+			outcome = Err(error.into());
+			break;
+		}
+		placed.push((source, folder));
+	}
+	if outcome.is_err() {
+		for (source, folder) in placed {
+			if let Err(error) = tokio::fs::rename(dir.join(&folder), &source).await {
+				tracing::warn!(%error, folder, "could not take back a placed world folder");
+			}
 		}
 	}
-	drop(staging);
-	Ok(())
+	discard(staging).await;
+	outcome
 }
 
-/// Moves every folder of the world aside, then deletes them. When a folder cannot be moved, the ones already moved go back.
-async fn remove_world(dir: &Path, name: &str) -> Result<()> {
-	let trash = dir.join(format!("{WORK_PREFIX}trash"));
-	clear(&trash).await?;
-	tokio::fs::create_dir(&trash).await?;
-	let mut moved = Vec::new();
-	for folder in scan::existing_folders(dir, name) {
-		if let Err(error) = tokio::fs::rename(dir.join(&folder), trash.join(&folder)).await {
-			for folder in moved {
-				let _ = tokio::fs::rename(trash.join(&folder), dir.join(&folder)).await;
+/// Every folder of a world, moved into the trash folder and not yet deleted.
+struct Aside {
+	dir: PathBuf,
+	trash: Unfinished,
+	moved: Vec<String>,
+}
+
+impl Aside {
+	/// When a folder cannot be moved, the ones already moved go back.
+	async fn take(dir: &Path, name: &str) -> Result<Self> {
+		let trash = dir.join(format!("{WORK_PREFIX}trash"));
+		clear(&trash).await?;
+		tokio::fs::create_dir(&trash).await?;
+		let mut aside = Self { dir: dir.to_path_buf(), trash: Unfinished::new(trash), moved: Vec::new() };
+		for folder in scan::existing_folders(dir, name) {
+			if let Err(error) = tokio::fs::rename(dir.join(&folder), aside.trash.path().join(&folder)).await {
+				aside.restore().await;
+				return Err(error.into());
 			}
-			return Err(error.into());
+			aside.moved.push(folder);
 		}
-		moved.push(folder);
+		Ok(aside)
 	}
-	let trash = Unfinished::new(trash);
-	blocking(move || {
-		drop(trash);
+
+	async fn restore(self) {
+		for folder in &self.moved {
+			if let Err(error) = tokio::fs::rename(self.trash.path().join(folder), self.dir.join(folder)).await {
+				tracing::warn!(%error, folder, "could not put a world folder back; it is in the trash folder");
+				self.trash.keep();
+				return;
+			}
+		}
+		discard(self.trash).await;
+	}
+
+	async fn discard(self) {
+		discard(self.trash).await;
+	}
+}
+
+/// Deletes unfinished work off the async threads, because a world can hold many thousands of files.
+async fn discard(work: Unfinished) {
+	let _ = blocking(move || {
+		drop(work);
 		Ok(())
 	})
-	.await
+	.await;
 }
 
 async fn clear(path: &Path) -> Result<()> {
-	let owned: PathBuf = path.to_path_buf();
+	let owned = path.to_path_buf();
 	blocking(move || match std::fs::remove_dir_all(&owned) {
 		Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
 		_ => Ok(()),
