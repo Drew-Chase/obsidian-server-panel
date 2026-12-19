@@ -43,6 +43,8 @@ pub struct Host {
 	pub dns: Option<Arc<DnsSync>>,
 	pub network: NetworkInfo,
 	pub routes: Routes,
+	/// Held from reading the registry until the table is stored, so a slower rebuild never replaces a newer one.
+	refresh: Mutex<()>,
 	locks: StdMutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
@@ -67,7 +69,7 @@ pub struct AccountView {
 
 impl Host {
 	pub fn new(settings: Settings, tiers: Tiers, registry: Registry, runtime: Arc<dyn ContainerRuntime>, dns: Option<Arc<DnsSync>>, network: NetworkInfo) -> Self {
-		Self { settings, tiers, registry, runtime, dns, network, routes: Routes::default(), locks: StdMutex::new(HashMap::new()) }
+		Self { settings, tiers, registry, runtime, dns, network, routes: Routes::default(), refresh: Mutex::new(()), locks: StdMutex::new(HashMap::new()) }
 	}
 
 	/// Serialises changes to one account. Keys are `id:{id}` for accounts and `slug:{slug}` for names being created.
@@ -90,6 +92,7 @@ impl Host {
 
 	/// Rebuilds the routers' table from the registry: every active account's panel host and server routes.
 	pub async fn refresh_routes(&self) -> HostResult<()> {
+		let _refresh = self.refresh.lock().await;
 		let mut builder = RouteTable::builder();
 		for (account, routes) in self.registry.accounts_with_routes().await? {
 			if account.state == AccountState::Active {

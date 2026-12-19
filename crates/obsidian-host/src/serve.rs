@@ -157,6 +157,9 @@ fn start_background(host: &Arc<Host>, shutdown: &CancellationToken) {
 			if let Err(error) = maintenance.registry.prune_holds(registry::now()).await {
 				tracing::warn!(%error, "could not prune expired name holds");
 			}
+			if let Err(error) = maintenance.refresh_routes().await {
+				tracing::warn!(%error, "could not rebuild the routing table");
+			}
 			match maintenance.sync_dns().await {
 				Ok(Some(report)) if report != Default::default() => tracing::info!(?report, "repaired DNS drift"),
 				Ok(_) => {}
