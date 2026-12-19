@@ -15,7 +15,7 @@ use crate::crash;
 use crate::install::load_launch;
 use crate::live::{self, ConsoleLine, console_topic, status_topic};
 use crate::manager::InstanceManager;
-use crate::model::{Instance, InstanceStats, InstanceStatus};
+use crate::model::{Instance, InstanceStats, InstanceStatus, RunnerVersion};
 use crate::monitor;
 use crate::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY};
 use crate::ticks;
@@ -317,13 +317,19 @@ impl InstanceManager {
 	fn watch(&self, id: InstanceId, mut events: mpsc::Receiver<RunnerMsg>) {
 		let manager = self.clone();
 		tokio::spawn(async move {
+			let mut announced = false;
 			while let Some(message) = events.recv().await {
 				match message {
 					RunnerMsg::Backlog { lines } => manager.on_backlog(id, lines),
 					RunnerMsg::Line { text } => manager.on_line(id, text),
-					RunnerMsg::Status { state, pid, started_at } => {
+					RunnerMsg::Status { state, pid, started_at, runner } => {
 						let since = (state == RunState::Crashed).then(|| manager.started_at(id)).flatten();
-						manager.on_status(id, InstanceStatus { state, pid, started_at, ..InstanceStatus::default() });
+						let runner = live::is_active(state).then(|| RunnerVersion::from_runner(runner));
+						if let Some(runner) = runner.as_ref().filter(|runner| runner.restart_suggested && !announced) {
+							announced = true;
+							tracing::info!(instance = id, protocol = runner.protocol, build = ?runner.build, "the server runs under a runner from an older panel; restart it to update the runner");
+						}
+						manager.on_status(id, InstanceStatus { state, pid, started_at, runner, ..InstanceStatus::default() });
 						if state == RunState::Crashed {
 							manager.diagnose_crash(id, since).await;
 						}
@@ -475,6 +481,10 @@ impl InstanceManager {
 	}
 
 	async fn command(&self, id: InstanceId, message: &ClientMsg) -> Result<()> {
+		let protocol = self.live().get(&id).and_then(|live| live.status.runner.as_ref().map(|runner| runner.protocol));
+		if protocol.is_some_and(|protocol| message.min_protocol() > protocol) {
+			return Err(CommonError::Conflict("restart the server first: its runner is from an older panel version".into()));
+		}
 		let mut client = self.supervisor(id).await?;
 		client.send(message).await
 	}

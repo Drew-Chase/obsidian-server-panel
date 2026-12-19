@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use obsidian_common::{EventBus, Paths, TaskRegistry};
 use obsidian_db::Db;
-use obsidian_instances::InstanceManager;
+use obsidian_instances::{InstanceManager, RunnerVersion};
 use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
-use obsidian_runner::{DATA_DIR_ENV, RunnerClient, RunnerConfig};
+use obsidian_runner::{DATA_DIR_ENV, PROTOCOL_VERSION, RunnerClient, RunnerConfig};
 
 const CHILD_FLAG: &str = "OBSIDIAN_REATTACH_TEST_CHILD";
 const INSTANCE: i64 = 1;
@@ -63,7 +63,7 @@ async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
 	config.save(&paths, INSTANCE).await.expect("save config");
 	// SAFETY: this is the only async test in the binary and it is set before any other thread reads the variable.
 	unsafe { std::env::set_var(DATA_DIR_ENV, &dir) };
-	let runner = tokio::spawn(obsidian_runner::run(INSTANCE));
+	let runner = tokio::spawn(obsidian_runner::run(INSTANCE, "test-build"));
 	eventually("the runner", async || RunnerClient::connect(&paths, INSTANCE).await.is_ok()).await;
 
 	let marker = paths.runners_dir.join(format!("{INSTANCE}.saves-paused"));
@@ -78,6 +78,11 @@ async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
 		Arc::new(UpnpManager::new()),
 	);
 	manager.reattach_all().await.expect("reattach");
+	eventually("the runner version", async || {
+		manager.status(INSTANCE).await.expect("status").runner
+			== Some(RunnerVersion { protocol: PROTOCOL_VERSION, build: Some("test-build".into()), restart_suggested: false })
+	})
+	.await;
 
 	assert!(!marker.exists(), "the marker is cleared once saving is back on");
 	eventually("save-on", async || {

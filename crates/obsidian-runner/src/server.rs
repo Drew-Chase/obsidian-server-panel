@@ -7,7 +7,7 @@ use obsidian_common::Result;
 use tokio::io::{AsyncWriteExt, BufReader, WriteHalf};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::protocol::{ClientMsg, RunnerMsg, encode, read_message, write_message};
+use crate::protocol::{ClientMsg, LEGACY_PROTOCOL, PROTOCOL_VERSION, RunnerMsg, encode, read_message, write_message};
 use crate::shared::Shared;
 
 const CLIENT_QUEUE: usize = 32;
@@ -40,13 +40,15 @@ async fn serve(stream: Stream, shared: Arc<Shared>) {
 	});
 
 	let mut events: Option<broadcast::Receiver<RunnerMsg>> = None;
+	let mut peer = LEGACY_PROTOCOL;
 	loop {
 		let outcome = tokio::select! {
 			message = rx.recv() => match message {
-				Some(message) => handle(message, &shared, &mut write, &mut events).await,
+				Some(message) => handle(message, &shared, &mut write, &mut events, &mut peer).await,
 				None => break,
 			},
 			event = next_event(&mut events) => match event {
+				Some(message) if message.min_protocol() > peer => Ok(()),
 				Some(message) => write_message(&mut write, &message).await,
 				None => {
 					events = None;
@@ -67,19 +69,24 @@ async fn handle(
 	shared: &Shared,
 	write: &mut WriteHalf<Stream>,
 	events: &mut Option<broadcast::Receiver<RunnerMsg>>,
+	peer: &mut u32,
 ) -> Result<()> {
 	match message {
-		ClientMsg::Subscribe { backlog } => {
+		ClientMsg::Subscribe { backlog, protocol } => {
+			if protocol > PROTOCOL_VERSION {
+				tracing::info!(panel = protocol, runner = PROTOCOL_VERSION, "a newer panel connected; restart the server to update its runner");
+			}
+			*peer = protocol;
 			let (status, lines, receiver) = shared.subscribe(backlog);
 			*events = Some(receiver);
-			let mut frames = encode(&status.message())?;
+			let mut frames = encode(&shared.describe(status))?;
 			if backlog {
 				frames.extend(encode(&RunnerMsg::Backlog { lines })?);
 			}
 			write.write_all(&frames).await?;
 			write.flush().await?;
 		}
-		ClientMsg::Status => write_message(write, &shared.status().message()).await?,
+		ClientMsg::Status => write_message(write, &shared.describe(shared.status())).await?,
 		ClientMsg::Command { line } => shared.send_line(&line).await,
 		ClientMsg::Stop { timeout_secs } => shared.stop(Duration::from_secs(timeout_secs)).await,
 		ClientMsg::Kill => shared.kill().await,

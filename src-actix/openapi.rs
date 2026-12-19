@@ -296,6 +296,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			obsidian_net::UpnpStatus,
 			obsidian_instances::Instance,
 			obsidian_instances::InstanceStatus,
+			obsidian_instances::RunnerVersion,
 			obsidian_instances::InstanceStats,
 			obsidian_instances::TickStats,
 			obsidian_instances::TickSample,

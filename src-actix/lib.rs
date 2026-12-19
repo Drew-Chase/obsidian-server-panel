@@ -60,7 +60,7 @@ pub fn main() -> Result<()> {
 		}
 		Command::Runner { instance } => {
 			setup_logging(Some(format!("{LOGS_DIR}/runner-{instance}")))?;
-			Ok(runtime()?.block_on(obsidian_runner::run(instance))?)
+			Ok(runtime()?.block_on(obsidian_runner::run(instance, env!("CARGO_PKG_VERSION")))?)
 		}
 		Command::Service { action: ServiceAction::Run } => {
 			#[cfg(feature = "service")]

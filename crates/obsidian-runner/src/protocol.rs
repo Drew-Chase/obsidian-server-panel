@@ -2,7 +2,12 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 
-use obsidian_common::{CommonError, Result};
+use obsidian_common::Result;
+
+/// Bump when either side gains a message or field the other must understand.
+/// Runners from before versioning report nothing and count as `LEGACY_PROTOCOL`.
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const LEGACY_PROTOCOL: u32 = 0;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -11,7 +16,20 @@ pub enum ClientMsg {
 	Stop { timeout_secs: u64 },
 	Kill,
 	Status,
-	Subscribe { backlog: bool },
+	Subscribe {
+		backlog: bool,
+		#[serde(default)]
+		protocol: u32,
+	},
+}
+
+impl ClientMsg {
+	/// Runners older than this drop the connection on the message, so the panel must not send it to them.
+	pub fn min_protocol(&self) -> u32 {
+		match self {
+			Self::Command { .. } | Self::Stop { .. } | Self::Kill | Self::Status | Self::Subscribe { .. } => LEGACY_PROTOCOL,
+		}
+	}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,13 +42,40 @@ pub enum RunState {
 	Crashed,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunnerInfo {
+	pub protocol: u32,
+	pub build: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RunnerMsg {
-	Backlog { lines: Vec<String> },
-	Line { text: String },
-	Status { state: RunState, pid: Option<u32>, started_at: Option<DateTime<Utc>> },
-	Exited { code: Option<i32> },
+	Backlog {
+		lines: Vec<String>,
+	},
+	Line {
+		text: String,
+	},
+	Status {
+		state: RunState,
+		pid: Option<u32>,
+		started_at: Option<DateTime<Utc>>,
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		runner: Option<RunnerInfo>,
+	},
+	Exited {
+		code: Option<i32>,
+	},
+}
+
+impl RunnerMsg {
+	/// Panels older than this end their subscription on the message, so runners must not send it to them.
+	pub fn min_protocol(&self) -> u32 {
+		match self {
+			Self::Backlog { .. } | Self::Line { .. } | Self::Status { .. } | Self::Exited { .. } => LEGACY_PROTOCOL,
+		}
+	}
 }
 
 pub fn encode<T: Serialize>(message: &T) -> Result<Vec<u8>> {
@@ -49,16 +94,24 @@ where
 	Ok(())
 }
 
+/// Lines that do not decode are skipped, so a peer from a newer build can add messages without ending the connection.
 pub async fn read_message<R, T>(reader: &mut R) -> Result<Option<T>>
 where
 	R: AsyncBufRead + Unpin,
 	T: for<'de> Deserialize<'de>,
 {
 	let mut line = String::new();
-	if reader.read_line(&mut line).await? == 0 {
-		return Ok(None);
+	loop {
+		line.clear();
+		if reader.read_line(&mut line).await? == 0 {
+			return Ok(None);
+		}
+		match serde_json::from_str(line.trim_end()) {
+			Ok(message) => return Ok(Some(message)),
+			Err(error) => tracing::debug!(%error, "skipped a runner message this build does not understand"),
+		}
 	}
-	serde_json::from_str(line.trim_end())
-		.map(Some)
-		.map_err(|e| CommonError::Invalid(format!("malformed runner message: {e}")))
 }
+
+#[cfg(test)]
+mod tests;

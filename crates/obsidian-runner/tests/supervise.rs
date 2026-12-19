@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use obsidian_common::Paths;
-use obsidian_runner::{ClientMsg, DATA_DIR_ENV, RunState, RunnerClient, RunnerConfig, RunnerMsg};
+use obsidian_runner::{ClientMsg, DATA_DIR_ENV, PROTOCOL_VERSION, RunState, RunnerClient, RunnerConfig, RunnerMsg};
 use tokio::sync::mpsc::Receiver;
 
 const CHILD_FLAG: &str = "OBSIDIAN_RUNNER_TEST_CHILD";
@@ -62,7 +62,7 @@ async fn runner_round_trip() {
 		std::env::set_var(DATA_DIR_ENV, &dir);
 		std::env::set_var(SECRET, "hunter2");
 	}
-	let runner = tokio::spawn(obsidian_runner::run(INSTANCE));
+	let runner = tokio::spawn(obsidian_runner::run(INSTANCE, "test-build"));
 
 	let mut events = loop {
 		if let Ok(client) = RunnerClient::connect(&paths, INSTANCE).await {
@@ -70,6 +70,10 @@ async fn runner_round_trip() {
 		}
 		tokio::time::sleep(Duration::from_millis(50)).await;
 	};
+	next_until(&mut events, |m| {
+		matches!(m, RunnerMsg::Status { runner: Some(info), .. } if info.protocol == PROTOCOL_VERSION && info.build == "test-build")
+	})
+	.await;
 	next_until(&mut events, |m| match m {
 		RunnerMsg::Line { text } => text.contains("Done ("),
 		RunnerMsg::Backlog { lines } => lines.iter().any(|text| text.contains("Done (")),

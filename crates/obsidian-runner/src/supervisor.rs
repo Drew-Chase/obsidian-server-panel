@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 
 use crate::client::RunnerClient;
 use crate::config::RunnerConfig;
-use crate::protocol::RunState;
+use crate::protocol::{PROTOCOL_VERSION, RunState, RunnerInfo};
 use crate::server;
 use crate::shared::{Control, Shared, Status};
 use crate::socket;
@@ -19,7 +19,7 @@ use crate::socket;
 const CONTROL_QUEUE: usize = 8;
 const EXIT_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
-pub async fn supervise(paths: &Paths, id: InstanceId, config: RunnerConfig) -> Result<()> {
+pub async fn supervise(paths: &Paths, id: InstanceId, config: RunnerConfig, build: &str) -> Result<()> {
 	let pid_file = paths.runners_dir.join(format!("{id}.pid"));
 	let socket = socket::path(paths, id);
 	if RunnerClient::connect(paths, id).await.is_ok() {
@@ -29,7 +29,7 @@ pub async fn supervise(paths: &Paths, id: InstanceId, config: RunnerConfig) -> R
 	tokio::fs::write(&pid_file, std::process::id().to_string()).await?;
 
 	let (control_tx, mut control_rx) = mpsc::channel(CONTROL_QUEUE);
-	let shared = Arc::new(Shared::new(control_tx));
+	let shared = Arc::new(Shared::new(control_tx, RunnerInfo { protocol: PROTOCOL_VERSION, build: build.to_owned() }));
 	let server = tokio::spawn(server::accept_loop(listener, Arc::clone(&shared)));
 
 	let outcome = run_server(&config, Arc::clone(&shared), &mut control_rx).await;
