@@ -5,8 +5,9 @@ pub fn parse(text: &str) -> Result<Vec<String>> {
 }
 
 /// Arguments saved before quoting existed may hold a stray quote, so launching never fails on them.
+/// Migration 0021 doubled their backslashes, which this undoes to keep their old meaning.
 pub fn parse_lenient(text: &str) -> Vec<String> {
-	parse(text).unwrap_or_else(|_| text.split_whitespace().map(str::to_owned).collect())
+	parse(text).unwrap_or_else(|_| text.split_whitespace().map(|word| word.replace("\\\\", "\\")).collect())
 }
 
 pub fn validate(jvm_args: &str, minecraft_args: &str) -> Result<()> {
@@ -41,6 +42,8 @@ mod tests {
 	#[test]
 	fn lenient_falls_back_to_whitespace() {
 		assert_eq!(parse_lenient("-Dname=\"oops x"), ["-Dname=\"oops", "x"]);
+		assert_eq!(parse_lenient("-Dd=C:\\\\tmp \"x"), ["-Dd=C:\\tmp", "\"x"]);
+		assert_eq!(parse_lenient("-Dd=C:\\\\tmp"), ["-Dd=C:\\tmp"]);
 	}
 
 	#[test]
