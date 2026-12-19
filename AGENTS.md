@@ -737,6 +737,19 @@ Examples of what to record:
     `server_templates`, and the save flushes the database at once because the files are already on disk.
 
 - **Language picker:** hidden for 1.0 by `LANGUAGE_PICKER_ENABLED` in `src/i18n/index.ts`. While it is off, the app runs English only: the other locales are bundled but not registered, and the language detector is not used, so a choice saved in `obsidian.language` survives for when it returns. Only about 10 of 203 components use `t()`, so translate every page before turning it on.
+- **Hosting contract:** `crates/obsidian-hosting-api` holds the types the
+  `obsidian-host` agent and hosted panels share. `docs/hosting-architecture.md`
+  records the design.
+  - Slugs: deserialising checks DNS syntax only; `parse_new` adds the reserved
+    list and the `rustrict` filter. Use `parse_new` for every new or renamed
+    name, so a growing list never breaks names already stored.
+  - Account slugs are capped at 58, so `acct-{account}` stays one DNS label.
+    The domain is capped at 130, so every server host fits in 253.
+  - Account containers may run an older panel than the agent: new fields must
+    be `#[serde(default)]`, and enums the panel reads keep a `#[serde(other)]
+    Unknown`.
+  - The agent runs on the host network and reaches containers by IP. Account
+    containers share `obsidian-hosting` with inter-container traffic off.
 
 ---
 
@@ -815,6 +828,7 @@ Workspace crates in `crates/`:
 | `obsidian-metrics`    | Performance history on disk (`metrics.db`) with downsampled tiers, and the Prometheus/OpenMetrics text for `/api/v1/metrics`       |
 | `obsidian-webhooks`   | Discord, Slack, Teams, Mattermost and JSON webhooks for server, backup and player events, with templates and delivery history      |
 | `obsidian-templates`  | Server clones with or without worlds, and templates any user can be given to create servers from                         |
+| `obsidian-hosting-api`| Contract between the `obsidian-host` agent and hosted panels: slugs, host names, routes, tiers, API paths, env names              |
 
 Other folders in the monorepo are not part of the panel build:
 
