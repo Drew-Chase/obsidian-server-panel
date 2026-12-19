@@ -40,6 +40,7 @@ pub mod retention;
 pub mod settings;
 pub mod setup;
 pub mod sftp;
+pub mod sso_settings;
 pub mod tasks;
 pub mod templates;
 pub mod users;
@@ -63,6 +64,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(invites::configure)
 			.configure(settings::configure)
 			.configure(offsite_settings::configure)
+			.configure(sso_settings::configure)
 			.configure(notifications::configure)
 			.configure(java::configure)
 			.configure(system::configure)

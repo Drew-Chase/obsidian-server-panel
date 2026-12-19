@@ -2,6 +2,7 @@ pub mod email;
 pub mod passkeys;
 pub mod ssh_keys;
 pub mod sessions;
+pub mod sso;
 pub mod tokens;
 pub mod totp;
 pub mod trusted;
@@ -89,6 +90,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 	.configure(passkeys::configure)
 	.configure(ssh_keys::configure)
 	.configure(sessions::configure)
+	.configure(sso::configure)
 	.configure(tokens::configure)
 	.configure(totp::configure)
 	.configure(trusted::configure);

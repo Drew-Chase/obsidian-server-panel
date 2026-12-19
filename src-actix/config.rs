@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use figment::providers::{Env, Format, Serialized, Toml};
 use figment::Figment;
 use ipnet::IpNet;
-use obsidian_auth::TwoFactorPolicy;
+use obsidian_auth::{OidcConfig, TwoFactorPolicy};
 use obsidian_backups::OffsiteConfig;
 use obsidian_instances::{PortRange, parse_port_ranges};
 use serde::de::Error as _;
@@ -16,7 +16,7 @@ const DEFAULT_DATA_DIR: &str = "data";
 
 static DATA_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
 const ENV_PREFIX: &str = "OBSIDIAN_";
-const NESTED_SECTIONS: [&str; 3] = ["smtp", "admin", "s3"];
+const NESTED_SECTIONS: [&str; 4] = ["smtp", "admin", "s3", "oidc"];
 const DEFAULT_SMTP_PORT: u16 = 587;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +70,8 @@ pub struct Config {
 	pub service_token: Option<String>,
 	/// Off-site backup storage from `OBSIDIAN_S3_*`, which pins it read-only in the panel. See `OffsiteConfig` for the fields.
 	pub s3: Option<OffsiteConfig>,
+	/// Single sign-on from `OBSIDIAN_OIDC_*`, which pins it read-only in the panel. See `OidcConfig` for the fields.
+	pub oidc: Option<OidcConfig>,
 }
 
 impl Default for Config {
@@ -101,6 +103,7 @@ impl Default for Config {
 			metrics_enabled: None,
 			service_token: None,
 			s3: None,
+			oidc: None,
 		}
 	}
 }
@@ -198,7 +201,8 @@ impl Config {
 			.merge(Toml::file(data_dir.join("config.toml")))
 			.merge(env_provider())
 			.extract::<Self>()?;
-		config.s3 = s3_text_from_env(config.s3.take());
+		config.s3 = text_from_env("S3", &S3_TEXT, config.s3.take());
+		config.oidc = text_from_env("OIDC", &OIDC_TEXT, config.oidc.take());
 		Ok(Self { data_dir, ..config })
 	}
 }
@@ -213,10 +217,10 @@ fn default_data_dir() -> PathBuf {
 	PathBuf::from(DEFAULT_DATA_DIR)
 }
 
-type S3Text = fn(&mut OffsiteConfig, String);
+type TextField<T> = (&'static str, fn(&mut T, String));
 
-// Figment reads an all-digit access key or passphrase as a number, so these are taken exactly as written instead.
-const S3_TEXT: [(&str, S3Text); 7] = [
+// Figment reads an all-digit key, secret or passphrase as a number, so these are taken exactly as written instead.
+const S3_TEXT: [TextField<OffsiteConfig>; 7] = [
 	("ENDPOINT", |s3, value| s3.endpoint = Some(value)),
 	("REGION", |s3, value| s3.region = value),
 	("BUCKET", |s3, value| s3.bucket = value),
@@ -226,29 +230,42 @@ const S3_TEXT: [(&str, S3Text); 7] = [
 	("PASSPHRASE", |s3, value| s3.passphrase = value),
 ];
 
-fn is_s3_text(key: &str) -> bool {
-	key.to_ascii_uppercase().strip_prefix("S3_").is_some_and(|field| S3_TEXT.iter().any(|(name, _)| *name == field))
+const OIDC_TEXT: [TextField<OidcConfig>; 5] = [
+	("NAME", |oidc, value| oidc.name = value),
+	("ISSUER", |oidc, value| oidc.issuer = value),
+	("CLIENT_ID", |oidc, value| oidc.client_id = value),
+	("CLIENT_SECRET", |oidc, value| oidc.client_secret = Some(value)),
+	("SCOPES", |oidc, value| oidc.scopes = value),
+];
+
+fn is_text<T>(key: &str, section: &str, fields: &[TextField<T>]) -> bool {
+	key.to_ascii_uppercase()
+		.strip_prefix(section)
+		.and_then(|rest| rest.strip_prefix('_'))
+		.is_some_and(|field| fields.iter().any(|(name, _)| *name == field))
 }
 
-fn s3_text_from_env(mut s3: Option<OffsiteConfig>) -> Option<OffsiteConfig> {
-	for (name, set) in S3_TEXT {
-		if let Ok(value) = std::env::var(format!("{ENV_PREFIX}S3_{name}")) {
-			set(s3.get_or_insert_with(OffsiteConfig::default), value);
+fn text_from_env<T: Default>(section: &str, fields: &[TextField<T>], mut current: Option<T>) -> Option<T> {
+	for (name, set) in fields {
+		if let Ok(value) = std::env::var(format!("{ENV_PREFIX}{section}_{name}")) {
+			set(current.get_or_insert_with(T::default), value);
 		}
 	}
-	s3
+	current
 }
 
 fn env_provider() -> Env {
-	Env::prefixed(ENV_PREFIX).filter(|key| !is_s3_text(key.as_str())).map(|key| {
-		let key = key.as_str().to_ascii_lowercase();
-		let nested = NESTED_SECTIONS.iter().find_map(|section| {
-			key.strip_prefix(section)
-				.and_then(|rest| rest.strip_prefix('_'))
-				.map(|rest| format!("{section}.{rest}"))
-		});
-		nested.unwrap_or(key).into()
-	})
+	Env::prefixed(ENV_PREFIX)
+		.filter(|key| !is_text(key.as_str(), "S3", &S3_TEXT) && !is_text(key.as_str(), "OIDC", &OIDC_TEXT))
+		.map(|key| {
+			let key = key.as_str().to_ascii_lowercase();
+			let nested = NESTED_SECTIONS.iter().find_map(|section| {
+				key.strip_prefix(section)
+					.and_then(|rest| rest.strip_prefix('_'))
+					.map(|rest| format!("{section}.{rest}"))
+			});
+			nested.unwrap_or(key).into()
+		})
 }
 
 #[cfg(test)]
@@ -334,6 +351,29 @@ mod tests {
 			assert_eq!((s3.keep_daily, s3.keep_weekly, s3.bandwidth_mbps), (14, 4, 50));
 			assert!(s3.auto_upload);
 			assert!(s3.normalized().is_ok());
+			Ok(())
+		});
+	}
+
+	#[test]
+	#[allow(clippy::result_large_err)]
+	fn oidc_settings_come_from_the_environment() {
+		figment::Jail::expect_with(|jail| {
+			jail.set_env("OBSIDIAN_DATA_DIR", jail.directory().display().to_string());
+			jail.set_env("OBSIDIAN_OIDC_ISSUER", "https://id.example.com/realms/hosting");
+			jail.set_env("OBSIDIAN_OIDC_CLIENT_ID", "1234567890");
+			jail.set_env("OBSIDIAN_OIDC_CLIENT_SECRET", "000111");
+			jail.set_env("OBSIDIAN_OIDC_NAME", "Billing account");
+			jail.set_env("OBSIDIAN_OIDC_ACCOUNT_CREATION", "automatic");
+			jail.set_env("OBSIDIAN_OIDC_MATCHING", "external_id");
+			let config = Config::load().map_err(|e| e.to_string())?;
+			let oidc = config.oidc.expect("oidc section").normalized().map_err(|e| e.to_string())?;
+			assert!(oidc.enabled);
+			assert_eq!(oidc.client_id, "1234567890");
+			assert_eq!(oidc.client_secret.as_deref(), Some("000111"));
+			assert_eq!(oidc.name, "Billing account");
+			assert_eq!(oidc.account_creation, obsidian_auth::AccountCreation::Automatic);
+			assert_eq!(oidc.matching, obsidian_auth::AccountMatching::ExternalId);
 			Ok(())
 		});
 	}

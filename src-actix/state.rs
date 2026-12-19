@@ -89,6 +89,12 @@ impl AppState {
 		{
 			tracing::error!(%error, "the service token from the environment is ignored");
 		}
+		if let Some(oidc) = config.oidc.clone() {
+			match oidc.normalized() {
+				Ok(oidc) => auth.pin_oidc(oidc),
+				Err(error) => tracing::error!(%error, "single sign-on from OBSIDIAN_OIDC_* is off until it is fixed"),
+			}
+		}
 		let backups_dir = match &config.backups_dir {
 			Some(dir) => paths.data_dir.join(dir),
 			None => BackupStore::saved_location(&db).await?.unwrap_or_else(|| paths.backups_dir.clone()),
