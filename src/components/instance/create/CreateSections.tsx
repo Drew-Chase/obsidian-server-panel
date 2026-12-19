@@ -1,3 +1,4 @@
+import { isBedrock } from "../../../api/loaders";
 import { FormField } from "../FormField";
 import { useMemoryLimits, useNextPort } from "../../../api/system";
 import { rangeError, useMyPorts } from "../../../api/ports";
@@ -32,8 +33,17 @@ export function ServerTypeSection({ draft, patch }: SectionProps) {
 }
 
 export function VersionSection({ draft, patch }: SectionProps) {
+  const bedrock = isBedrock(draft.loader);
   return (
-    <FormSection index={2} title="Version & Java" description={`Type to search. Java is picked from the ${versionLabel(draft.loader).toLowerCase()} unless you choose one.`}>
+    <FormSection
+      index={2}
+      title={bedrock ? "Version" : "Version & Java"}
+      description={
+        bedrock
+          ? "Mojang lists only its newest Bedrock Dedicated Server. It runs natively, so it needs no Java."
+          : `Type to search. Java is picked from the ${versionLabel(draft.loader).toLowerCase()} unless you choose one.`
+      }
+    >
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {isCustom(draft) ? (
           <>
@@ -60,36 +70,47 @@ export function VersionSection({ draft, patch }: SectionProps) {
         ) : (
           <>
             <VersionSelect loader={draft.loader} value={draft.mcVersion} onChange={(mcVersion) => patch({ mcVersion })} />
-            <LoaderVersionSelect
-              loader={draft.loader}
-              mcVersion={draft.mcVersion}
-              value={draft.loaderVersion}
-              onChange={(loaderVersion) => patch({ loaderVersion })}
-            />
+            {!bedrock && (
+              <LoaderVersionSelect
+                loader={draft.loader}
+                mcVersion={draft.mcVersion}
+                value={draft.loaderVersion}
+                onChange={(loaderVersion) => patch({ loaderVersion })}
+              />
+            )}
           </>
         )}
-        <div className="md:col-span-2">
-          <JavaSelect
-            value={draft.java}
-            onChange={(java) => patch({ java })}
-            allowDownload
-            mcVersion={draft.mcVersion}
-            loader={draft.loader}
-            description="Runtimes under “Download from Mojang” are installed with the server."
-          />
-        </div>
+        {!bedrock && (
+          <div className="md:col-span-2">
+            <JavaSelect
+              value={draft.java}
+              onChange={(java) => patch({ java })}
+              allowDownload
+              mcVersion={draft.mcVersion}
+              loader={draft.loader}
+              description="Runtimes under “Download from Mojang” are installed with the server."
+            />
+          </div>
+        )}
       </div>
     </FormSection>
   );
 }
 
+function portHint(draft: CreateDraft, suggested: number | undefined): string {
+  if (!isPortValid(draft.port)) return "Enter a port between 1 and 65535.";
+  if (isBedrock(draft.loader)) {
+    return draft.port === "" ? "Empty uses 19132, Bedrock's default, when it is free. Bedrock players join over UDP." : "Bedrock players join on this UDP port.";
+  }
+  return draft.port === "" && suggested ? `Empty uses port ${suggested}, the next free port.` : "Leave empty to use the next free port.";
+}
+
 export function DetailsSection({ draft, patch }: SectionProps) {
-  const memoryOk = isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb);
   const nextPort = useNextPort(true);
   const ports = useMyPorts();
-  const memory = useMemoryLimits();
   const suggested = nextPort.data?.port;
   const outside = draft.port === "" ? null : rangeError(Number(draft.port), ports.data);
+  const bedrock = isBedrock(draft.loader);
   return (
     <FormSection index={3} title="Details">
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -106,54 +127,64 @@ export function DetailsSection({ draft, patch }: SectionProps) {
           type="number"
           value={draft.port}
           onChange={(port) => patch({ port })}
-          placeholder={suggested ? String(suggested) : "Loading…"}
+          placeholder={bedrock ? "19132" : suggested ? String(suggested) : "Loading…"}
           error={outside}
-          hint={isPortValid(draft.port) ? (draft.port === "" && suggested ? `Empty uses port ${suggested}, the next free port.` : "Leave empty to use the next free port.") : "Enter a port between 1 and 65535."}
+          hint={portHint(draft, suggested)}
         />
         {ports.data?.range && (
           <PortUsage overview={ports.data} onPick={(port) => patch({ port: String(port) })} className="md:col-span-2" />
         )}
-        <div className="space-y-2 md:col-span-3">
-          <p className="text-sm font-medium text-ink-2">
-            Memory <span className="text-rose">*</span>
-          </p>
-          {memory.data ? (
-            <MemoryRange
-              limits={memory.data}
-              min={draft.memoryMinMb}
-              max={draft.memoryMaxMb}
-              onChange={(memoryMinMb, memoryMaxMb) => patch({ memoryMinMb, memoryMaxMb })}
-            />
-          ) : (
-            <div className="h-16 animate-pulse rounded-control bg-input/60" />
-          )}
-          {!memoryOk && <p className="text-xs text-rose">The minimum must be at least 1 MB and not above the maximum.</p>}
-          <MemoryAdviceList memoryMaxMb={draft.memoryMaxMb} />
-        </div>
-        <div className="space-y-5 md:col-span-3">
-          <StartupPresetSelect
-            source={{
-              runtimeId: draft.java.kind === "runtime" ? draft.java.id : null,
-              component: draft.java.kind === "download" ? draft.java.component : null,
-              mcVersion: draft.mcVersion,
-              loader: draft.loader,
-            }}
-            memoryMaxMb={draft.memoryMaxMb}
-            jvmArgs={draft.jvmArgs}
-            onApply={(jvmArgs, pinMemory) => patch(pinMemory ? { jvmArgs, memoryMinMb: draft.memoryMaxMb } : { jvmArgs })}
-          />
-          <FormField
-            label="JVM arguments"
-            multiline
-            rows={3}
-            value={draft.jvmArgs}
-            onChange={(jvmArgs) => patch({ jvmArgs })}
-            error={quotesError(draft.jvmArgs)}
-            hint="Optional. Extra flags passed to Java before the server jar. Quote values that contain spaces."
-          />
-        </div>
+        {!bedrock && <JavaFields draft={draft} patch={patch} />}
       </div>
     </FormSection>
+  );
+}
+
+function JavaFields({ draft, patch }: SectionProps) {
+  const memoryOk = isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb);
+  const memory = useMemoryLimits();
+  return (
+    <>
+      <div className="space-y-2 md:col-span-3">
+        <p className="text-sm font-medium text-ink-2">
+          Memory <span className="text-rose">*</span>
+        </p>
+        {memory.data ? (
+          <MemoryRange
+            limits={memory.data}
+            min={draft.memoryMinMb}
+            max={draft.memoryMaxMb}
+            onChange={(memoryMinMb, memoryMaxMb) => patch({ memoryMinMb, memoryMaxMb })}
+          />
+        ) : (
+          <div className="h-16 animate-pulse rounded-control bg-input/60" />
+        )}
+        {!memoryOk && <p className="text-xs text-rose">The minimum must be at least 1 MB and not above the maximum.</p>}
+        <MemoryAdviceList memoryMaxMb={draft.memoryMaxMb} />
+      </div>
+      <div className="space-y-5 md:col-span-3">
+        <StartupPresetSelect
+          source={{
+            runtimeId: draft.java.kind === "runtime" ? draft.java.id : null,
+            component: draft.java.kind === "download" ? draft.java.component : null,
+            mcVersion: draft.mcVersion,
+            loader: draft.loader,
+          }}
+          memoryMaxMb={draft.memoryMaxMb}
+          jvmArgs={draft.jvmArgs}
+          onApply={(jvmArgs, pinMemory) => patch(pinMemory ? { jvmArgs, memoryMinMb: draft.memoryMaxMb } : { jvmArgs })}
+        />
+        <FormField
+          label="JVM arguments"
+          multiline
+          rows={3}
+          value={draft.jvmArgs}
+          onChange={(jvmArgs) => patch({ jvmArgs })}
+          error={quotesError(draft.jvmArgs)}
+          hint="Optional. Extra flags passed to Java before the server jar. Quote values that contain spaces."
+        />
+      </div>
+    </>
   );
 }
 

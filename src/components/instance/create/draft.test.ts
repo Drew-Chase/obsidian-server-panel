@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBody, INITIAL_DRAFT, isMemoryRange, isPortValid, missingField, withDependentResets, type CreateDraft } from "./draft";
+import { createBody, INITIAL_DRAFT, isMemoryRange, isPortValid, missingField, settingsPatch, withDependentResets, type CreateDraft } from "./draft";
 
 const ready: CreateDraft = { ...INITIAL_DRAFT, mcVersion: "1.21.4", name: "Survival", acceptEula: true };
 
@@ -76,5 +76,15 @@ describe("createBody", () => {
   it("sends a Mojang download as a component and an empty port as null", () => {
     const body = createBody({ ...ready, java: { kind: "download", component: "java-runtime-delta" } });
     expect(body).toMatchObject({ port: null, java_runtime_id: null, java_component: "java-runtime-delta" });
+  });
+});
+
+describe("Bedrock drafts", () => {
+  const bedrock: CreateDraft = { ...ready, loader: "bedrock", mcVersion: "1.21.80.3", java: { kind: "runtime", id: 3 } };
+
+  it("ignore Java, memory and JVM arguments", () => {
+    expect(missingField({ ...bedrock, memoryMinMb: 0, jvmArgs: '"unclosed' })).toBeNull();
+    expect(createBody(bedrock)).toMatchObject({ loader: "bedrock", java_runtime_id: null, java_component: null });
+    expect(settingsPatch({ ...bedrock, autoStart: true })).toEqual({ auto_start: true });
   });
 });

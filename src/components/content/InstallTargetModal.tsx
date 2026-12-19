@@ -6,6 +6,7 @@ import { useInstallContent, useInstallWorld } from "../../api/content";
 import { useInstallDataPack, useWorlds } from "../../api/datapacks";
 import { useAddResourcePack } from "../../api/resourcePacks";
 import { useInstances } from "../../api/instances";
+import { isBedrock } from "../../api/loaders";
 import { LOADER_META } from "../runtime/loaderMeta";
 import { OptionSelect } from "../runtime/OptionSelect";
 import { GhostButton } from "../ui/GhostButton";
@@ -74,7 +75,7 @@ function InstallForm({ action, defaultInstanceId, onClose }: InstallFormProps) {
   const note = KIND_NOTES[action.kind];
   const installedTo = instances?.find((entry) => entry.id === instanceId);
 
-  const options = (instances ?? []).map((entry) => ({
+  const options = (instances ?? []).filter((entry) => !isBedrock(entry.loader)).map((entry) => ({
     id: String(entry.id),
     label: `${entry.name} · ${LOADER_META[entry.loader].label} ${entry.mc_version}`,
   }));

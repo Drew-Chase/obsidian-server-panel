@@ -1,5 +1,5 @@
 import type { ContentKind, PlatformId, PlatformInfo, Project, QuickAddResult, SideSupport } from "../../api/content";
-import type { LoaderKind } from "../../api/loaders";
+import { isBedrock, type LoaderKind } from "../../api/loaders";
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
   0: "CurseForge",
@@ -102,7 +102,9 @@ export function httpUrl(value: string | null | undefined): string | null {
   return value && /^https?:\/\//i.test(value) ? value : null;
 }
 
+/** Bedrock servers take nothing from these platforms. */
 export function acceptsLoader(kind: ContentKind, loader: LoaderKind): boolean {
+  if (isBedrock(loader)) return false;
   return !LOADER_BOUND_KINDS.has(kind) || LOADERS_BY_KIND[kind].includes(loader);
 }
 

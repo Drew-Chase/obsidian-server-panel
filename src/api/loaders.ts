@@ -15,6 +15,7 @@ export type LoaderKind =
   | "velocity"
   | "waterfall"
   | "bungee_cord"
+  | "bedrock"
   | "custom";
 
 export const PROXY_LOADERS: readonly LoaderKind[] = ["velocity", "waterfall", "bungee_cord"];
@@ -22,6 +23,11 @@ export const PROXY_LOADERS: readonly LoaderKind[] = ["velocity", "waterfall", "b
 /** A proxy forwards players to game servers. Its version is its own, and it has no world or server.properties. */
 export function isProxy(kind: LoaderKind | null | undefined): boolean {
   return kind != null && PROXY_LOADERS.includes(kind);
+}
+
+/** Bedrock Dedicated Server is a native program: no Java, mods, plugins, RCON or world map, and its game port is UDP. */
+export function isBedrock(kind: LoaderKind | null | undefined): boolean {
+  return kind === "bedrock";
 }
 
 export const loaderKindsKey = ["loaders"] as const;

@@ -90,9 +90,10 @@ export function protocolLabel(protocol: PortProtocol): string {
 
 const UFW_PORTS_PER_RULE = 15;
 
-/** `ufw allow` lines that let players reach the game port and every extra port; ufw takes at most 15 ports a rule. */
-export function firewallCommands(gamePort: number, extras: Pick<ExtraPort, "port" | "protocol">[]): string[] {
-  const byProtocol: Record<PortProtocol, Set<number>> = { tcp: new Set([gamePort]), udp: new Set() };
+/** `ufw allow` lines that let players reach the game port and every extra port; ufw takes at most 15 ports a rule. Bedrock servers take players over UDP. */
+export function firewallCommands(gamePort: number, extras: Pick<ExtraPort, "port" | "protocol">[], gameProtocol: PortProtocol = "tcp"): string[] {
+  const byProtocol: Record<PortProtocol, Set<number>> = { tcp: new Set(), udp: new Set() };
+  byProtocol[gameProtocol].add(gamePort);
   for (const extra of extras) byProtocol[extra.protocol].add(extra.port);
   return (["tcp", "udp"] as const).flatMap((protocol) => {
     const ports = [...byProtocol[protocol]].sort((a, b) => a - b);

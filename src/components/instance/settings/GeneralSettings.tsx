@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useUpdateInstance, type InstanceView, type UpdateInstanceInput } from "../../../api/instances";
+import { isBedrock } from "../../../api/loaders";
 import { JavaSelect } from "../../runtime/JavaSelect";
 import { Panel } from "../../ui/Panel";
 import { PrimaryButton } from "../../ui/PrimaryButton";
@@ -91,6 +92,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const memory = useMemoryLimits();
   const memoryMin = Number(form.memoryMinMb);
   const memoryMax = Number(form.memoryMaxMb);
+  const bedrock = isBedrock(view.loader);
 
   const applyPreset = (args: string, pinMemory: boolean) =>
     setForm((current) => ({
@@ -115,61 +117,69 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
             value={form.port}
             onChange={(value) => set("port", value)}
             error={outside}
-            hint={portOk ? "Applies the next time the server starts." : "Enter a port between 1 and 65535."}
+            hint={portOk ? (bedrock ? "Bedrock players join on this UDP port. Applies the next time the server starts." : "Applies the next time the server starts.") : "Enter a port between 1 and 65535."}
           />
-          <JavaSelect
-            value={form.javaRuntimeId === null ? { kind: "auto" } : { kind: "runtime", id: form.javaRuntimeId }}
-            onChange={(choice) => choice.kind === "runtime" && set("javaRuntimeId", choice.id)}
-            allowAuto={form.javaRuntimeId === null}
-            mcVersion={view.mc_version}
-            loader={view.loader}
-            isDisabled={update.isPending}
-          />
+          {!bedrock && (
+            <JavaSelect
+              value={form.javaRuntimeId === null ? { kind: "auto" } : { kind: "runtime", id: form.javaRuntimeId }}
+              onChange={(choice) => choice.kind === "runtime" && set("javaRuntimeId", choice.id)}
+              allowAuto={form.javaRuntimeId === null}
+              mcVersion={view.mc_version}
+              loader={view.loader}
+              isDisabled={update.isPending}
+            />
+          )}
           {ports.data?.range && (
             <PortUsage overview={ports.data} onPick={(port) => set("port", String(port))} showUsed className="md:col-span-2" />
           )}
-          <div className="space-y-2 md:col-span-2">
-            <p className="text-sm font-medium text-ink-2">Memory</p>
-            {memory.data ? (
-              <MemoryRange
-                limits={memory.data}
-                min={memoryMin}
-                max={memoryMax}
-                isDisabled={update.isPending}
-                onChange={(min, max) => setForm((current) => ({ ...current, memoryMinMb: String(min), memoryMaxMb: String(max) }))}
-              />
-            ) : (
-              <div className="h-16 animate-pulse rounded-control bg-input/60" />
-            )}
-            {!memoryOk && <p className="text-xs text-rose">Min must be positive and not above max.</p>}
-            <MemoryAdviceList memoryMaxMb={memoryMax} instanceId={view.id} />
-          </div>
+          {!bedrock && (
+            <div className="space-y-2 md:col-span-2">
+              <p className="text-sm font-medium text-ink-2">Memory</p>
+              {memory.data ? (
+                <MemoryRange
+                  limits={memory.data}
+                  min={memoryMin}
+                  max={memoryMax}
+                  isDisabled={update.isPending}
+                  onChange={(min, max) => setForm((current) => ({ ...current, memoryMinMb: String(min), memoryMaxMb: String(max) }))}
+                />
+              ) : (
+                <div className="h-16 animate-pulse rounded-control bg-input/60" />
+              )}
+              {!memoryOk && <p className="text-xs text-rose">Min must be positive and not above max.</p>}
+              <MemoryAdviceList memoryMaxMb={memoryMax} instanceId={view.id} />
+            </div>
+          )}
         </div>
-        <StartupPresetSelect
-          source={{ runtimeId: form.javaRuntimeId, component: null, mcVersion: view.mc_version, loader: view.loader }}
-          memoryMaxMb={memoryMax}
-          jvmArgs={form.jvmArgs}
-          isDisabled={update.isPending}
-          onApply={applyPreset}
-        />
-        <FormField
-          label="JVM arguments"
-          multiline
-          rows={3}
-          value={form.jvmArgs}
-          onChange={(value) => set("jvmArgs", value)}
-          error={jvmArgsError}
-          hint="Extra flags passed to Java before the server jar. Quote values that contain spaces; a backslash escapes the next character."
-        />
-        <FormField
-          label="Minecraft arguments"
-          multiline
-          rows={2}
-          value={form.minecraftArgs}
-          onChange={(value) => set("minecraftArgs", value)}
-          error={minecraftArgsError}
-          hint="Arguments passed to the server after the jar. Defaults to --nogui."
-        />
+        {!bedrock && (
+          <>
+            <StartupPresetSelect
+              source={{ runtimeId: form.javaRuntimeId, component: null, mcVersion: view.mc_version, loader: view.loader }}
+              memoryMaxMb={memoryMax}
+              jvmArgs={form.jvmArgs}
+              isDisabled={update.isPending}
+              onApply={applyPreset}
+            />
+            <FormField
+              label="JVM arguments"
+              multiline
+              rows={3}
+              value={form.jvmArgs}
+              onChange={(value) => set("jvmArgs", value)}
+              error={jvmArgsError}
+              hint="Extra flags passed to Java before the server jar. Quote values that contain spaces; a backslash escapes the next character."
+            />
+            <FormField
+              label="Minecraft arguments"
+              multiline
+              rows={2}
+              value={form.minecraftArgs}
+              onChange={(value) => set("minecraftArgs", value)}
+              error={minecraftArgsError}
+              hint="Arguments passed to the server after the jar. Defaults to --nogui."
+            />
+          </>
+        )}
         <LaunchPreview
           id={view.id}
           isValid={!argsError && memoryOk}

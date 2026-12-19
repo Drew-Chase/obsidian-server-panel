@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
-import type { LoaderKind } from "./loaders";
+import { isBedrock, type LoaderKind } from "./loaders";
 
 export type JavaSource = "piston" | "system";
 
@@ -85,7 +85,7 @@ export function useJavaRequirement(mcVersion: string | null, loader: LoaderKind 
   return useQuery({
     queryKey: [...javaKey, "requirement", mcVersion, loader],
     queryFn: () => api.get<JavaRequirement>(`/java/requirement?${params}`),
-    enabled: mcVersion !== null && mcVersion !== "",
+    enabled: mcVersion !== null && mcVersion !== "" && !isBedrock(loader),
     staleTime: Infinity,
   });
 }

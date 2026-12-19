@@ -1,5 +1,5 @@
 import { Icon } from "@iconify-icon/react";
-import { useBuildChoiceRequired } from "../../../api/loaders";
+import { isBedrock, useBuildChoiceRequired } from "../../../api/loaders";
 import { useAvailableJava, useJavaRequirement, useJavaRuntimes } from "../../../api/java";
 import { useNextPort } from "../../../api/system";
 import { CheckboxRow } from "../../ui/CheckboxRow";
@@ -20,6 +20,7 @@ function useJavaLabel(draft: CreateDraft): string {
   const installed = useJavaRuntimes();
   const available = useAvailableJava();
   const { java } = draft;
+  if (isBedrock(draft.loader)) return "Not needed";
   if (java.kind === "auto") {
     return requirement.data ? `Java ${requirement.data.major_version} (automatic)` : "Automatic";
   }
@@ -44,13 +45,20 @@ export function CreateSummary({ draft, onEula, onCreate, isPending, error }: Cre
   const meta = draft.loader ? LOADER_META[draft.loader] : null;
   const buildChoiceRequired = useBuildChoiceRequired(draft.loader, draft.mcVersion, draft.loaderVersion);
   const missing = missingField(draft) ?? (buildChoiceRequired ? "Choose a loader build. None is stable for this version." : null);
-  const rows: [string, string][] = [
-    ["Minecraft", draft.mcVersion ?? "—"],
-    ["Loader", draft.loaderVersion ?? (draft.loader === "vanilla" ? "None" : "Latest stable")],
-    ["Java", java],
-    ["Memory", `${formatMemory(draft.memoryMinMb)} – ${formatMemory(draft.memoryMaxMb)}`],
-    ["Port", draft.port || (nextPort ? String(nextPort) : "…")],
-  ];
+  const bedrock = isBedrock(draft.loader);
+  const rows: [string, string][] = bedrock
+    ? [
+        ["Bedrock", draft.mcVersion ?? "—"],
+        ["Java", java],
+        ["Port", `${draft.port || "19132"} UDP`],
+      ]
+    : [
+        ["Minecraft", draft.mcVersion ?? "—"],
+        ["Loader", draft.loaderVersion ?? (draft.loader === "vanilla" ? "None" : "Latest stable")],
+        ["Java", java],
+        ["Memory", `${formatMemory(draft.memoryMinMb)} – ${formatMemory(draft.memoryMaxMb)}`],
+        ["Port", draft.port || (nextPort ? String(nextPort) : "…")],
+      ];
 
   return (
     <aside className="relative space-y-5 overflow-hidden rounded-card border border-line bg-panel p-6 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.8)] glass-hairline xl:sticky xl:top-6">
@@ -79,6 +87,14 @@ export function CreateSummary({ draft, onEula, onCreate, isPending, error }: Cre
           <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noreferrer" className="text-accent hover:underline">
             Minecraft EULA
           </a>
+          {bedrock && (
+            <>
+              {" "}and the{" "}
+              <a href="https://go.microsoft.com/fwlink/?LinkId=521839" target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                Microsoft Privacy Statement
+              </a>
+            </>
+          )}
           , which every server must agree to. <span className="text-rose">*</span>
         </CheckboxRow>
       </div>

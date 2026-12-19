@@ -5,7 +5,7 @@ import { ApiError } from "../../api/client";
 import { useInstanceDatabases } from "../../api/databases";
 import { hasPermission, isInstanceId, useInstance, type InstancePermission } from "../../api/instances";
 import { useLiveInstances } from "../../api/instanceLive";
-import { isProxy } from "../../api/loaders";
+import { isBedrock, isProxy } from "../../api/loaders";
 import { useMaps } from "../../api/maps";
 import { useWorldMapStatus } from "../../api/worldmap";
 import { CrashHints } from "../../components/instance/CrashHints";
@@ -29,19 +29,23 @@ interface TabEntry {
   label: string;
   permission: InstancePermission;
   component: ComponentType;
-  /** Proxies have no world or server.properties, and only proxies link servers. */
-  only?: "proxy" | "server";
+  /** Proxies have no world or server.properties, only proxies link servers, and Bedrock worlds are not Java worlds. */
+  only?: ServerKind[];
+  /** A Bedrock server has only files under Content. */
+  bedrockLabel?: string;
 }
+
+type ServerKind = "proxy" | "server" | "bedrock";
 
 const TABS: Record<string, TabEntry> = {
   console: { label: "Console", permission: "console.read", component: ConsoleTab },
-  map: { label: "Map", permission: "map.view", component: MapTab, only: "server" },
-  content: { label: "Content", permission: "files.read", component: ContentTab },
-  worlds: { label: "Worlds", permission: "files.read", component: WorldsTab, only: "server" },
+  map: { label: "Map", permission: "map.view", component: MapTab, only: ["server"] },
+  content: { label: "Content", permission: "files.read", component: ContentTab, bedrockLabel: "Files" },
+  worlds: { label: "Worlds", permission: "files.read", component: WorldsTab, only: ["server"] },
   backups: { label: "Backups & schedules", permission: "backups.download", component: BackupsAndSchedulesTab },
   databases: { label: "Databases", permission: "databases.manage", component: DatabasesTab },
-  network: { label: "Network", permission: "settings.edit", component: NetworkTab, only: "proxy" },
-  properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab, only: "server" },
+  network: { label: "Network", permission: "settings.edit", component: NetworkTab, only: ["proxy"] },
+  properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab, only: ["server", "bedrock"] },
   activity: { label: "Activity", permission: "activity.read", component: ActivityTab },
   settings: { label: "Settings", permission: "settings.edit", component: SettingsTab },
 };
@@ -101,7 +105,7 @@ export function InstancePage() {
     (canViewMap && worldMap.isPending) ||
     worldMap.data?.enabled === true ||
     (maps.data ?? []).some((map) => map.settings.enabled);
-  const kind = isProxy(view.loader) ? "proxy" : "server";
+  const kind: ServerKind = isProxy(view.loader) ? "proxy" : isBedrock(view.loader) ? "bedrock" : "server";
   const databasesTabShown =
     databases.isPending ||
     databases.isError ||
@@ -110,7 +114,7 @@ export function InstancePage() {
   const visibleTabs = Object.entries(TABS).filter(
     ([key, entry]) =>
       hasPermission(view, entry.permission) &&
-      (entry.only === undefined || entry.only === kind) &&
+      (entry.only === undefined || entry.only.includes(kind)) &&
       (key !== "map" || mapTabShown) &&
       (key !== "databases" || databasesTabShown),
   );
@@ -146,7 +150,7 @@ export function InstancePage() {
                 key === tab ? "border-accent text-ink-0" : "border-transparent text-ink-3 hover:text-ink-1",
               )}
             >
-              {entry.label}
+              {kind === "bedrock" ? (entry.bedrockLabel ?? entry.label) : entry.label}
             </Link>
           ))}
         </nav>

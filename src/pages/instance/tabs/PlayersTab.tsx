@@ -9,6 +9,7 @@ import {
   type BanOptions,
   type Player,
 } from "../../../api/instances";
+import { isBedrock } from "../../../api/loaders";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 import { AddPlayerForm } from "../../../components/instance/players/AddPlayerForm";
 import { BanDialog } from "../../../components/instance/players/BanDialog";
@@ -29,7 +30,8 @@ export function PlayersPanels() {
   const action = usePlayerAction(id);
   const instance = useInstance(id);
   const canManage = instance.data ? hasPermission(instance.data, "players.manage") : false;
-  const ipBans = useIpBans(id, canManage);
+  const bedrock = isBedrock(instance.data?.loader);
+  const ipBans = useIpBans(id, canManage && !bedrock);
   const ipAction = useIpBanAction(id);
   const [search, setSearch] = useState("");
   const [banTarget, setBanTarget] = useState<BanTarget | null>(null);
@@ -84,6 +86,7 @@ export function PlayersPanels() {
               disabled={!canManage || action.isPending}
               onAction={(next) => action.mutate({ name: player.name, action: next })}
               onBan={() => setBanTarget({ kind: "player", name: player.name })}
+              bedrock={bedrock}
             />
           ))}
         </div>
@@ -96,20 +99,31 @@ export function PlayersPanels() {
               disabled={action.isPending}
               onAction={(name, next) => action.mutate({ name, action: next })}
               onBan={(name) => setBanTarget({ kind: "player", name })}
+              bedrock={bedrock}
             />
-            <p className="mt-4 text-xs text-ink-3">
-              Names are checked against Mojang, so players who never joined can be added while the server is stopped. A server
-              with online-mode off uses offline UUIDs, which depend on the exact capitalisation, unless it sits behind an
-              online-mode BungeeCord or Velocity proxy, which forwards Mojang UUIDs.
-            </p>
+            {bedrock ? (
+              <p className="mt-4 text-xs text-ink-3">
+                Bedrock lists players by gamertag, and the allow list applies once allow-list is on in Properties. Operators are
+                stored by Xbox user id, so a player has to join once before they can be made an operator, or you can enter their
+                Xbox user id. Bedrock Dedicated Server has no bans: take a player off the allow list instead.
+              </p>
+            ) : (
+              <p className="mt-4 text-xs text-ink-3">
+                Names are checked against Mojang, so players who never joined can be added while the server is stopped. A server
+                with online-mode off uses offline UUIDs, which depend on the exact capitalisation, unless it sits behind an
+                online-mode BungeeCord or Velocity proxy, which forwards Mojang UUIDs.
+              </p>
+            )}
           </Panel>
-          <IpBansPanel
-            bans={ipBans.data ?? []}
-            busy={ipAction.isPending}
-            error={ipBans.error ?? ipAction.error}
-            onBan={(ip) => setBanTarget({ kind: "ip", ip })}
-            onPardon={(ip) => ipAction.mutate({ ip, pardon: true })}
-          />
+          {!bedrock && (
+            <IpBansPanel
+              bans={ipBans.data ?? []}
+              busy={ipAction.isPending}
+              error={ipBans.error ?? ipAction.error}
+              onBan={(ip) => setBanTarget({ kind: "ip", ip })}
+              onPardon={(ip) => ipAction.mutate({ ip, pardon: true })}
+            />
+          )}
         </>
       )}
       {banTarget && (

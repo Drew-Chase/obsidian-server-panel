@@ -1,5 +1,5 @@
 import type { CreateInstanceInput, UpdateInstanceInput } from "../../../api/instances";
-import type { LoaderKind } from "../../../api/loaders";
+import { isBedrock, type LoaderKind } from "../../../api/loaders";
 import type { JavaChoice } from "../../runtime/JavaSelect";
 import { quotesError } from "../settings/quotes";
 import { versionLabel } from "../../runtime/loaderMeta";
@@ -66,9 +66,11 @@ export function missingField(draft: CreateDraft): string | null {
   if (isCustom(draft) && !draft.customJar) return "Pick the server jar to upload.";
   if (!draft.name.trim()) return "Give the server a name.";
   if (!isPortValid(draft.port)) return "Enter a port between 1 and 65535.";
-  if (!isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb)) return "Minimum memory must be positive and not above the maximum.";
-  const argsError = quotesError(draft.jvmArgs);
-  if (argsError) return `JVM arguments: ${argsError}`;
+  if (!isBedrock(draft.loader)) {
+    if (!isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb)) return "Minimum memory must be positive and not above the maximum.";
+    const argsError = quotesError(draft.jvmArgs);
+    if (argsError) return `JVM arguments: ${argsError}`;
+  }
   if (!draft.acceptEula) return "Accept the Minecraft EULA to continue.";
   return null;
 }
@@ -79,8 +81,8 @@ export function createBody(draft: CreateDraft): CreateInstanceInput {
     loader: draft.loader as LoaderKind,
     mc_version: (draft.mcVersion ?? "").trim(),
     loader_version: draft.loaderVersion,
-    java_runtime_id: draft.java.kind === "runtime" ? draft.java.id : null,
-    java_component: draft.java.kind === "download" ? draft.java.component : null,
+    java_runtime_id: draft.java.kind === "runtime" && !isBedrock(draft.loader) ? draft.java.id : null,
+    java_component: draft.java.kind === "download" && !isBedrock(draft.loader) ? draft.java.component : null,
     port: draft.port === "" ? null : Number(draft.port),
     upnp_enabled: draft.upnpEnabled,
     accept_eula: draft.acceptEula,
@@ -88,6 +90,7 @@ export function createBody(draft: CreateDraft): CreateInstanceInput {
 }
 
 export function settingsPatch(draft: CreateDraft): UpdateInstanceInput {
+  if (isBedrock(draft.loader)) return { auto_start: draft.autoStart };
   return {
     memory_min_mb: draft.memoryMinMb,
     memory_max_mb: draft.memoryMaxMb,

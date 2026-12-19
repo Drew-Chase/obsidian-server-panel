@@ -23,4 +23,8 @@ describe("firewallCommands", () => {
     expect(rules[1]).toBe(`sudo ufw allow ${extras.slice(0, 15).map((extra) => extra.port).join(",")}/udp`);
     expect(rules[2]).toBe("sudo ufw allow 30015/udp");
   });
+
+  it("opens a Bedrock server's game port over UDP", () => {
+    expect(firewallCommands(19132, [], "udp")).toEqual(["sudo ufw allow 19132/udp"]);
+  });
 });

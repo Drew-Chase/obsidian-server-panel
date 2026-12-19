@@ -2,26 +2,27 @@ import { OptionSelect } from "../../runtime/OptionSelect";
 import { FormField } from "../FormField";
 import { SwitchRow } from "../../ui/SwitchRow";
 import { Panel } from "../../ui/Panel";
-import { PROPERTY_SECTIONS, type PropertyDef } from "./propertyDefs";
+import { PROPERTY_SECTIONS, type PropertyDef, type PropertySection } from "./propertyDefs";
 import type { Properties } from "./propertiesText";
 
 interface PropertyFieldsProps {
   values: Properties;
   onChange: (key: string, value: string) => void;
   disabled: boolean;
+  /** Bedrock Dedicated Server has keys of its own. */
+  sections?: readonly PropertySection[];
 }
 
-const KNOWN_KEYS = new Set(PROPERTY_SECTIONS.flatMap((section) => section.properties.map((def) => def.key)));
-
-export function PropertyFields({ values, onChange, disabled }: PropertyFieldsProps) {
+export function PropertyFields({ values, onChange, disabled, sections = PROPERTY_SECTIONS }: PropertyFieldsProps) {
+  const known = new Set(sections.flatMap((section) => section.properties.map((def) => def.key)));
   const extraDefs = Object.keys(values)
-    .filter((key) => !KNOWN_KEYS.has(key))
+    .filter((key) => !known.has(key))
     .sort()
     .map((key) => inferDef(key, values[key] ?? ""));
 
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-      {PROPERTY_SECTIONS.map((section) => (
+      {sections.map((section) => (
         <Panel key={section.id} title={section.label}>
           <div className="space-y-5">
             {section.properties.map((def) => (

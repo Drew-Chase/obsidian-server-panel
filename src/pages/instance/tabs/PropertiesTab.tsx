@@ -1,7 +1,9 @@
 import { Button, cn } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
-import { useProperties, useSaveProperties } from "../../../api/instances";
+import { useInstance, useProperties, useSaveProperties } from "../../../api/instances";
+import { isBedrock } from "../../../api/loaders";
+import { BEDROCK_PROPERTY_SECTIONS } from "../../../components/instance/properties/bedrockPropertyDefs";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 import { LinkedProxyNotice } from "../../../components/instance/proxy/LinkedProxyNotice";
 import { PropertyFields } from "../../../components/instance/properties/PropertyFields";
@@ -19,6 +21,7 @@ export function PropertiesTab() {
   const id = useInstanceId();
   const saved = useProperties(id);
   const save = useSaveProperties(id);
+  const bedrock = isBedrock(useInstance(id).data?.loader);
   const [edits, setEdits] = useState<Properties | null>(null);
   const [raw, setRaw] = useState<string | null>(null);
 
@@ -85,7 +88,12 @@ export function PropertiesTab() {
       {rawMode ? (
         <RawPropertiesEditor text={raw ?? ""} onChange={setRaw} disabled={save.isPending} />
       ) : (
-        <PropertyFields values={current} onChange={update} disabled={save.isPending} />
+        <PropertyFields
+          values={current}
+          onChange={update}
+          disabled={save.isPending}
+          sections={bedrock ? BEDROCK_PROPERTY_SECTIONS : undefined}
+        />
       )}
     </div>
   );

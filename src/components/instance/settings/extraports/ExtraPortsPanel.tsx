@@ -1,5 +1,6 @@
 import { firewallCommands, useExtraPorts } from "../../../../api/extraPorts";
 import { hasPermission, type InstanceView } from "../../../../api/instances";
+import { isBedrock } from "../../../../api/loaders";
 import { useInstancePorts } from "../../../../api/ports";
 import { CopyButton } from "../../../ui/CopyButton";
 import { Panel } from "../../../ui/Panel";
@@ -11,7 +12,7 @@ export function ExtraPortsPanel({ view }: { view: InstanceView }) {
   const ports = useExtraPorts(view.id);
   const overview = useInstancePorts(view.id, canEdit);
   const extras = ports.data ?? [];
-  const rules = firewallCommands(view.port, extras);
+  const rules = firewallCommands(view.port, extras, isBedrock(view.loader) ? "udp" : "tcp");
 
   return (
     <Panel title="Extra ports">

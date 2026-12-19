@@ -2,7 +2,7 @@ import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useUpdateInstance, type InstanceView } from "../../../api/instances";
-import { isProxy, useBuildChoiceRequired, type LoaderKind } from "../../../api/loaders";
+import { isBedrock, isProxy, useBuildChoiceRequired, type LoaderKind } from "../../../api/loaders";
 import { LOADER_META } from "../../runtime/loaderMeta";
 import { LoaderPicker } from "../../runtime/LoaderPicker";
 import { LoaderVersionSelect } from "../../runtime/LoaderVersionSelect";
@@ -24,10 +24,13 @@ function currentSoftware(view: InstanceView): Software {
   return { loader: view.loader, mcVersion: view.mc_version, loaderVersion: view.loader_version };
 }
 
-/** A proxy can only switch to another proxy, and a game server to another game server. */
+/** A proxy can only switch to another proxy, a Bedrock server stays Bedrock, and a Java server stays Java. */
 function excludedLoaders(current: LoaderKind): LoaderKind[] {
   const proxy = isProxy(current);
-  return (Object.keys(LOADER_META) as LoaderKind[]).filter((kind) => kind === "custom" || isProxy(kind) !== proxy);
+  const bedrock = isBedrock(current);
+  return (Object.keys(LOADER_META) as LoaderKind[]).filter(
+    (kind) => kind === "custom" || isProxy(kind) !== proxy || isBedrock(kind) !== bedrock,
+  );
 }
 
 function softwareKey(view: InstanceView): string {
@@ -60,8 +63,12 @@ export function SoftwarePanel({ view }: { view: InstanceView }) {
       : null,
     isProxy(view.loader)
       ? "Plugins are kept, but ones that do not match the new proxy can stop it from starting."
-      : "Mods and plugins are kept, but ones that do not match the new software can stop the server from starting.",
-    "The server jar and launch settings are replaced when the install finishes.",
+      : isBedrock(view.loader)
+        ? "server.properties, allowlist.json, permissions.json and the worlds are kept. Add-ons that do not match the new version can stop the server from starting."
+        : "Mods and plugins are kept, but ones that do not match the new software can stop the server from starting.",
+    isBedrock(view.loader)
+      ? "The server program is replaced when the install finishes."
+      : "The server jar and launch settings are replaced when the install finishes.",
   ].filter((risk): risk is string => risk !== null);
 
   const review = () => {

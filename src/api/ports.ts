@@ -103,6 +103,7 @@ export function purposeLabel(purpose: string): string {
   if (purpose === "panel") return "Panel";
   if (purpose === "sftp") return "SFTP";
   if (purpose === "rcon") return "RCON";
+  if (purpose === "bedrock-v6") return "Bedrock IPv6";
   if (purpose.startsWith("map:")) return `${purpose.slice(4)} map`;
   if (purpose.startsWith("extra:")) return "Extra port";
   return purpose;
