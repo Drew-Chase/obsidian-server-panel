@@ -142,7 +142,7 @@ export function DatabasesTab() {
       {!pending && forgetting && (
         <ConfirmDialog
           title="Forget this database?"
-          description={`The host could not remove . Forgetting it frees the slot here, but the database and its account stay on the host until someone removes them there.`}
+          description={`The host could not remove ${forgetting.name}. Forgetting it frees the slot here, but the database and its account stay on the host until someone removes them there.`}
           confirmLabel="Forget database"
           danger
           onConfirm={() => remove.mutateAsync({ id: forgetting.id, force: true })}
