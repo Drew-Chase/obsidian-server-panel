@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use futures_util::{StreamExt, stream};
@@ -11,13 +11,14 @@ use super::evidence::{self, JarFacts};
 use super::model::{AnalysisResult, AnalyzeRequest, AnalyzedMod, FolderChoice};
 use super::score;
 use crate::archive;
-use crate::http;
-use crate::manager::{ContentManager, safe_filename, verify_checksums};
+use crate::http::{self, Checksums};
+use crate::manager::{ContentManager, safe_filename};
 use crate::model::HashMatch;
 use crate::modpack::{ListedFile, Listing, Origin, PackEnv, read as read_listing};
 use crate::platform::{ContentPlatform, Kind, Platform};
 
 const FILE_CONCURRENCY: usize = 6;
+pub(super) const PACK_FILE: &str = "pack.zip";
 pub(super) const EXCLUDED_FOLDERS: [&str; 5] = ["resourcepacks", "shaderpacks", "screenshots", "saves", "logs"];
 const MOD_FOLDERS: [&str; 2] = ["mods", "plugins"];
 
@@ -69,8 +70,6 @@ impl ContentManager {
 			.as_deref()
 			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
 		task.progress(0.05, "Downloading modpack");
-		let archive_bytes = http::download(&self.http, url).await?;
-		let listing = read_listing(request.platform, &archive_bytes)?;
 		let id = new_draft_id();
 		let job = Job {
 			dir: self.paths.cache_dir.join("serverpacks").join(&id),
@@ -80,9 +79,17 @@ impl ContentManager {
 			project_id: request.project_id,
 		};
 		let folder = Unfinished::new(&job.dir);
-		self
-			.build_draft(&job, provider.as_ref(), listing, archive_bytes, task)
-			.await?;
+		let pack_file = job.dir.join(PACK_FILE);
+		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
+		http::download_to(&self.http, url, &pack_file, checksums).await?;
+		let (platform, overrides_of) = (request.platform, pack_file.clone());
+		let (listing, folders) = archive::blocking(move || {
+			let listing = read_listing(platform, archive::file_reader(&overrides_of)?)?;
+			let folders = archive::override_folders(archive::file_reader(&overrides_of)?, &listing.overrides)?;
+			Ok((listing, folders))
+		})
+		.await?;
+		self.build_draft(&job, provider.as_ref(), listing, folders, task).await?;
 		folder.keep();
 		Ok(job.id)
 	}
@@ -92,14 +99,12 @@ impl ContentManager {
 		job: &Job,
 		provider: &dyn ContentPlatform,
 		mut listing: Listing,
-		archive_bytes: Vec<u8>,
+		mut folders: BTreeSet<String>,
 		task: &TaskHandle,
 	) -> Result<()> {
 		for folder in ["mods", "plugins", "icons"] {
 			tokio::fs::create_dir_all(job.dir.join(folder)).await?;
 		}
-		tokio::fs::write(job.dir.join("pack.zip"), &archive_bytes).await?;
-		let mut folders = archive::override_folders(&archive_bytes, &listing.overrides)?;
 		task.progress(0.1, "Resolving pack files");
 		let files = std::mem::take(&mut listing.files);
 		let resolved = self.resolve(provider, files).await?;
@@ -281,11 +286,10 @@ impl ContentManager {
 	}
 
 	async fn fetch_jar(&self, url: Option<String>, sha1: Option<String>, relative: String, dir: PathBuf) -> Option<PathBuf> {
-		let bytes = http::download(&self.http, url.as_deref()?).await.ok()?;
-		verify_checksums(&bytes, sha1.as_deref(), None).ok()?;
 		let folder = relative.split('/').next()?;
 		let target = dir.join(folder).join(safe_filename(file_name(&relative)).ok()?);
-		tokio::fs::write(&target, &bytes).await.ok()?;
+		let checksums = Checksums { sha1: sha1.as_deref(), sha256: None };
+		http::download_to(&self.http, url.as_deref()?, &target, checksums).await.ok()?;
 		Some(target)
 	}
 

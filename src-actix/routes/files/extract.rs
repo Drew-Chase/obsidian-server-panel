@@ -62,7 +62,7 @@ fn extract_zip(archive: &Path, target: impl Fn(&Path) -> Result<PathBuf>, unpack
 		.map_err(|error| CommonError::Invalid(format!("not a valid zip archive: {error}")))?;
 	let picks = unpack::zip_names(&mut zip)?
 		.into_iter()
-		.map(|(index, name)| Ok((index, target(&name)?)))
+		.map(|entry| Ok((entry.index, target(&entry.name)?)))
 		.collect::<Result<Vec<_>>>()?;
 	unpack::unpack_zip(&mut zip, &picks, unpacker)
 }

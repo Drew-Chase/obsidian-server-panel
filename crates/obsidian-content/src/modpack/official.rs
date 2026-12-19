@@ -1,13 +1,13 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use obsidian_common::{CommonError, Loader, Result, TaskHandle, UserId};
+use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished, UserId};
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
 use super::{loader_named, manifest};
 use crate::archive;
-use crate::http;
-use crate::manager::{ContentManager, verify_checksums};
+use crate::http::{self, Checksums};
+use crate::manager::ContentManager;
 use crate::model::{ModpackRequest, ProjectVersion, ServerPackRequest};
 use crate::platform::{ContentPlatform, Platform};
 use crate::serverimport::{
@@ -79,7 +79,6 @@ impl ContentManager {
 		{
 			return Err(CommonError::Conflict("the prepared server does not match this request".into()));
 		}
-		let archive = tokio::fs::read(&archive_file).await?;
 		if server.bootstrap {
 			let digest = server.report.as_ref().map(|report| report.digest.as_str());
 			if digest.is_none() || request.script_ack.as_deref() != digest {
@@ -87,9 +86,9 @@ impl ContentManager {
 					"acknowledge this server's install script before creating the server".into(),
 				));
 			}
-			return self.install_bootstrap(instances, owner, &request, &server, archive, task).await;
+			return self.install_bootstrap(instances, owner, &request, &server, archive_file, task).await;
 		}
-		self.install_standard(instances, owner, &request, archive, task).await
+		self.install_standard(instances, owner, &request, archive_file, task).await
 	}
 
 	pub(crate) async fn prepare_server_pack(
@@ -111,11 +110,20 @@ impl ContentManager {
 			.as_deref()
 			.ok_or_else(|| CommonError::Conflict("the official server pack must be downloaded manually".into()))?;
 		task.progress(0.1, "Downloading server pack");
-		let bytes = http::download(&self.http, url).await?;
-		verify_checksums(&bytes, pack.sha1.as_deref(), pack.sha256.as_deref())?;
+		let id = new_id();
+		let archive_file = archive_path(&self.paths.cache_dir, &id)?;
+		let folder = Unfinished::new(archive_file.parent().unwrap_or(&archive_file));
+		let checksums = Checksums { sha1: pack.sha1.as_deref(), sha256: pack.sha256.as_deref() };
+		http::download_to(&self.http, url, &archive_file, checksums).await?;
 		task.progress(0.8, "Checking the server pack");
-		let report = zip_report(&bytes)?;
-		let bootstrap = is_bootstrapper(&bytes)?;
+		let checked = archive_file.clone();
+		let (report, bootstrap) = archive::blocking(move || {
+			let mut zip = archive::open_file(&checked)?;
+			let report = zip_report(&mut zip);
+			let bootstrap = is_bootstrapper(&zip, report.as_ref());
+			Ok((report, bootstrap))
+		})
+		.await?;
 		let name = provider.project(project_id).await?.name;
 		let (mc_version, loader) = software_of(provider, project_id, version_id, &pack).await?;
 		let server = PreparedServer {
@@ -130,8 +138,8 @@ impl ContentManager {
 			report,
 			prepared_at: now(),
 		};
-		let id = new_id();
-		save_prepared(&self.paths.cache_dir, &id, &server, &bytes).await?;
+		save_prepared(&self.paths.cache_dir, &id, &server).await?;
+		folder.keep();
 		Ok((id, server))
 	}
 
@@ -141,7 +149,7 @@ impl ContentManager {
 		owner: UserId,
 		request: &ModpackRequest,
 		server: &PreparedServer,
-		archive: Vec<u8>,
+		archive_file: PathBuf,
 		task: &TaskHandle,
 	) -> Result<Value> {
 		let provider = self.provider(request.platform)?;
@@ -192,9 +200,10 @@ impl ContentManager {
 		instances.acknowledge_scripts(instance_id, &digest, owner).await?;
 		task.progress(0.2, "Extracting server files");
 		let target = directory.clone();
-		task.shield(tokio::task::spawn_blocking(move || archive::extract_all(&archive, &target)))
-			.await
-			.map_err(|error| CommonError::Other(error.to_string()))??;
+		archive::on_task(task, 0.2, 0.3, move |progress| {
+			archive::extract_all(archive::file_reader(&archive_file)?, &target, Some(progress))
+		})
+		.await?;
 		task.progress(0.3, "Running the server installer");
 		instances.install_and_wait(instance_id).await?;
 		self.refresh(instance_id).await?;
@@ -211,7 +220,7 @@ impl ContentManager {
 		instances: &InstanceManager,
 		owner: UserId,
 		request: &ModpackRequest,
-		archive: Vec<u8>,
+		archive_file: PathBuf,
 		task: &TaskHandle,
 	) -> Result<Value> {
 		let provider = self.provider(request.platform)?;
@@ -221,7 +230,12 @@ impl ContentManager {
 			.download_url
 			.as_deref()
 			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
-		let pack = manifest::parse(&http::download(&self.http, url).await?)?;
+		let staged = self.staged_download();
+		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
+		http::download_to(&self.http, url, staged.path(), checksums).await?;
+		let manifest_file = staged.path().to_owned();
+		let pack = archive::blocking(move || manifest::parse(archive::file_reader(&manifest_file)?)).await?;
+		drop(staged);
 		let name = request
 			.name
 			.clone()
@@ -253,7 +267,7 @@ impl ContentManager {
 			.apply_branding(instances, instance_id, provider.as_ref(), &request.project_id)
 			.await;
 		task.progress(0.2, "Extracting server pack");
-		let installed = self.register_standard_pack(instance_id, &directory, archive, task).await?;
+		let installed = self.register_standard_pack(instance_id, &directory, archive_file, task).await?;
 		task.progress(0.6, "Installing server");
 		instances.install_and_wait(instance_id).await?;
 		Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": [], "warnings": warnings }))
@@ -263,17 +277,17 @@ impl ContentManager {
 		&self,
 		instance_id: i64,
 		directory: &Path,
-		archive: Vec<u8>,
+		archive_file: PathBuf,
 		task: &TaskHandle,
 	) -> Result<usize> {
 		let target = directory.to_path_buf();
-		let written = task.shield(tokio::task::spawn_blocking(move || archive::extract_server_pack(&archive, &target)))
-			.await
-			.map_err(|error| CommonError::Other(error.to_string()))??;
+		let written = archive::on_task(task, 0.2, 0.55, move |progress| {
+			archive::extract_server_pack(archive::file_reader(&archive_file)?, &target, Some(progress))
+		})
+		.await?;
 		let mut installed = 0;
 		for relative in written.iter().filter(|path| is_pack_mod(path)) {
-			let bytes = tokio::fs::read(directory.join(relative)).await?;
-			self.register_pack_mod(instance_id, relative, None, &bytes).await?;
+			self.register_pack_mod(instance_id, relative, None, &directory.join(relative)).await?;
 			installed += 1;
 		}
 		if installed == 0 {

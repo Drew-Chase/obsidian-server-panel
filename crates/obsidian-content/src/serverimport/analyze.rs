@@ -1,7 +1,10 @@
+use std::io::{Read, Seek};
+
 use obsidian_common::{Loader, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
+use zip::ZipArchive;
 
 use super::report::{ScriptReport, is_bootstrapper, zip_report};
 use crate::archive;
@@ -52,8 +55,8 @@ impl Found {
 	}
 }
 
-pub fn analyze_zip(bytes: &[u8], draft_id: &str) -> Result<ImportAnalysis> {
-	let mut zip = archive::open(bytes)?;
+pub fn analyze_zip(source: impl Read + Seek, draft_id: &str) -> Result<ImportAnalysis> {
+	let mut zip = archive::open_reader(source)?;
 	let names: Vec<String> = zip
 		.file_names()
 		.filter_map(|name| name.ok())
@@ -69,7 +72,8 @@ pub fn analyze_zip(bytes: &[u8], draft_id: &str) -> Result<ImportAnalysis> {
 		found.set_loader(Loader::Vanilla, None);
 	}
 	let launch_candidates = launch_candidates(&names);
-	let bootstrap = is_bootstrapper(bytes)?;
+	let report = zip_report(&mut zip);
+	let bootstrap = is_bootstrapper(&zip, report.as_ref());
 	let missing = missing_fields(&found, bootstrap, launch_candidates.is_empty());
 	Ok(ImportAnalysis {
 		draft_id: draft_id.to_owned(),
@@ -79,12 +83,12 @@ pub fn analyze_zip(bytes: &[u8], draft_id: &str) -> Result<ImportAnalysis> {
 		loader_version: found.loader_version,
 		launch_candidates,
 		bootstrap,
-		report: zip_report(bytes)?,
+		report,
 		missing,
 	})
 }
 
-fn read_manifests(zip: &mut archive::Archive<'_>, found: &mut Found) {
+fn read_manifests<R: Read + Seek>(zip: &mut ZipArchive<R>, found: &mut Found) {
 	if let Some(value) = json(zip, "manifest.json") {
 		read_curseforge(&value, found);
 	}
@@ -191,7 +195,7 @@ fn read_root_file(file: &str, found: &mut Found) {
 	}
 }
 
-fn server_jar_version(zip: &mut archive::Archive<'_>, names: &[String]) -> Option<String> {
+fn server_jar_version<R: Read + Seek>(zip: &mut ZipArchive<R>, names: &[String]) -> Option<String> {
 	if !names.iter().any(|name| name == "server.jar") {
 		return None;
 	}
@@ -240,7 +244,7 @@ fn missing_fields(found: &Found, bootstrap: bool, no_launch: bool) -> Vec<String
 	missing
 }
 
-fn json(zip: &mut archive::Archive<'_>, name: &str) -> Option<Value> {
+fn json<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> Option<Value> {
 	serde_json::from_slice(&archive::read(zip, name, JSON_LIMIT)?).ok()
 }
 

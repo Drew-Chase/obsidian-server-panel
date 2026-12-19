@@ -177,9 +177,16 @@ impl Drop for Unpacker<'_> {
 	}
 }
 
+#[derive(Debug, Clone)]
+pub struct ZipName {
+	pub index: usize,
+	pub name: PathBuf,
+	pub is_dir: bool,
+}
+
 /// Entries with a safe relative name, in archive order. Symlinks are left out, so an archive cannot
 /// plant a link that later writes follow.
-pub fn zip_names<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<Vec<(usize, PathBuf)>> {
+pub fn zip_names<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<Vec<ZipName>> {
 	let mut names = Vec::with_capacity(archive.len());
 	for index in 0..archive.len() {
 		let entry = archive.by_index_raw(index).map_err(corrupt)?;
@@ -187,7 +194,7 @@ pub fn zip_names<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<Vec<(usi
 			continue;
 		}
 		if let Some(name) = entry.enclosed_name().filter(|name| !name.as_os_str().is_empty()) {
-			names.push((index, name));
+			names.push(ZipName { index, name, is_dir: entry.is_dir() });
 		}
 	}
 	Ok(names)
@@ -372,9 +379,9 @@ mod tests {
 		let dir = tempfile::tempdir().unwrap();
 		let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
 		let names = zip_names(&mut archive).unwrap();
-		let listed: Vec<_> = names.iter().map(|(_, name)| name.to_string_lossy().replace('\\', "/")).collect();
+		let listed: Vec<_> = names.iter().map(|entry| entry.name.to_string_lossy().replace('\\', "/")).collect();
 		assert_eq!(listed, ["config", "config/a.toml"]);
-		let picks: Vec<_> = names.into_iter().map(|(index, name)| (index, dir.path().join(name))).collect();
+		let picks: Vec<_> = names.into_iter().map(|entry| (entry.index, dir.path().join(entry.name))).collect();
 		assert_eq!(unpack_zip(&mut archive, &picks, unpacker(dir.path())).unwrap(), 2);
 		assert_eq!(fs::read(dir.path().join("config/a.toml")).unwrap(), b"a = 1");
 		assert!(!dir.path().join("link").exists());

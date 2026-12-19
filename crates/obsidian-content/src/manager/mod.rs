@@ -40,7 +40,9 @@ use crate::platforms::{CurseForge, Hangar, Modrinth, Spiget};
 use crate::serverpack::DraftStore;
 use crate::{CURSEFORGE_API_KEY, http, icon};
 
-pub(crate) use install::{content_filename, jar_filename, safe_filename, verify_checksums};
+pub(crate) use install::{content_filename, jar_filename, safe_filename};
+#[cfg(test)]
+pub(crate) use install::verify_checksums;
 pub(crate) use store::{DISABLED_SUFFIX, NewRecord};
 
 pub(crate) const LEVEL_NAME_KEY: &str = "level-name";
@@ -73,6 +75,7 @@ impl ContentManager {
 		if let Some(key) = CURSEFORGE_API_KEY.filter(|key| !key.is_empty()) {
 			platforms.push(Arc::new(CurseForge::new(http.clone(), key)));
 		}
+		let _ = std::fs::remove_dir_all(paths.cache_dir.join(install::DOWNLOADS));
 		Self::assemble(db, paths, tasks, http, platforms)
 	}
 

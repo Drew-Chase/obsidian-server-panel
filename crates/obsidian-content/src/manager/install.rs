@@ -1,17 +1,20 @@
 use std::path::Path;
 
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{CommonError, Result, TaskHandle, Unfinished};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use tokio::io::AsyncWriteExt;
 
 use super::store::{self, NewRecord};
 use super::{ContentManager, kind_for_loader};
-use crate::http;
+use crate::http::{self, Checksums};
 use crate::metadata;
 use crate::icon;
 use crate::model::{InstalledContent, ProjectVersion};
 use crate::platform::{ContentPlatform, Kind};
+
+/// Scratch downloads that live only while a task unpacks them.
+pub(crate) const DOWNLOADS: &str = "downloads";
 
 pub(crate) struct Download {
 	pub version: ProjectVersion,
@@ -90,6 +93,36 @@ impl ContentManager {
 		Ok((version, bytes))
 	}
 
+	/// Streams a version's file to `dest` instead of holding it in memory, for worlds and other large files.
+	pub(crate) async fn download_verified_to(
+		&self,
+		provider: &dyn ContentPlatform,
+		project_id: &str,
+		version_id: &str,
+		dest: &Path,
+		task: &TaskHandle,
+	) -> Result<ProjectVersion> {
+		let work = async {
+			task.progress(0.1, "Resolving version");
+			let version = provider.version(project_id, version_id).await?;
+			let url = version
+				.download_url
+				.as_deref()
+				.ok_or_else(|| CommonError::Conflict("this version must be downloaded manually".into()))?;
+			task.progress(0.3, "Downloading");
+			let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
+			http::download_to(&self.http, url, dest, checksums).await?;
+			Ok(version)
+		};
+		task.cancellable(work).await
+	}
+
+	/// A scratch file for a download that is unpacked and thrown away. It is removed when dropped.
+	pub(crate) fn staged_download(&self) -> Unfinished {
+		let name = format!("{}.download", hex::encode(rand::random::<[u8; 16]>()));
+		Unfinished::new(self.paths.cache_dir.join(DOWNLOADS).join(name))
+	}
+
 	pub(crate) async fn add_file(&self, record: &NewRecord<'_>, bytes: &[u8]) -> Result<InstalledContent> {
 		let _files = self.files.lock().await;
 		let pool = self.db.pool();
@@ -149,9 +182,7 @@ pub(crate) fn verify_checksums(bytes: &[u8], sha1: Option<&str>, sha256: Option<
 	if valid {
 		Ok(())
 	} else {
-		Err(CommonError::Other(
-			"downloaded file failed checksum verification".into(),
-		))
+		Err(http::checksum_failed())
 	}
 }
 
