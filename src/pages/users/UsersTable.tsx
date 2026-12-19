@@ -31,7 +31,7 @@ export function UsersTable({ onEdit }: UsersTableProps) {
               {user.totp_enabled && <Chip tone="green">2FA</Chip>}
             </div>
             <p className="truncate font-mono text-[11px] text-ink-3 uppercase">
-              {user.email ?? "no email"} · {user.instance_limit} instance limit · joined{" "}
+              {user.email ? `${user.email}${user.email_verified ? "" : " (unconfirmed)"}` : "no email"} · {user.instance_limit} instance limit · joined{" "}
               {format(new Date(user.created_at), "d MMM yyyy")}
             </p>
           </div>

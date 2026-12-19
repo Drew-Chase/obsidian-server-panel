@@ -71,7 +71,7 @@
     },
     "code": "Setup code",
     "codeHint": "Shown in the panel's log when it starts, or run `obsidian setup-code` on the server.",
-    "adminEmailHint": "Optional. Needed for password resets and email sign-in codes.",
+    "adminEmailHint": "Optional. Used for email sign-in codes, and for password resets once you confirm it under Settings, Account.",
     "smtpToggle": "Set up outgoing email",
     "smtpToggleHint": "Enables password resets and emailed sign-in codes. You can skip this and add it later.",
     "smtpHost": "SMTP host",
@@ -89,8 +89,8 @@
   },
   "reset": {
     "requestHeadline": "Reset your password",
-    "requestSubtitle": "Enter the email address on your account and we will send a reset link.",
-    "requestSent": "If an account matches that address, a reset link is on its way. The link expires after a short time.",
+    "requestSubtitle": "Enter the confirmed email address on your account and we will send a reset link.",
+    "requestSent": "If an account has confirmed that address, a reset link is on its way. The link expires after a short time.",
     "send": "Send reset link",
     "chooseHeadline": "Choose a new password",
     "chooseSubtitle": "Setting a new password signs you out everywhere.",
@@ -107,7 +107,7 @@
     "expiredBody": "Invites can be used once and expire after a few days. Ask an administrator for a new link.",
     "headline": "Join the panel",
     "subtitle": "Create your account to start managing servers.",
-    "emailHint": "Optional. Used for password resets and sign-in codes.",
+    "emailHint": "Optional. Used for sign-in codes, and for password resets once you confirm it under Settings, Account.",
     "create": "Create account"
   }
 }

@@ -121,6 +121,30 @@ export function useUpdateAccount() {
   });
 }
 
+export function useSendEmailVerification() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<void>("/account/email/verification"),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: currentUserKey }),
+  });
+}
+
+export function useConfirmEmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => api.post<UserProfile>("/account/email/verify", { code }),
+    onSuccess: (user) => queryClient.setQueryData(currentUserKey, user),
+  });
+}
+
+export function useCancelEmailChange() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<UserProfile>("/account/email/verification"),
+    onSuccess: (user) => queryClient.setQueryData(currentUserKey, user),
+  });
+}
+
 export function useChangePassword() {
   return useMutation({
     mutationFn: (body: { current_password: string; new_password: string; keep_api_tokens: boolean }) =>
