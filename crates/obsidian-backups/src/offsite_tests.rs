@@ -142,6 +142,24 @@ async fn retention_removes_old_copies_and_their_chunks_but_keeps_locked_ones() -
 }
 
 #[tokio::test]
+async fn a_copy_retention_would_remove_at_once_is_refused_unless_locked() -> Result<()> {
+	let keep_one = OffsiteConfig { keep_hourly: 0, keep_daily: 1, keep_weekly: 0, keep_monthly: 0, ..config() };
+	let f = fixture(keep_one).await?;
+	world(&f.source, "level.dat", "a", 5000);
+	let older = f.backup().await?;
+	world(&f.source, "level.dat", "b", 5000);
+	let newer = f.backup().await?;
+	f.store.upload_offsite(1, &newer, &f.task).await?;
+	let puts = f.bucket.puts();
+	assert!(matches!(f.store.upload_offsite(1, &older, &f.task).await, Err(CommonError::Conflict(_))));
+	assert_eq!(f.bucket.puts(), puts, "nothing was sent for a copy that would be removed");
+	f.store.set_locked(1, &older, true).await?;
+	f.store.upload_offsite(1, &older, &f.task).await?;
+	assert_eq!(f.remote_ids().await.len(), 2);
+	Ok(())
+}
+
+#[tokio::test]
 async fn a_lost_index_is_rebuilt_from_the_bucket() -> Result<()> {
 	let f = fixture(config()).await?;
 	world(&f.source, "level.dat", "a", 5000);

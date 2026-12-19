@@ -10,7 +10,7 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use super::{BackupStore, SNAPSHOTS_DIR, blocking, read_guard};
 use crate::index;
 use crate::manifest::{self, Manifest};
-use crate::model::RetentionPolicy;
+use crate::model::{RetentionPolicy, SnapshotInfo};
 use crate::offsite::target::{Offsite, Target};
 use crate::offsite::{OffsiteCheck, OffsiteConfig, OffsiteListing, OffsiteSnapshot, OffsiteState, index as remote_index, layout};
 use crate::{relocate, retention};
@@ -151,6 +151,11 @@ impl BackupStore {
 		let info = index::find(self.db.pool(), instance, id).await?;
 		task.progress(0.0, "Connecting to off-site storage");
 		let connection = self.connect_offsite(instance).await?;
+		if !info.locked && self.outlived_offsite(instance, &connection, &info).await? {
+			return Err(CommonError::Conflict(
+				"off-site retention keeps only newer copies, so this one would be removed right away. Lock the backup to keep a copy off-site".into(),
+			));
+		}
 		let built = self.local_manifest(instance, id).await?;
 		task.progress(0.0, "Checking what is already off-site");
 		let present: HashSet<String> = connection.target.chunk_names(&connection.folder).await?.into_iter().collect();
@@ -202,12 +207,28 @@ impl BackupStore {
 		self.sweep_offsite(instance, &connection).await
 	}
 
-	async fn apply_offsite_retention(&self, instance: InstanceId, connection: &Connection) -> Result<()> {
-		self.sync_offsite(instance, connection).await?;
+	async fn retention_candidates(&self, instance: InstanceId, connection: &Connection) -> Result<Vec<SnapshotInfo>> {
 		let locked: HashSet<String> =
 			index::list(self.db.pool(), instance).await?.into_iter().filter(|s| s.locked).map(|s| s.id).collect();
 		let remote = remote_index::list(self.db.pool(), &connection.folder, &HashSet::new()).await?;
-		let candidates: Vec<_> = remote.iter().filter(|snapshot| !locked.contains(&snapshot.id)).map(OffsiteSnapshot::info).collect();
+		Ok(remote.iter().filter(|snapshot| !locked.contains(&snapshot.id)).map(OffsiteSnapshot::info).collect())
+	}
+
+	/// Whether off-site retention would remove a copy of `info` as soon as it arrived.
+	async fn outlived_offsite(&self, instance: InstanceId, connection: &Connection, info: &SnapshotInfo) -> Result<bool> {
+		if !self.offsite.synced().contains(&connection.folder) {
+			self.sync_offsite(instance, connection).await?;
+		}
+		let mut candidates = self.retention_candidates(instance, connection).await?;
+		if !candidates.iter().any(|snapshot| snapshot.id == info.id) {
+			candidates.push(info.clone());
+		}
+		Ok(retention::expired(&candidates, &connection.keep).contains(&info.id))
+	}
+
+	async fn apply_offsite_retention(&self, instance: InstanceId, connection: &Connection) -> Result<()> {
+		self.sync_offsite(instance, connection).await?;
+		let candidates = self.retention_candidates(instance, connection).await?;
 		let expired = retention::expired(&candidates, &connection.keep);
 		if expired.is_empty() {
 			return Ok(());
