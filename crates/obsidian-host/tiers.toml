@@ -1,0 +1,39 @@
+# Placeholder plans. Replace the numbers with the ones you sell.
+#
+# memory_mb       heap the account's servers may commit in total. The container gets
+#                 memory_mb x 1.25 + 512 MB for off-heap memory and the panel itself.
+# cpu_millicores  1000 is one core, shared by the account's servers.
+# disk_gb         the panel's quota for the account's data volume.
+# published_ports host ports for Bedrock, Geyser, voice chat and Votifier. SFTP gets one more.
+
+[[tier]]
+id = "starter"
+name = "Starter"
+memory_mb = 4096
+cpu_millicores = 2000
+disk_gb = 20
+published_ports = 2
+
+[[tier]]
+id = "standard"
+name = "Standard"
+memory_mb = 8192
+cpu_millicores = 3000
+disk_gb = 40
+published_ports = 4
+
+[[tier]]
+id = "pro"
+name = "Pro"
+memory_mb = 16384
+cpu_millicores = 4000
+disk_gb = 80
+published_ports = 8
+
+[[tier]]
+id = "ultimate"
+name = "Ultimate"
+memory_mb = 32768
+cpu_millicores = 6000
+disk_gb = 160
+published_ports = 10

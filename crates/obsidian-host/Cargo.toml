@@ -1,0 +1,58 @@
+[package]
+name = "obsidian-host"
+version = "0.0.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[lib]
+name = "obsidian_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "obsidian-host"
+path = "src/main.rs"
+
+[dependencies]
+obsidian-hosting-api = { workspace = true }
+obsidian-router = { workspace = true }
+actix-governor = { workspace = true }
+actix-web = { workspace = true }
+async-trait = { workspace = true }
+backon = { workspace = true }
+bollard = "0.22"
+chrono = { workspace = true }
+clap = { workspace = true }
+figment = { workspace = true }
+futures-util = { workspace = true }
+governor = { workspace = true }
+hex = { workspace = true }
+instant-acme = { version = "0.8.6", features = ["rcgen"] }
+ipnet = { workspace = true }
+local-ip-address = { workspace = true }
+rand = { workspace = true }
+rcgen = "0.14"
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+socket2 = "0.6"
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+utoipa = { workspace = true }
+utoipa-scalar = { workspace = true }
+x509-parser = "0.18"
+
+[dev-dependencies]
+base64 = "0.22"
+bytes = "1"
+figment = { workspace = true, features = ["test"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+rcgen = { version = "0.14", features = ["x509-parser"] }
+tempfile = "3"
+wiremock = "0.6"
