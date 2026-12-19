@@ -47,6 +47,7 @@ impl Manifest {
 }
 
 const LOCK_EXTENSION: &str = "locked";
+const PENDING_EXTENSION: &str = "pulling";
 
 pub(crate) fn check_id(id: &str) -> Result<()> {
 	if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
@@ -107,6 +108,10 @@ pub(crate) fn read(snapshots: &Path, id: &str) -> Result<Manifest> {
 }
 
 pub(crate) fn write(snapshots: &Path, manifest: &Manifest) -> Result<()> {
+	write_to(snapshots, &file_path(snapshots, &manifest.id), manifest)
+}
+
+fn write_to(snapshots: &Path, path: &Path, manifest: &Manifest) -> Result<()> {
 	fs::create_dir_all(snapshots)?;
 	let mut temp = NamedTempFile::new_in(snapshots)?;
 	{
@@ -115,7 +120,36 @@ pub(crate) fn write(snapshots: &Path, manifest: &Manifest) -> Result<()> {
 		out.flush()?;
 	}
 	temp.as_file().sync_all()?;
-	locked::persist(temp, &file_path(snapshots, &manifest.id))?;
+	locked::persist(temp, path)?;
+	Ok(())
+}
+
+// A snapshot being copied back from off-site storage. Its chunks count as referenced, so a cleanup that runs while they
+// arrive keeps them, yet it is not a snapshot until `commit_pending` gives it its final name.
+fn pending_path(snapshots: &Path, id: &str) -> PathBuf {
+	snapshots.join(format!("{id}.{PENDING_EXTENSION}"))
+}
+
+pub(crate) fn write_pending(snapshots: &Path, manifest: &Manifest) -> Result<()> {
+	write_to(snapshots, &pending_path(snapshots, &manifest.id), manifest)
+}
+
+pub(crate) fn commit_pending(snapshots: &Path, id: &str) -> Result<()> {
+	Ok(locked::retry(|| fs::rename(pending_path(snapshots, id), file_path(snapshots, id)))?)
+}
+
+pub(crate) fn remove_pending(snapshots: &Path, id: &str) -> Result<()> {
+	match locked::retry(|| fs::remove_file(pending_path(snapshots, id))) {
+		Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+		_ => Ok(()),
+	}
+}
+
+/// Drops copies from off-site storage that a stop of the panel cut off.
+pub(crate) fn clear_pending(snapshots: &Path) -> Result<()> {
+	for id in stems(snapshots, PENDING_EXTENSION)? {
+		remove_pending(snapshots, &id)?;
+	}
 	Ok(())
 }
 
@@ -154,6 +188,10 @@ pub(crate) fn referenced_chunks(snapshots: &Path) -> Result<HashSet<String>> {
 	let mut hashes = HashSet::new();
 	for id in list_ids(snapshots)? {
 		let manifest = read(snapshots, &id)?;
+		hashes.extend(manifest.entries.into_iter().flat_map(|entry| entry.chunks));
+	}
+	for id in stems(snapshots, PENDING_EXTENSION)? {
+		let manifest: Manifest = serde_json::from_reader(BufReader::new(File::open(pending_path(snapshots, &id))?))?;
 		hashes.extend(manifest.entries.into_iter().flat_map(|entry| entry.chunks));
 	}
 	Ok(hashes)

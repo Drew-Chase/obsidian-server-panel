@@ -18,6 +18,8 @@ use crate::safe_restore::{self, Files, SAFETY_LABEL};
 use crate::{archive, index, relocate, restore, retention, snapshot};
 
 mod archived;
+mod offsite;
+mod offsite_pull;
 mod quota;
 mod templates;
 
@@ -39,6 +41,7 @@ pub struct BackupStore {
 	damaged: Arc<Mutex<HashMap<InstanceId, Vec<SnapshotInfo>>>>,
 	archives: Arc<Mutex<HashMap<String, Arc<RwLock<()>>>>>,
 	templates: Arc<RwLock<()>>,
+	offsite: offsite::Slot,
 }
 
 #[derive(Clone, Default)]
@@ -76,7 +79,10 @@ impl BackupStore {
 			damaged: Arc::default(),
 			archives: Arc::default(),
 			templates: Arc::default(),
+			offsite: offsite::Slot::default(),
 		};
+		let pending = root.clone();
+		blocking(move || offsite::clear_pending_pulls(&pending)).await?;
 		store.reconcile(&root).await?;
 		Ok(store)
 	}
@@ -482,7 +488,7 @@ fn sweep_chunks(chunks: &ChunkStore, snapshots: &Path) -> Result<(u64, u64)> {
 	}
 }
 
-async fn blocking<T, F>(work: F) -> Result<T>
+pub(crate) async fn blocking<T, F>(work: F) -> Result<T>
 where
 	F: FnOnce() -> Result<T> + Send + 'static,
 	T: Send + 'static,

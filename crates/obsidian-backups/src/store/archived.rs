@@ -32,6 +32,7 @@ impl BackupStore {
 			archive::remove_tree(&repo.dir)
 		})
 		.await?;
+		self.purge_offsite_later(instance);
 		self.forget(instance).await
 	}
 

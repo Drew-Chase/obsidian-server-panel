@@ -6,22 +6,34 @@ license.workspace = true
 publish = false
 
 [dependencies]
+argon2 = { workspace = true }
+async-trait = { workspace = true }
+backon = { workspace = true }
 blake3 = { workspace = true }
+bytes = "1"
 bytesize = { workspace = true }
+chacha20poly1305 = { workspace = true }
 chrono = { workspace = true }
 dunce = "1"
 fastcdc = "5"
+futures-util = { workspace = true }
+governor = { workspace = true }
+hex = { workspace = true }
 ignore = "0.4"
 obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
 obsidian-rcon = { workspace = true }
+rand = { workspace = true }
 rayon = "1"
+reqwest = { workspace = true }
+rusty-s3 = "0.12"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true }
 tracing = { workspace = true }
+url = "2"
 utoipa = { workspace = true }
 walkdir = { workspace = true }
 zip = { version = "9", default-features = false, features = ["deflate"] }

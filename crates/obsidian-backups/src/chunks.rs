@@ -55,6 +55,40 @@ impl ChunkStore {
 		Ok(data)
 	}
 
+	/// The compressed bytes as stored, for copying the chunk elsewhere.
+	pub fn read_packed(&self, hash: &str) -> Result<Vec<u8>> {
+		match fs::read(self.path(hash)) {
+			Ok(packed) => Ok(packed),
+			Err(error) if error.kind() == io::ErrorKind::NotFound => {
+				Err(CommonError::NotFound(format!("backup chunk {hash} is missing; the backup was removed or is damaged")))
+			}
+			Err(error) => Err(error.into()),
+		}
+	}
+
+	/// Stores compressed bytes copied from elsewhere, after checking they unpack to the chunk named `hash`.
+	pub fn put_packed(&self, hash: &str, packed: &[u8]) -> Result<()> {
+		let data = zstd::stream::decode_all(packed)?;
+		if blake3::hash(&data).to_hex().as_str() != hash {
+			return Err(CommonError::Other(format!("backup chunk {hash} failed verification")));
+		}
+		let path = self.path(hash);
+		if path.exists() {
+			return Ok(());
+		}
+		let parent = path.parent().ok_or_else(|| io::Error::other("chunk path has no parent"))?;
+		fs::create_dir_all(parent)?;
+		let mut temp = NamedTempFile::new_in(parent)?;
+		temp.write_all(packed)?;
+		temp.as_file().sync_data()?;
+		locked::persist_new(temp, &path)?;
+		Ok(())
+	}
+
+	pub fn contains(&self, hash: &str) -> bool {
+		self.path(hash).is_file()
+	}
+
 	pub fn sweep(&self, referenced: &HashSet<String>) -> io::Result<(u64, u64)> {
 		let (mut removed, mut freed) = (0, 0);
 		for entry in WalkDir::new(&self.dir).min_depth(2).into_iter().filter_map(|entry| entry.ok()) {
