@@ -25,7 +25,8 @@ export function useSmoothScroller(wrapper: RefObject<HTMLElement | null>): Lenis
       naiveDimensions: true,
       duration: 0.5,
       //easing: (t) => t,
-      prevent: (node) => node instanceof Element && node.closest("[data-native-scroll]") !== null,
+      // Gecko reports a textarea's overflow as visible, so allowNestedScroll never sees it scroll.
+      prevent: (node) => node instanceof Element && node.closest("[data-native-scroll], textarea") !== null,
     });
     setScroller(instance);
     return () => {
