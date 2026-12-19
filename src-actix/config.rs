@@ -11,12 +11,14 @@ use obsidian_instances::{PortRange, parse_port_ranges};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::https::settings::AcmeSettings;
+
 const DATA_DIR_VAR: &str = "OBSIDIAN_DATA_DIR";
 const DEFAULT_DATA_DIR: &str = "data";
 
 static DATA_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
 const ENV_PREFIX: &str = "OBSIDIAN_";
-const NESTED_SECTIONS: [&str; 4] = ["smtp", "admin", "s3", "oidc"];
+const NESTED_SECTIONS: [&str; 5] = ["smtp", "admin", "s3", "oidc", "acme"];
 const DEFAULT_SMTP_PORT: u16 = 587;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +74,12 @@ pub struct Config {
 	pub s3: Option<OffsiteConfig>,
 	/// Single sign-on from `OBSIDIAN_OIDC_*`, which pins it read-only in the panel. See `OidcConfig` for the fields.
 	pub oidc: Option<OidcConfig>,
+	/// Built-in HTTPS from `OBSIDIAN_ACME_*`. Cleared on load unless it names a domain and the panel is not hosted.
+	pub acme: Option<AcmeSettings>,
+	/// Port the built-in HTTPS listens on. Defaults to 443 while `acme` is set and is cleared otherwise.
+	pub https_port: Option<u16>,
+	/// The hosting platform's domain. Set on hosted panels, whose TLS the host terminates.
+	pub hosted_domain: Option<String>,
 }
 
 impl Default for Config {
@@ -104,6 +112,9 @@ impl Default for Config {
 			service_token: None,
 			s3: None,
 			oidc: None,
+			acme: None,
+			https_port: None,
+			hosted_domain: None,
 		}
 	}
 }
@@ -203,6 +214,7 @@ impl Config {
 			.extract::<Self>()?;
 		config.s3 = text_from_env("S3", &S3_TEXT, config.s3.take());
 		config.oidc = text_from_env("OIDC", &OIDC_TEXT, config.oidc.take());
+		crate::https::settings::resolve(&mut config)?;
 		Ok(Self { data_dir, ..config })
 	}
 }

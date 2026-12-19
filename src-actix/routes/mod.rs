@@ -14,6 +14,7 @@ pub mod deleted_backups;
 pub mod databases;
 pub mod files;
 pub mod health;
+pub mod https;
 pub mod imports;
 pub mod instances;
 pub mod logs;
@@ -65,6 +66,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(settings::configure)
 			.configure(offsite_settings::configure)
 			.configure(sso_settings::configure)
+			.configure(https::configure)
 			.configure(notifications::configure)
 			.configure(java::configure)
 			.configure(system::configure)

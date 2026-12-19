@@ -160,10 +160,13 @@ pub fn base_url(state: &AppState, req: &HttpRequest) -> String {
 	state.public_url.get().unwrap_or_else(|| request_origin(req))
 }
 
-/// Whether the browser reached the panel over HTTPS. A page opened over plain HTTP says so in `Origin`, and it must not get a
-/// Secure cookie it would drop, which happens when a panel with an HTTPS public URL is opened by its local address.
+/// Whether the browser reached the panel over HTTPS: the panel's own TLS listener, a trusted proxy that says so, or an HTTPS
+/// public URL. A page opened over plain HTTP says so in `Origin`, and it must not get a Secure cookie it would drop, which
+/// happens when a panel with an HTTPS public URL is opened by its local address.
 pub fn is_https(state: &AppState, req: &HttpRequest) -> bool {
-	forwarded_proto_is_https(state, req) || (state.public_url.is_https() && !opened_over_http(req))
+	req.app_config().secure()
+		|| forwarded_proto_is_https(req, &state.config.trusted_proxies)
+		|| (state.public_url.is_https() && !opened_over_http(req))
 }
 
 fn opened_over_http(req: &HttpRequest) -> bool {
@@ -173,8 +176,13 @@ fn opened_over_http(req: &HttpRequest) -> bool {
 		.is_some_and(|origin| origin.starts_with("http://"))
 }
 
-fn forwarded_proto_is_https(state: &AppState, req: &HttpRequest) -> bool {
-	from_trusted_proxy(req, &state.config.trusted_proxies)
+/// Whether a trusted proxy in front of the panel took the request over HTTPS.
+pub fn forwarded_https(req: &HttpRequest) -> bool {
+	forwarded_proto_is_https(req, trusted_proxies(req))
+}
+
+fn forwarded_proto_is_https(req: &HttpRequest, trusted: &[IpNet]) -> bool {
+	from_trusted_proxy(req, trusted)
 		&& req
 			.headers()
 			.get(X_FORWARDED_PROTO)

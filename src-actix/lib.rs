@@ -8,6 +8,7 @@ mod deleted_recovery;
 mod disk_monitor;
 mod email;
 mod error;
+mod https;
 mod offsite_jobs;
 mod openapi;
 mod public_url;
@@ -147,7 +148,9 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let state = AppState::new(config).await?;
 	routes::settings::seed_from_config(&state).await?;
 	state.instances.pin_port_ranges(&state.config.port_ranges)?;
-	state.instances.reserve_system_ports(&[(PortUse::Panel, port), (PortUse::Sftp, sftp_port)]).await?;
+	let https_port = state.config.https_port.unwrap_or(0);
+	let system_ports = [(PortUse::Panel, port), (PortUse::PanelHttps, https_port), (PortUse::Sftp, sftp_port)];
+	state.instances.reserve_system_ports(&system_ports).await?;
 	state.instances.reconcile_ports().await;
 	state.instances.apply_pinned_port_ranges().await;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
@@ -178,12 +181,16 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	#[cfg(feature = "updater")]
 	updater::spawn_background_checks();
 
+	let tls = https::prepare(&state)?;
+	let redirect = https::redirect::HttpsRedirect::from_config(&state.config).map(web::Data::new);
 	let data = web::Data::new(state.clone());
-	let server = HttpServer::new(move || {
-		App::new()
-			.app_data(data.clone())
-			.app_data(json_config(JSON_BODY_LIMIT))
-			.wrap(middleware::from_fn(csrf::verify_origin))
+	let mut server = HttpServer::new(move || {
+		let mut app = App::new().app_data(data.clone()).app_data(json_config(JSON_BODY_LIMIT));
+		if let Some(redirect) = &redirect {
+			app = app.app_data(redirect.clone());
+		}
+		app.wrap(middleware::from_fn(csrf::verify_origin))
+			.wrap(middleware::from_fn(https::redirect::plain_http))
 			// Map proxy paths carry a one-hour token, and Prometheus scrapes would flood the log, so both stay out of it.
 			.wrap(middleware::Logger::default().exclude_regex(r"/map/[^/]+/t/").exclude("/api/v1/metrics").exclude(obsidian_auth::OIDC_CALLBACK_PATH))
 			.wrap(middleware::from_fn(security_headers::apply))
@@ -192,8 +199,13 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 			.configure_frontend_routes()
 	})
 	.workers(4)
-	.bind((bind.as_str(), port))?
-	.run();
+	.bind((bind.as_str(), port))?;
+	if let Some(https::TlsListener { port: https_port, config, renewals }) = tls {
+		server = server.bind_rustls_0_23((bind.as_str(), https_port), config)?;
+		info!("Serving HTTPS on port {https_port}; http://{bind}:{port} redirects to it");
+		renewals.spawn(&state);
+	}
+	let server = server.run();
 	shutdown_sequence.on_signal(state.clone());
 	let handle = server.handle();
 	actix_web::rt::spawn(async move {

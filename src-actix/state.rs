@@ -26,6 +26,7 @@ use crate::config::Config;
 use crate::crash_notice::CrashNotice;
 use crate::schedule_notice::ScheduleNotice;
 use crate::database_cleanup::DatabaseCleanup;
+use crate::https::HttpsStatus;
 use crate::offsite_jobs::OffsiteJobs;
 use crate::routes::offsite_settings::OFFSITE_SETTING;
 use crate::public_url::PublicUrl;
@@ -58,6 +59,7 @@ pub struct AppState {
 	pub public_url: PublicUrl,
 	pub webhooks: Arc<WebhookService>,
 	pub login_limiter: LoginLimiter,
+	pub https: HttpsStatus,
 }
 
 impl AppState {
@@ -160,6 +162,7 @@ impl AppState {
 		let public_url = PublicUrl::load(config.public_url.as_deref(), &auth).await?;
 		let link = public_url.clone();
 		let webhooks = WebhookService::new(db.clone(), auth.secrets().clone(), Arc::new(move || link.get()))?;
+		let https = HttpsStatus::new(&config);
 		let state = Self {
 			config: Arc::new(config),
 			paths: Arc::new(paths),
@@ -184,6 +187,7 @@ impl AppState {
 			public_url,
 			webhooks,
 			login_limiter: LoginLimiter::default(),
+			https,
 		};
 		state.instances.set_pre_start_hook(Arc::new(StartHook::new(state.clone())));
 		state.instances.set_crash_hook(Arc::new(CrashNotice::new(Arc::clone(&state.auth))));

@@ -45,6 +45,6 @@ ENV OBSIDIAN_DATA_DIR=/data
 USER obsidian
 WORKDIR /data
 VOLUME ["/data"]
-EXPOSE 1421 2022
+EXPOSE 1421 443 2022
 ENTRYPOINT ["tini", "--", "obsidian"]
 CMD ["serve"]

@@ -61,7 +61,7 @@ obsidian-templates = { path = "crates/obsidian-templates" }
 obsidian-hosting-api = { path = "crates/obsidian-hosting-api" }
 obsidian-router = { path = "crates/obsidian-router" }
 
-actix-web = "4.20"
+actix-web = { version = "4.20", features = ["rustls-0_23"] }
 actix-files = "0.7"
 actix-governor = "0.10"
 actix-ws = "0.4"
@@ -90,6 +90,8 @@ ipnet = { version = "2", features = ["serde"] }
 piston-mc = "0.1.5-beta"
 moka = { version = "0.12", features = ["future"] }
 governor = "0.10"
+rustls-acme = { version = "0.15", default-features = false, features = ["aws-lc-rs", "tls12", "webpki-roots"] }
+x509-parser = "0.18"
 md-5 = "0.11"
 reqwest = { version = "0.13", features = ["json", "stream", "query", "form"] }
 rand = "0.10"
@@ -200,6 +202,8 @@ tempfile = "3"
 rand = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+rustls-acme = { workspace = true }
+x509-parser = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
@@ -218,6 +222,7 @@ windows-service = { workspace = true, optional = true }
 
 [dev-dependencies]
 figment = { workspace = true, features = ["test"] }
+rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
 
 [build-dependencies]
 chrono = { workspace = true }
