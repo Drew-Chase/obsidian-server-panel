@@ -58,12 +58,13 @@ impl ContentManager {
 
 	pub async fn find_matches(&self, instance_id: i64, owner: Option<UserId>) -> Result<MatchSummary> {
 		let pool = self.db.pool();
+		// Held before the scan, so the automatic linking it may start cannot link files before they are counted.
+		let lock = self.match_lock(instance_id);
+		let _guard = lock.lock().await;
 		self.refresh(instance_id).await?;
 		let task = self.tasks.create("content.match", "Matching content files".to_owned(), owner);
 		let outcome = async {
 			let before = store::unlinked(pool, instance_id).await?;
-			let lock = self.match_lock(instance_id);
-			let _guard = lock.lock().await;
 			store::reset(pool, instance_id).await?;
 			task.cancellable(self.link_pending(instance_id)).await?;
 			let after = store::unlinked(pool, instance_id).await?;
