@@ -432,6 +432,21 @@ Examples of what to record:
   - `/api/v1/metrics` is off by default (`metrics_enabled` setting or
     `OBSIDIAN_METRICS_ENABLED`). Labels are `server_id` and `server`, because
     Prometheus owns `instance`. It is kept out of the access log.
+- **Server readiness and save replies:**
+  - The runner turns Starting into Running on a `Done (` console line or on
+    `ClientMsg::Ready`. The monitor sends Ready (and updates the panel state
+    itself, for runners older than the message) once a modern Server List
+    Ping answers on the instance port, which covers custom jars and proxies.
+    Vanilla fills in the version and players of its status reply only after
+    the world loads, so the ping never fires early. Legacy (pre-1.7) replies
+    are ignored, and the ping is off for a run whose port was already bound
+    at launch.
+  - `saves/reply.rs` matches the message after the log prefix, from its
+    start: `Saved the game` (1.13+), `Saved the world` (1.3–1.12),
+    `Save complete.` (Beta–1.2 and old Bukkit). Save failures and
+    unknown-command replies end the 30 s wait too.
+  - Tests that start a runner use a short temp dir, because Unix socket paths
+    are capped at about 108 bytes and worktree target dirs exceed that.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
