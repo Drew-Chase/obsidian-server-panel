@@ -1,6 +1,8 @@
 //! Hosted mode and disk quotas. The host agent describes the account through `OBSIDIAN_HOSTED_*` and friends, which
 //! are read here exactly as written, because figment turns an all-digit account name or token into a number.
 
+use std::collections::HashMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -18,13 +20,25 @@ use crate::state::AppState;
 const MEASURE_EVERY: Duration = Duration::from_secs(2 * 60);
 const GIB: u64 = 1024 * 1024 * 1024;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct HostedConfig {
 	pub domain: Domain,
 	pub account: AccountSlug,
 	pub agent_url: Option<String>,
 	pub agent_token: Option<String>,
 	pub published: Vec<PublishedPort>,
+}
+
+impl fmt::Debug for HostedConfig {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("HostedConfig")
+			.field("domain", &self.domain)
+			.field("account", &self.account)
+			.field("agent_url", &self.agent_url)
+			.field("agent_token", &self.agent_token.as_ref().map(|_| "<redacted>"))
+			.field("published", &self.published)
+			.finish()
+	}
 }
 
 fn var(name: &str) -> Option<String> {
@@ -104,10 +118,11 @@ async fn measure(state: &AppState) -> obsidian_common::Result<()> {
 		return Ok(());
 	}
 	let scopes = tokio::task::spawn_blocking(move || {
+		let mut sizes: HashMap<PathBuf, u64> = HashMap::new();
 		planned
 			.into_iter()
 			.map(|(label, roots, limit)| {
-				let used = roots.iter().map(|root| quota::dir_size(root)).sum();
+				let used = roots.iter().map(|root| *sizes.entry(root.clone()).or_insert_with(|| quota::dir_size(root))).sum();
 				QuotaScope { label, roots, limit, used }
 			})
 			.collect()
