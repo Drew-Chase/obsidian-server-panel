@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytesize::ByteSize;
 
+use crate::quota::{self, Room};
 use crate::{CommonError, Result};
 
 const MIB: u64 = 1024 * 1024;
@@ -38,36 +39,41 @@ pub fn reserve(total: u64) -> u64 {
 	(total / 50).clamp(RESERVE_MIN, RESERVE_MAX)
 }
 
-/// Fails when a job that needs `needed` more bytes would leave less than the reserve free.
-/// A volume that cannot be measured never blocks the job.
+/// Fails when a job that needs `needed` more bytes would leave less than the reserve free, or exceed a disk quota.
+/// A volume that cannot be measured never blocks the job. The bytes count against the quotas until they are measured again.
 pub fn ensure_room(path: &Path, needed: u64, what: &str) -> Result<()> {
-	SpaceBudget::new(path, what).check(needed)
+	SpaceBudget::new(path, what).check(needed)?;
+	quota::claim(path, needed, what)
 }
 
-/// Like [`ensure_room`] with a caller-chosen floor, for writes that matter more than the reserve.
+/// Like [`ensure_room`] with a caller-chosen floor, for writes that matter more than the reserve. Quotas do not apply.
 pub fn ensure_room_above(path: &Path, needed: u64, floor: u64, what: &str) -> Result<()> {
 	SpaceBudget::with_floor(path, floor, what).check(needed)
 }
 
-/// Free space measured once, for writes whose size is only known as they go.
-#[derive(Debug, Clone, Copy)]
+/// Free space and quota room measured once, for writes whose size is only known as they go.
+#[derive(Debug, Clone)]
 pub struct SpaceBudget<'a> {
 	space: Option<DiskSpace>,
 	floor: Option<u64>,
+	quota: Option<Room>,
 	what: &'a str,
 }
 
 impl<'a> SpaceBudget<'a> {
 	pub fn new(path: &Path, what: &'a str) -> Self {
-		Self { space: space(path).ok(), floor: None, what }
+		Self { space: space(path).ok(), floor: None, quota: quota::room(path), what }
 	}
 
 	pub fn with_floor(path: &Path, floor: u64, what: &'a str) -> Self {
-		Self { floor: Some(floor), ..Self::new(path, what) }
+		Self { space: space(path).ok(), floor: Some(floor), quota: None, what }
 	}
 
-	/// Fails when `bytes` in total would leave less than the floor free.
+	/// Fails when `bytes` in total would leave less than the floor free or exceed a disk quota.
 	pub fn check(&self, bytes: u64) -> Result<()> {
+		if let Some(quota) = &self.quota {
+			quota.check(bytes, self.what)?;
+		}
 		let Some(space) = self.space else { return Ok(()) };
 		let floor = self.floor.unwrap_or_else(|| reserve(space.total));
 		if bytes.saturating_add(floor) > space.available {
@@ -87,24 +93,33 @@ pub(crate) fn no_space(what: &str, needed: u64, free: u64, floor: u64) -> Common
 }
 
 /// Watches a long write that cannot know its final size, such as backing up or downloading.
-/// Every [`GUARD_STEP`] bytes it looks at the disk again and stops the job before the disk is full.
+/// Every [`GUARD_STEP`] bytes it looks at the disk again and stops the job before the disk is full. It also stops
+/// a job that writes more than the quotas had room for when it began.
 pub struct SpaceGuard {
 	path: PathBuf,
 	what: &'static str,
 	since_check: AtomicU64,
+	written: AtomicU64,
+	quota: Option<Room>,
 }
 
 impl SpaceGuard {
 	pub fn new(path: impl Into<PathBuf>, what: &'static str) -> Self {
-		Self { path: path.into(), what, since_check: AtomicU64::new(0) }
+		let path = path.into();
+		let quota = quota::measured_room(&path);
+		Self { path, what, since_check: AtomicU64::new(0), written: AtomicU64::new(0), quota }
 	}
 
 	pub fn wrote(&self, bytes: u64) -> Result<()> {
+		let written = self.written.fetch_add(bytes, Ordering::Relaxed) + bytes;
 		let total = self.since_check.fetch_add(bytes, Ordering::Relaxed) + bytes;
 		if total < GUARD_STEP {
 			return Ok(());
 		}
 		self.since_check.store(0, Ordering::Relaxed);
+		if let Some(quota) = &self.quota {
+			quota.check(written, self.what)?;
+		}
 		let Ok(space) = space(&self.path) else { return Ok(()) };
 		if space.available >= reserve(space.total) / 2 {
 			return Ok(());
@@ -133,7 +148,7 @@ mod tests {
 	}
 
 	fn budget(available: u64, floor: u64) -> SpaceBudget<'static> {
-		SpaceBudget { space: Some(DiskSpace { total: 100 * MIB, available }), floor: Some(floor), what: "a test" }
+		SpaceBudget { space: Some(DiskSpace { total: 100 * MIB, available }), floor: Some(floor), quota: None, what: "a test" }
 	}
 
 	#[test]
@@ -151,7 +166,7 @@ mod tests {
 
 	#[test]
 	fn an_unmeasurable_volume_never_blocks() {
-		let unknown = SpaceBudget { space: None, floor: None, what: "a test" };
+		let unknown = SpaceBudget { space: None, floor: None, quota: None, what: "a test" };
 		assert!(unknown.check(u64::MAX).is_ok());
 	}
 

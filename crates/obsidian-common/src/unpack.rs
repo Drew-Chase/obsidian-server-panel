@@ -8,6 +8,7 @@ use flate2::read::GzDecoder;
 use zip::ZipArchive;
 
 use crate::disk::{DiskSpace, no_space, reserve, space};
+use crate::quota::{self, Room};
 use crate::progress::ByteProgress;
 use crate::{CommonError, Result, Unfinished};
 
@@ -35,6 +36,7 @@ impl Default for Limits {
 pub struct Unpacker<'a> {
 	limits: Limits,
 	space: Option<DiskSpace>,
+	quota: Option<Room>,
 	entries: usize,
 	written: u64,
 	progress: Option<ByteProgress<'a>>,
@@ -49,6 +51,7 @@ impl<'a> Unpacker<'a> {
 		Ok(Self {
 			limits,
 			space: space(destination).ok(),
+			quota: quota::room(destination),
 			entries: 0,
 			written: 0,
 			progress: None,
@@ -142,6 +145,9 @@ impl<'a> Unpacker<'a> {
 				"the archive unpacks to more than {}, the most one extraction may write",
 				ByteSize(self.limits.max_bytes)
 			)));
+		}
+		if let Some(quota) = &self.quota {
+			quota.check(total, "unpacking this archive")?;
 		}
 		if let Some(space) = self.space {
 			let floor = self.limits.reserve.unwrap_or_else(|| reserve(space.total));

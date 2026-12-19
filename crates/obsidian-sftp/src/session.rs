@@ -25,7 +25,7 @@ const LANGUAGE: &str = "en-US";
 const LISTING_TTL: Duration = Duration::from_secs(2);
 
 enum Node {
-	File { file: fs::File, instance: InstanceId, perm: Permission, path: String, changed: bool },
+	File { file: fs::File, instance: InstanceId, perm: Permission, path: String, real: PathBuf, changed: bool },
 	Dir(Vec<File>),
 }
 
@@ -135,6 +135,22 @@ impl SftpSession {
 		}
 	}
 
+	/// Refuses a write that would take the file past a disk quota. Only growth counts, so overwriting stays allowed.
+	async fn claim_growth(&mut self, handle: &SftpHandle, offset: u64, len: usize) -> Result<(), StatusCode> {
+		let Node::File { file, real, .. } = self.node(handle)? else {
+			return Err(StatusCode::Failure);
+		};
+		let size = file.metadata().await.map_err(status_from_io)?.len();
+		let growth = (offset.saturating_add(len as u64)).saturating_sub(size);
+		if growth == 0 {
+			return Ok(());
+		}
+		obsidian_common::quota::claim(real, growth, "this upload").map_err(|error| {
+			tracing::info!(%error, "an SFTP write was refused");
+			StatusCode::Failure
+		})
+	}
+
 	fn record_written(&self, node: Node) {
 		if let Node::File { instance, path, changed: true, .. } = node {
 			self.login.record(instance, FileChange::Written(path));
@@ -188,13 +204,14 @@ impl Handler for SftpSession {
 			return Err(StatusCode::PermissionDenied);
 		}
 		let created = pflags.contains(OpenFlags::CREATE) && !fs::try_exists(&path).await.unwrap_or(true);
+		let real = path.clone();
 		let file = fs::OpenOptions::from(std::fs::OpenOptions::from(pflags))
 			.open(&path)
 			.await
 			.map_err(status_from_io)?;
 		let changed = writes && (created || pflags.contains(OpenFlags::TRUNCATE));
 		let path = instance_relative(&virtual_path);
-		let mut handle = self.insert(Node::File { file, instance, perm, path, changed });
+		let mut handle = self.insert(Node::File { file, instance, perm, path, real, changed });
 		handle.id = id;
 		Ok(handle)
 	}
@@ -219,6 +236,7 @@ impl Handler for SftpSession {
 	}
 
 	async fn write(&mut self, id: u32, handle: SftpHandle, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
+		self.claim_growth(&handle, offset, data.len()).await?;
 		let file = self.open_file(&handle).await?;
 		file.seek(SeekFrom::Start(offset)).await.map_err(status_from_io)?;
 		file.write_all(&data).await.map_err(status_from_io)?;

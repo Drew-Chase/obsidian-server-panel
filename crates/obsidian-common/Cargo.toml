@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+walkdir = { workspace = true }
 bytesize = { workspace = true }
 chrono = { workspace = true }
 flate2 = { workspace = true }

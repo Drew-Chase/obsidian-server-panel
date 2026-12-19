@@ -2,6 +2,7 @@ mod cancel;
 mod child_env;
 mod demand;
 pub mod disk;
+pub mod quota;
 mod discard;
 mod error;
 mod events;
