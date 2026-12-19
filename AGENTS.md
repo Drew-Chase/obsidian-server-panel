@@ -750,6 +750,27 @@ Examples of what to record:
     Unknown`.
   - The agent runs on the host network and reaches containers by IP. Account
     containers share `obsidian-hosting` with inter-container traffic off.
+- **Hosting edge (`crates/obsidian-router`):** the agent's 25565 router, the
+  HTTPS proxy and the port-80 redirect. All three read one `Routes`
+  (`arc-swap`), which the agent replaces whole with `Routes::store`.
+  - `RouteTableBuilder::account` expands a `RouteSet` into full host names
+    (slug and every alias) pointing at the container IP, plus the panel host at
+    `CONTAINER_PANEL_PORT`. Lookups are exact on the lower-case name.
+  - A connection reads the table once, when it picks its backend, so a swap
+    never cuts a running game or WebSocket.
+  - The Minecraft router replays every byte it read, Forge `\0FML…\0` markers
+    included, after the PROXY v2 header (`ppp`). A mixed IPv4/IPv6 pair is
+    written as IPv6 (mapped), because v2 has no mixed form.
+  - The HTTPS edge is the first proxy, so it drops client `Forwarded`,
+    `X-Forwarded-*` and `X-Real-IP` and sets its own, which the panel trusts
+    only from `OBSIDIAN_TRUSTED_PROXIES`. HTTP/2 requests go to the panel as
+    HTTP/1.1 with a `Host` header and joined `Cookie` headers. WebSockets use
+    HTTP/1.1 upgrades only (no extended CONNECT), which browsers fall back to.
+  - Limits count per IPv4 address and per IPv6 /64, and an upgraded tunnel
+    keeps its slot. `splice` gives the other direction 15 s after one side
+    closes, so a vanished client cannot hold a slot.
+  - TLS uses the aws-lc-rs provider explicitly (`crypto_provider`), because
+    the workspace compiles ring too and the process default would panic.
 
 ---
 
@@ -829,6 +850,7 @@ Workspace crates in `crates/`:
 | `obsidian-webhooks`   | Discord, Slack, Teams, Mattermost and JSON webhooks for server, backup and player events, with templates and delivery history      |
 | `obsidian-templates`  | Server clones with or without worlds, and templates any user can be given to create servers from                         |
 | `obsidian-hosting-api`| Contract between the `obsidian-host` agent and hosted panels: slugs, host names, routes, tiers, API paths, env names              |
+| `obsidian-router`     | The host agent's edge: Minecraft hostname router (25565, PROXY v2), HTTPS reverse proxy with WebSockets, port-80 redirect    |
 
 Other folders in the monorepo are not part of the panel build:
 

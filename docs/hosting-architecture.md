@@ -77,6 +77,13 @@ only route its own names to its own container.
 | Unknown host or server                | Status "No server at this address", login disconnect |
 | Route exists, connection refused      | Status "Server offline", login disconnect        |
 | Legacy `0xFE` ping                    | Close                                            |
+| No handshake within 5 s               | Close                                            |
+| Over the connection limits            | Close                                            |
+
+The router and the HTTPS proxy live in `crates/obsidian-router`. Each limits open connections per
+client (16 on 25565, 64 on 443, counting IPv6 clients per /64) and in total, and the agent swaps
+their routing table whole while connections run: open games and WebSockets keep their backend,
+and only new connections see the change.
 
 **Wake on join.** A sleeping server keeps its route, with `sleeping: true`. The panel's sleep
 listener holds the same internal port, answers status pings, and starts the server when someone
