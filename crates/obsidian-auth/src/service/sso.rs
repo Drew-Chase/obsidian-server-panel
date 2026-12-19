@@ -94,7 +94,7 @@ struct PendingSso {
 	binding: blake3::Hash,
 	intent: SsoIntent,
 	config: OidcConfig,
-	metadata: CoreProviderMetadata,
+	metadata: Arc<CoreProviderMetadata>,
 	redirect_uri: String,
 	pkce_verifier: String,
 	nonce: String,
@@ -215,7 +215,7 @@ impl AuthService {
 			binding: blake3::hash(binding.as_bytes()),
 			intent,
 			config,
-			metadata: (*metadata).clone(),
+			metadata: Arc::clone(&metadata),
 			redirect_uri: redirect_uri.to_owned(),
 			pkce_verifier: authorization.pkce_verifier,
 			nonce: authorization.nonce,
@@ -267,7 +267,7 @@ impl AuthService {
 		let Some(config) = current.filter(|config| config.enabled && config.issuer == pending.config.issuer) else {
 			return Err(SsoError::new(SsoFailure::Disabled, "single sign-on was turned off or changed"));
 		};
-		let identity = oidc::identify(
+		let identity = match oidc::identify(
 			&pending.metadata,
 			&pending.config,
 			&pending.redirect_uri,
@@ -276,7 +276,14 @@ impl AuthService {
 			&pending.nonce,
 		)
 		.await
-		.map_err(|error| SsoError::new(SsoFailure::Provider, error.to_string()))?;
+		{
+			Ok(identity) => identity,
+			Err(error) => {
+				// A rotated signing key fails verification, so the next attempt reads the keys again.
+				self.sso.providers.invalidate(&pending.config.issuer).await;
+				return Err(SsoError::new(SsoFailure::Provider, error.to_string()));
+			}
+		};
 		match &pending.intent {
 			SsoIntent::Link { user_id } => {
 				self.link_signed_in(*user_id, &identity).await?;
