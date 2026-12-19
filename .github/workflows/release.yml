@@ -76,10 +76,6 @@ jobs:
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
-        with:
-          name: panel-wwwroot
-          path: target/wwwroot
       - name: Stamp release version
         shell: bash
         run: |
@@ -94,6 +90,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+      # Fetched after the cache restore, which writes into target/, so the embedded UI is always this build's.
+      - uses: actions/download-artifact@v5
+        with:
+          name: panel-wwwroot
+          path: target/wwwroot
+      - name: Check the built UI is in place
+        shell: bash
+        run: test -f target/wwwroot/index.html
 
       - name: Windows binary and MSI
         if: runner.os == 'Windows'
