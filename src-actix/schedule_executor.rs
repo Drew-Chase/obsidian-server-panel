@@ -14,7 +14,7 @@ use serde_json::json;
 
 pub const SCHEDULED_LABEL: &str = "scheduled";
 pub const MANUAL_LABEL: &str = "manual";
-fn backups_topic(instance: InstanceId) -> String {
+pub(crate) fn backups_topic(instance: InstanceId) -> String {
 	format!("instance.{instance}.backups")
 }
 

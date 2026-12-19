@@ -4,13 +4,14 @@ use obsidian_auth::Permission;
 use obsidian_backups::{BackupPolicy, SnapshotInfo, StoreStats, TreeEntry};
 use obsidian_common::{CommonError, InstanceId};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use utoipa::ToSchema;
 
 use super::files::util::display_path;
 use super::streaming;
 use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::ApiResult;
-use crate::schedule_executor::{MANUAL_LABEL, backup_now, is_live, restore_now};
+use crate::schedule_executor::{MANUAL_LABEL, backup_now, backups_topic, is_live, restore_now};
 use crate::state::AppState;
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -39,7 +40,8 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(backup_tree)
 		.service(restore_backup)
 		.service(download_backup)
-		.service(delete_backup);
+		.service(delete_backup)
+		.service(lock_backup);
 }
 
 #[utoipa::path(
@@ -73,6 +75,7 @@ pub async fn list_backups(
 		(status = 202, description = "Snapshot started as a background task", body = BackupStarted),
 		(status = 403, description = "Missing backups.create"),
 		(status = 404, description = "Instance not found"),
+		(status = 409, description = "A new backup would go over the backup limits"),
 	)
 )]
 #[post("/instances/{id}/backups")]
@@ -83,6 +86,7 @@ pub async fn create_backup(
 ) -> ApiResult<HttpResponse> {
 	let instance = path.into_inner();
 	require_instance_perm(&state, &user, instance, Permission::BACKUPS_CREATE).await?;
+	state.backups.check_room(instance).await?;
 	let name = state.instances.get(instance).await?.name;
 	let task = state.tasks.create("backup", format!("Backup of {name}"), Some(user.id));
 	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsCreate));
@@ -279,6 +283,7 @@ pub async fn download_backup(
 		(status = 204, description = "Snapshot deleted"),
 		(status = 403, description = "Missing backups.delete"),
 		(status = 404, description = "Snapshot not found"),
+		(status = 409, description = "The snapshot is locked"),
 	)
 )]
 #[delete("/instances/{id}/backups/{snap}")]
@@ -292,4 +297,38 @@ pub async fn delete_backup(
 	state.backups.delete(instance, &snap).await?;
 	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsDelete).target(snap));
 	Ok(HttpResponse::NoContent().finish())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LockRequest {
+	pub locked: bool,
+}
+
+#[utoipa::path(
+	put,
+	path = "/api/v1/instances/{id}/backups/{snap}/lock",
+	tag = "backups",
+	params(
+		("id" = i64, Path, description = "Instance id"),
+		("snap" = String, Path, description = "Snapshot id"),
+	),
+	request_body = LockRequest,
+	responses(
+		(status = 200, description = "The snapshot, locked or unlocked. Locked snapshots cannot be deleted", body = SnapshotInfo),
+		(status = 403, description = "Missing backups.delete"),
+		(status = 404, description = "Snapshot not found"),
+	)
+)]
+#[put("/instances/{id}/backups/{snap}/lock")]
+pub async fn lock_backup(
+	state: web::Data<AppState>,
+	user: AuthUser,
+	path: web::Path<(InstanceId, String)>,
+	body: web::Json<LockRequest>,
+) -> ApiResult<web::Json<SnapshotInfo>> {
+	let (instance, snap) = path.into_inner();
+	require_instance_perm(&state, &user, instance, Permission::BACKUPS_DELETE).await?;
+	let info = state.backups.set_locked(instance, &snap, body.locked).await?;
+	state.bus.publish(backups_topic(instance), json!({ "instance_id": instance, "status": "locked", "snapshot": info }));
+	Ok(web::Json(info))
 }

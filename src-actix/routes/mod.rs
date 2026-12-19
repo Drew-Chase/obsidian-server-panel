@@ -1,6 +1,7 @@
 pub mod account;
 pub mod activity;
 pub mod auth;
+pub mod backup_limits;
 pub mod backups;
 pub mod content;
 pub mod content_matching;
@@ -73,6 +74,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(serverpack::configure)
 			.configure(imports::configure)
 			.configure(backups::configure)
+			.configure(backup_limits::configure)
 			.configure(deleted_backups::configure)
 			.configure(worlds::configure)
 			.configure(migration::configure)
