@@ -1,6 +1,8 @@
 import { Modal } from "@heroui/react";
 import { useState, type FormEvent } from "react";
+import { useInstance } from "../../api/instances";
 import { useAddMember, useMemberCandidates, useUpdateMember, type PermissionCatalog } from "../../api/members";
+import { JoinAddressChip } from "../hosting/JoinAddressChip";
 import { GhostButton } from "../ui/GhostButton";
 import { PrimaryButton } from "../ui/PrimaryButton";
 import { useDebouncedValue } from "../ui/useDebouncedValue";
@@ -27,6 +29,7 @@ export function InviteMemberModal({ instanceId, catalog, onClose }: InviteMember
   const [draft, setDraft] = useState(() => presetFor(role));
   const debouncedSearch = useDebouncedValue(username, SEARCH_DEBOUNCE_MS);
   const candidates = useMemberCandidates(instanceId, debouncedSearch);
+  const instance = useInstance(instanceId);
   const add = useAddMember(instanceId);
   const update = useUpdateMember(instanceId);
   const busy = add.isPending || update.isPending;
@@ -59,6 +62,12 @@ export function InviteMemberModal({ instanceId, catalog, onClose }: InviteMember
           <Modal.Header className="flex flex-col items-start gap-1">
             <Modal.Heading className="text-lg font-semibold text-ink-0">Invite member</Modal.Heading>
             <p className="text-sm text-ink-3">Pick a panel user and a role, then adjust what they can do.</p>
+            {instance.data?.join_address && (
+              <p className="flex flex-wrap items-center gap-2 text-sm text-ink-3">
+                Players join at
+                <JoinAddressChip view={instance.data} />
+              </p>
+            )}
           </Modal.Header>
           <Modal.Body>
             <form

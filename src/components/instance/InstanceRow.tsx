@@ -9,6 +9,7 @@ import { LoaderChip, StatusChip, VersionChip } from "./InstanceChips";
 import { ResourceReadouts } from "./InstanceResources";
 import { PowerControls } from "./PowerControls";
 import { useInstanceMenu } from "./useInstanceMenu";
+import { ServerAddress } from "../hosting/JoinAddressChip";
 
 interface InstanceRowProps {
   view: InstanceView;
@@ -38,7 +39,7 @@ export const InstanceRow = memo(function InstanceRow({ view, stats }: InstanceRo
       </div>
       <ResourceReadouts view={view} stats={stats} />
       <InstanceDiskSize id={view.id} className="font-mono text-xs text-ink-3" />
-      <span className="font-mono text-xs text-ink-3">:{view.port}</span>
+      <ServerAddress view={view} />
       <PowerControls view={view} size="sm" />
       <MenuButton label={`${view.name} actions`} onOpen={menu.openAt} />
       {menu.menu && (

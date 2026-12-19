@@ -12,6 +12,7 @@ import { InstanceIcon } from "./InstanceIcon";
 import { ContentChip, LoaderChip, StatusChip, VersionChip } from "./InstanceChips";
 import { PowerControls } from "./PowerControls";
 import { CopyActions } from "../templates/CopyActions";
+import { JoinAddressChip } from "../hosting/JoinAddressChip";
 
 export function InstanceBannerArea({ view }: { view: InstanceView }) {
   const navigate = useNavigate();
@@ -47,6 +48,7 @@ export function InstanceIdentity({ view }: { view: InstanceView }) {
           <LoaderChip instance={view} />
           <VersionChip mcVersion={view.mc_version} loader={view.loader} />
           {content.data?.length ? <ContentChip items={content.data} /> : null}
+          <JoinAddressChip view={view} />
         </div>
         <h1 className="truncate text-4xl font-semibold tracking-tight text-ink-0">{view.name}</h1>
         <p className="truncate font-mono text-xs text-ink-3" title={view.directory}>

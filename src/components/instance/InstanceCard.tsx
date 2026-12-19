@@ -11,6 +11,7 @@ import { LoaderChip, StatusChip, VersionChip } from "./InstanceChips";
 import { ResourceMeters } from "./InstanceResources";
 import { PowerControls } from "./PowerControls";
 import { useInstanceMenu } from "./useInstanceMenu";
+import { ServerAddress } from "../hosting/JoinAddressChip";
 
 interface InstanceCardProps {
   view: InstanceView;
@@ -46,10 +47,7 @@ export const InstanceCard = memo(function InstanceCard({ view, stats }: Instance
             <Link to={path} className="block truncate text-lg font-semibold text-ink-0">
               {view.name}
             </Link>
-            <p className="truncate font-mono text-[11px] text-ink-3">
-              :{view.port}
-              {diskSize && ` · ${diskSize} on disk`}
-            </p>
+            {diskSize && <p className="truncate font-mono text-[11px] text-ink-3">{diskSize} on disk</p>}
           </div>
           <MenuButton label={`${view.name} actions`} onOpen={menu.openAt} />
         </div>
@@ -58,6 +56,7 @@ export const InstanceCard = memo(function InstanceCard({ view, stats }: Instance
           <LoaderChip instance={view} />
           <VersionChip mcVersion={view.mc_version} loader={view.loader} />
         </div>
+        <ServerAddress view={view} />
         <div className="mt-auto space-y-4 pt-1" onClick={(event) => event.stopPropagation()}>
           <PowerControls view={view} size="sm" />
           <ResourceMeters view={view} stats={stats} />

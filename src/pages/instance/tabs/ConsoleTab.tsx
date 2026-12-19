@@ -6,6 +6,7 @@ import { ConsoleView } from "../../../components/instance/console/ConsoleView";
 import { LogsPanel } from "../../../components/instance/logbook/LogsPanel";
 import { isActive, isRunning } from "../../../components/instance/status";
 import { StatusChip } from "../../../components/instance/InstanceChips";
+import { JoinAddressChip } from "../../../components/hosting/JoinAddressChip";
 import { HistoryPanel } from "../../../components/instance/stats/HistoryPanel";
 import { StatsStrip } from "../../../components/instance/stats/StatsStrip";
 import { useStatsHistory } from "../../../components/instance/stats/useStatsHistory";
@@ -61,6 +62,7 @@ export function ConsoleTab() {
           <div className="flex items-center gap-3">
             <SectionTabs label="Console view" tabs={VIEWS} value={view} onChange={changeView} />
             {view === "live" && instance.data && <StatusChip instance={instance.data} />}
+            {view === "live" && instance.data && <JoinAddressChip view={instance.data} />}
             {view === "live" && <span className="font-mono text-xs text-ink-3">{lines.length} lines</span>}
           </div>
           {view === "live" && (

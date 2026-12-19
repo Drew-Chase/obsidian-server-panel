@@ -10,8 +10,9 @@ import { InstanceDiskSize } from "./InstanceDiskSize";
 import { readoutOf } from "./InstanceResources";
 import { PowerControls } from "./PowerControls";
 import { useInstanceMenu } from "./useInstanceMenu";
+import { ServerAddress } from "../hosting/JoinAddressChip";
 
-const HEAD = ["Name", "Status", "Server type", "Version", "Port", "CPU", "Players", "Memory", "Disk", "Created", ""];
+const HEAD = ["Name", "Status", "Server type", "Version", "Address", "CPU", "Players", "Memory", "Disk", "Created", ""];
 
 interface InstanceTableProps {
   instances: InstanceView[];
@@ -69,7 +70,9 @@ const InstanceTableRow = memo(function InstanceTableRow({ view, stats }: Instanc
       </td>
       <td className="px-4 py-3 text-ink-2">{LOADER_META[view.loader].label}</td>
       <td className="px-4 py-3 font-mono text-xs text-ink-2">{view.mc_version}</td>
-      <td className="px-4 py-3 font-mono text-xs text-ink-2">{view.port}</td>
+      <td className="max-w-64 px-4 py-3">
+        <ServerAddress view={view} className="text-ink-2" />
+      </td>
       <td className="px-4 py-3 font-mono text-xs text-ink-2">{readout.cpu}</td>
       <td className="px-4 py-3 font-mono text-xs text-ink-2">{readout.players}</td>
       <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-ink-2">{readout.memory}</td>
