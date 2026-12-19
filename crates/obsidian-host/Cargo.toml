@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 obsidian-hosting-api = { workspace = true }
 obsidian-router = { workspace = true }
+obsidian-rcon = { workspace = true }
 actix-governor = { workspace = true }
 actix-web = { workspace = true }
 async-trait = { workspace = true }

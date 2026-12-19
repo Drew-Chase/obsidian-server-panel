@@ -80,6 +80,12 @@ fn refuses_unsafe_or_incomplete_settings() {
 	overlapping.docker.port_pool = PortPool { start: 7000, end: 7500 };
 	assert!(matches!(overlapping.validate(file), Err(ConfigError::PortPool(_))));
 
+	for (start, end, reserved) in [(1400, 1500, 1421), (2000, 2100, 2022), (25650, 25700, 25650)] {
+		let mut inside = valid();
+		inside.docker.port_pool = PortPool { start, end };
+		assert!(matches!(inside.validate(file), Err(ConfigError::ReservedPort(_, port)) if port == reserved));
+	}
+
 	let mut tiny = valid();
 	tiny.docker.subnet = "172.30.0.0/30".parse().unwrap();
 	assert!(matches!(tiny.validate(file), Err(ConfigError::Subnet(_))));

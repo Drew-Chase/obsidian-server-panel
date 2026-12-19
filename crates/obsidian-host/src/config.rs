@@ -222,6 +222,8 @@ pub enum ConfigError {
 	ServiceToken,
 	#[error("the port pool {0} is empty or overlaps a port the agent listens on")]
 	PortPool(PortPool),
+	#[error("the port pool {0} holds port {1}, which the panel uses inside every account container")]
+	ReservedPort(PortPool, u16),
 	#[error("the subnet {0} is too small for account containers")]
 	Subnet(Ipv4Net),
 	#[error("ACME needs a Cloudflare token and zone (CF_API_TOKEN, cloudflare.zone_id) to answer DNS-01 challenges")]
@@ -270,6 +272,9 @@ impl HostConfig {
 		if pool.is_empty() || listening.into_iter().any(|port| pool.contains(port)) {
 			return Err(ConfigError::PortPool(pool));
 		}
+		if let Some(port) = container_ports().find(|port| pool.contains(*port)) {
+			return Err(ConfigError::ReservedPort(pool, port));
+		}
 		if self.docker.subnet.prefix_len() > 28 {
 			return Err(ConfigError::Subnet(self.docker.subnet));
 		}
@@ -292,6 +297,12 @@ impl HostConfig {
 	pub fn drift_interval(&self) -> Duration {
 		Duration::from_secs(self.cloudflare.drift_interval_secs.max(60))
 	}
+}
+
+/// Published ports keep their number inside the container, so the pool must miss the ports the
+/// panel holds there: its web UI, its SFTP server and the RCON range.
+fn container_ports() -> impl Iterator<Item = u16> {
+	[obsidian_hosting_api::CONTAINER_PANEL_PORT, crate::runtime::CONTAINER_SFTP_PORT].into_iter().chain(obsidian_rcon::RCON_PORTS)
 }
 
 fn is_text_var(key: &str) -> bool {
