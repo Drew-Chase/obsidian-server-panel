@@ -249,6 +249,18 @@ Examples of what to record:
     is missing, and the lines its own poll causes are hidden from the console
     tab. Carpet is not supported: 1.20.3+ has no `tick health`, and before
     that it is unverified.
+- **Runner protocol:** `PROTOCOL_VERSION` in `obsidian-runner/src/protocol.rs`.
+  - The panel states its protocol in `Subscribe`, and the runner states its
+    protocol and build in every `Status`. Runners from before versioning send
+    neither and count as `LEGACY_PROTOCOL`.
+  - Runners survive panel updates, so new fields need `#[serde(default)]`, and a
+    new message needs a `min_protocol` above the old one. The panel refuses to
+    send it to an older runner, and the runner filters events by the panel's
+    protocol. Both sides skip lines they cannot decode.
+  - Bump the protocol when the runner must be restarted to understand the panel:
+    `RunnerVersion::restart_suggested` then shows a restart notice on the
+    instance page. Docker upgrades stop every server first, so only self-update
+    and manual binary swaps leave older runners behind.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
