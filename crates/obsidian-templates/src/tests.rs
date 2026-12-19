@@ -8,6 +8,7 @@ use obsidian_content::{ContentManager, PortableContent};
 use obsidian_db::Db;
 use obsidian_instances::{CreateInstance, InstanceManager, UpdateInstance, read_server_properties};
 use obsidian_java::JavaManager;
+use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 use serde_json::Value;
 
@@ -29,7 +30,15 @@ async fn setup() -> Setup {
 	let bus = EventBus::new();
 	let tasks = TaskRegistry::new(bus.clone());
 	let java = Arc::new(JavaManager::new(db.clone(), paths.clone()));
-	let instances = Arc::new(InstanceManager::new(db.clone(), paths.clone(), bus, tasks.clone(), java, Arc::new(UpnpManager::new())));
+	let instances = Arc::new(InstanceManager::new(
+		db.clone(),
+		paths.clone(),
+		bus,
+		tasks.clone(),
+		java,
+		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.unwrap(),
+	));
 	let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
 	let backups = Arc::new(BackupStore::open(&paths.backups_dir, db.clone()).await.unwrap());
 	let templates = TemplateManager::new(db.clone(), Arc::clone(&instances), Arc::clone(&content), backups, tasks.clone());

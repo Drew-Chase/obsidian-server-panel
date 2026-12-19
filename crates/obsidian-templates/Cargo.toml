@@ -25,4 +25,5 @@ utoipa = { workspace = true }
 [dev-dependencies]
 tempfile = "3"
 obsidian-java = { workspace = true }
+obsidian-metrics = { workspace = true }
 obsidian-net = { workspace = true }

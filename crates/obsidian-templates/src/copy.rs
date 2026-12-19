@@ -20,7 +20,7 @@ pub fn copy_tree(source: &Path, target: &Path, excludes: &[String], task: &TaskH
 	let items = scan(source, excludes)?;
 	let total: u64 = items.iter().map(|item| item.size).sum();
 	fs::create_dir_all(target)?;
-	disk::ensure_space(target, total)?;
+	disk::ensure_room(target, total, "this copy")?;
 	let mut progress = ByteProgress::new(task, total);
 	for item in items {
 		let dest = target.join(&item.relative);

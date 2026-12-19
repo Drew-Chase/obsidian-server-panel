@@ -1,7 +1,6 @@
 use obsidian_common::{CommonError, InstanceId, Result};
 use obsidian_maps::{DetectedMap, MapKind, MapSettings, MapSettingsUpdate, apply_settings, config_text, detect, read_settings};
 use obsidian_net::Protocol;
-use obsidian_rcon::RCON_PORTS;
 
 use super::table::{self, Owner, PortUse};
 use crate::manager::InstanceManager;
@@ -57,6 +56,7 @@ impl InstanceManager {
 	/// keep their port, and their clash is returned.
 	pub(crate) async fn move_clashing_map_ports(&self, id: InstanceId) -> Result<Vec<String>> {
 		let dir = self.paths.instance_dir(id);
+		let owner_id = self.get(id).await?.owner_id;
 		let mut left = Vec::new();
 		for map in self.maps(id).await? {
 			let Some(conflict) = map.port_conflict else { continue };
@@ -68,7 +68,7 @@ impl InstanceManager {
 				}
 			};
 			let (relative, text) = config;
-			let port = self.next_free_map_port(map.kind).await?;
+			let port = self.next_free_port(owner_id).await?;
 			let edited = apply_settings(map.kind, &text, &MapSettingsUpdate { port: Some(port), ..MapSettingsUpdate::default() })?;
 			self.claim_map_port(id, map.kind, &read_settings(map.kind, &edited)?).await?;
 			let path = dir.join(&relative);
@@ -77,11 +77,5 @@ impl InstanceManager {
 			tokio::fs::rename(&temp, &path).await?;
 		}
 		Ok(left)
-	}
-
-	async fn next_free_map_port(&self, kind: MapKind) -> Result<u16> {
-		let taken = table::taken(&mut *self.db.pool().acquire().await?, Protocol::Tcp).await?;
-		let candidates = (kind.default_port()..=u16::MAX).filter(|port| !RCON_PORTS.contains(port));
-		super::first_free(candidates, &taken).ok_or_else(|| CommonError::Conflict("no free web map ports are left".into()))
 	}
 }

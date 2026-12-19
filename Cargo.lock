@@ -4959,6 +4959,7 @@ dependencies = [
  "obsidian-db",
  "obsidian-instances",
  "obsidian-java",
+ "obsidian-metrics",
  "obsidian-net",
  "obsidian-worlds",
  "reflink-copy",
