@@ -447,6 +447,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_TWO_FACTOR`        | *unset*    | Who must use an authenticator app: `optional`, `required` (everyone sets one up) or `every_login` (everyone sets one up and enters a code at every sign-in, even from a trusted address). Overrides the panel setting on every boot. |
 | `OBSIDIAN_PORT_RANGES`       | *unset*    | Port ranges per username, for example `alice=30000-30019,bob=30020-30039`. Each user's servers and web maps get ports only from their range, other users stay out of it, and servers outside it are moved in on boot. A range set here can't be changed in the UI; without one, admins set ranges in the user dialog. Allow each range in the host firewall. In `config.toml` use a `[port_ranges]` table such as `alice = "30000-30019"`. |
 | `OBSIDIAN_METRICS_ENABLED`   | *unset*    | `true` or `false`: whether `/api/v1/metrics` answers Prometheus scrapes. Overrides the panel setting on every boot. See [Metrics](#metrics). |
+| `OBSIDIAN_DISK_WARN_GB`      | `5`        | Free space in gigabytes below which administrators get a notification, from 0 to 100000. `0` turns the warning off. Overrides the panel setting. |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |

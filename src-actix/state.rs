@@ -10,7 +10,7 @@ use obsidian_common::{EventBus, Paths, TaskRegistry, TopicDemand};
 use obsidian_content::{ContentManager, ServerActivity};
 use obsidian_databases::DatabaseManager;
 use obsidian_db::Db;
-use obsidian_instances::InstanceManager;
+use obsidian_instances::{DirSizes, InstanceManager};
 use obsidian_metrics::MetricsStore;
 use obsidian_java::JavaManager;
 use obsidian_migration::MigrationManager;
@@ -47,6 +47,7 @@ pub struct AppState {
 	pub migrations: Arc<MigrationManager>,
 	pub worldmap: Arc<WorldMapService>,
 	pub worlds: Arc<WorldManager>,
+	pub dir_sizes: DirSizes,
 	pub demand: TopicDemand,
 	pub public_url: PublicUrl,
 	pub webhooks: Arc<WebhookService>,
@@ -136,6 +137,7 @@ impl AppState {
 			migrations,
 			worldmap,
 			worlds,
+			dir_sizes: DirSizes::default(),
 			demand,
 			public_url,
 			webhooks,

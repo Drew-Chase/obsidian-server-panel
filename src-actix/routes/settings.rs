@@ -23,6 +23,9 @@ use crate::routes::metrics::{self, METRICS_ENABLED_KEY};
 use crate::state::AppState;
 
 pub const TIMEZONE_KEY: &str = "timezone";
+pub const DISK_WARN_KEY: &str = "disk_warn_gb";
+pub const DEFAULT_DISK_WARN_GB: u64 = 5;
+const DISK_WARN_RANGE: RangeInclusive<u64> = 0..=100_000;
 const STOP_TIMEOUT_RANGE: RangeInclusive<u64> = 5..=600;
 const ENV_SOURCE: &str = "env";
 const PANEL_SOURCE: &str = "panel";
@@ -53,6 +56,10 @@ pub struct SettingsView {
 	pub max_stop_timeout_secs: Option<u64>,
 	/// The stop timeout is longer than the grace period allows, so a server can be killed while it saves.
 	pub stop_timeout_exceeds_grace: bool,
+	/// Administrators are warned when a disk has less than this many gigabytes free. `0` turns the warning off.
+	pub disk_warn_gb: u64,
+	/// `env` when `OBSIDIAN_DISK_WARN_GB` or the config file pins it read-only, `panel` when stored in the panel.
+	pub disk_warn_source: Option<String>,
 	pub public_url: Option<String>,
 	/// `config` when the public URL comes from the environment or config file and is read-only here.
 	pub public_url_source: Option<String>,
@@ -85,6 +92,8 @@ pub struct SettingsUpdate {
 	pub upnp_default: Option<bool>,
 	/// Between 5 and 600 seconds. Ignored when the environment sets it.
 	pub stop_timeout_secs: Option<u64>,
+	/// Gigabytes of free disk space below which administrators are warned, up to 100000. `0` turns the warning off. Ignored when the environment sets it.
+	pub disk_warn_gb: Option<u64>,
 	/// Empty string clears the panel-managed value.
 	pub public_url: Option<String>,
 	/// Omitting `password` keeps the stored one.
@@ -134,6 +143,22 @@ fn validate_retention(days: u32) -> ApiResult<u32> {
 		))
 		.into())
 	}
+}
+
+pub fn validate_disk_warn(gb: u64) -> ApiResult<u64> {
+	if DISK_WARN_RANGE.contains(&gb) {
+		Ok(gb)
+	} else {
+		Err(CommonError::Invalid(format!("the disk warning must be between {} and {} GB", DISK_WARN_RANGE.start(), DISK_WARN_RANGE.end())).into())
+	}
+}
+
+pub async fn disk_warn_gb(state: &AppState) -> ApiResult<u64> {
+	if let Some(gb) = state.config.disk_warn_gb {
+		return Ok(gb);
+	}
+	let stored = state.auth.setting(DISK_WARN_KEY).await?;
+	Ok(stored.and_then(|value| value.trim().parse().ok()).unwrap_or(DEFAULT_DISK_WARN_GB))
 }
 
 fn source(from_env: bool, stored: bool) -> Option<String> {
@@ -221,6 +246,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		state.auth.setting(STOP_TIMEOUT_KEY).await?.is_some(),
 	);
 	let stop_timeout_secs = effective_stop_timeout_secs(state).await?;
+	let disk_warn_source = source(state.config.disk_warn_gb.is_some(), state.auth.setting(DISK_WARN_KEY).await?.is_some());
 	let backups_dir_source = source(
 		state.config.backups_dir.is_some(),
 		BackupStore::saved_location(&state.db).await?.is_some(),
@@ -250,6 +276,8 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		stop_grace_secs: shutdown::grace_secs(&state.config),
 		max_stop_timeout_secs: shutdown::max_stop_timeout_secs(&state.config),
 		stop_timeout_exceeds_grace: shutdown::exceeds_grace(&state.config, stop_timeout_secs),
+		disk_warn_gb: disk_warn_gb(state).await?,
+		disk_warn_source,
 		public_url,
 		public_url_source,
 		smtp: smtp.map(smtp_view),
@@ -316,6 +344,9 @@ pub async fn update_settings(
 	}
 	let stop_timeout_secs = body.stop_timeout_secs.map(validate_stop_timeout).transpose()?;
 	let retention_days = body.activity_retention_days.map(validate_retention).transpose()?;
+	if let Some(gb) = body.disk_warn_gb.map(validate_disk_warn).transpose()?.filter(|_| state.config.disk_warn_gb.is_none()) {
+		state.auth.set_setting(DISK_WARN_KEY, &gb.to_string()).await?;
+	}
 	store_runtime_defaults(&state, body.upnp_default, stop_timeout_secs).await?;
 	if let Some(days) = retention_days.filter(|_| state.config.activity_retention_days.is_none()) {
 		state.auth.set_setting(RETENTION_KEY, &days.to_string()).await?;

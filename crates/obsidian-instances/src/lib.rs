@@ -31,6 +31,7 @@ mod saves;
 pub mod settings;
 mod software;
 mod store;
+mod usage;
 mod ticks;
 mod transfer;
 
@@ -43,6 +44,7 @@ pub use memory_commitment::MemoryCommitment;
 pub use operation::{Operation, OperationLock};
 pub use ports::{PortMove, PortOverview, PortRange, PortUse, UsedPort, UserPortRange, parse_assignments as parse_port_ranges};
 pub use power::PowerAction;
+pub use usage::DirSizes;
 pub use properties::{read as read_server_properties, write as write_server_properties};
 pub use rcon_config::{
 	REDACTED, is_server_properties, redact_map as redact_server_properties, redact_text as redact_server_properties_text,

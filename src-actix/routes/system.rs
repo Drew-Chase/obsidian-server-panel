@@ -1,6 +1,7 @@
 use actix_web::{HttpResponse, get, web};
+use futures_util::future::try_join_all;
 use obsidian_auth::Permission;
-use obsidian_common::InstanceId;
+use obsidian_common::{DiskLevel, InstanceId, Volume};
 use obsidian_java::{MemoryAdvice, MemoryPlan, assess_memory};
 use serde::{Deserialize, Serialize};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
@@ -9,7 +10,9 @@ use utoipa::{IntoParams, ToSchema};
 use obsidian_common::CommonError;
 
 use crate::auth::{AuthUser, require_instance_perm};
+use crate::disk_monitor;
 use crate::error::ApiResult;
+use crate::routes::settings::disk_warn_gb;
 use crate::state::AppState;
 
 const MB: u64 = 1024 * 1024;
@@ -84,6 +87,83 @@ pub async fn memory_advice(
 	})))
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VolumeView {
+	pub id: String,
+	pub total_bytes: u64,
+	pub available_bytes: u64,
+	/// Free space kept back for running servers. New backups, uploads and installs are refused below it.
+	pub reserve_bytes: u64,
+	/// `ok`, `low` (under the administrator's threshold) or `critical` (under the reserve).
+	pub level: String,
+	/// What the panel keeps on the volume: `data`, `instances` and `backups`.
+	pub holds: Vec<String>,
+	/// Folder on the volume. Only administrators see it.
+	pub path: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InstanceDisk {
+	pub id: InstanceId,
+	/// Size of the server's folder.
+	pub bytes: u64,
+	/// Size of the server's backups. Omitted without the permission to see backups.
+	pub backup_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiskView {
+	/// Gigabytes of free space below which administrators are warned. `0` means never.
+	pub warn_gb: u64,
+	pub volumes: Vec<VolumeView>,
+	pub instances: Vec<InstanceDisk>,
+}
+
+fn volume_view(volume: Volume, admin: bool) -> VolumeView {
+	let level = match volume.level {
+		DiskLevel::Ok => "ok",
+		DiskLevel::Low => "low",
+		DiskLevel::Critical => "critical",
+	};
+	VolumeView {
+		id: volume.id,
+		total_bytes: volume.space.total,
+		available_bytes: volume.space.available,
+		reserve_bytes: volume.reserve,
+		level: level.to_owned(),
+		holds: volume.holds.into_iter().map(str::to_owned).collect(),
+		path: admin.then(|| volume.path.display().to_string()),
+	}
+}
+
+#[utoipa::path(
+	get,
+	path = "/api/v1/system/disk",
+	tag = "system",
+	responses((status = 200, description = "Free space on the disks the panel uses, and what each server and its backups take", body = DiskView))
+)]
+#[get("/system/disk")]
+pub async fn disk_usage(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
+	let volumes = disk_monitor::measure(&state).await?;
+	let instances = state.instances.list_for(user.id).await?;
+	let usage = try_join_all(instances.iter().map(|instance| async {
+		let permission = state.auth.instance_permission(&user, instance.id).await?;
+		let bytes = state.dir_sizes.size(&instance.directory).await;
+		let backup_bytes = if permission.contains(Permission::BACKUPS_DOWNLOAD) {
+			Some(state.dir_sizes.size(&state.backups.instance_dir(instance.id)).await)
+		} else {
+			None
+		};
+		ApiResult::Ok(InstanceDisk { id: instance.id, bytes, backup_bytes })
+	}))
+	.await?;
+	Ok(HttpResponse::Ok().json(DiskView {
+		warn_gb: disk_warn_gb(&state).await?,
+		volumes: volumes.into_iter().map(|volume| volume_view(volume, user.is_admin)).collect(),
+		instances: usage,
+	}))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
-	cfg.service(memory_limits).service(memory_advice);
+	cfg.service(memory_limits).service(memory_advice).service(disk_usage);
 }

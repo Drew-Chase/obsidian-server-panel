@@ -41,6 +41,8 @@ pub struct Config {
 	pub stop_timeout_secs: Option<u64>,
 	/// Seconds the host gives the panel to stop after its signal. Defaults to 90 in Docker; `0` disables the stop timeout warning.
 	pub stop_grace_secs: Option<u64>,
+	/// Environment override for the free space, in gigabytes, below which administrators are warned. `0` turns the warning off.
+	pub disk_warn_gb: Option<u64>,
 	/// Where backups are stored. Pins the folder, so it cannot be changed in the panel. Relative paths start at the data dir.
 	pub backups_dir: Option<PathBuf>,
 	/// Environment override for how many days activity entries are kept. `None` defers to the settings table.
@@ -75,6 +77,7 @@ impl Default for Config {
 			upnp_default: None,
 			stop_timeout_secs: None,
 			stop_grace_secs: None,
+			disk_warn_gb: None,
 			backups_dir: None,
 			activity_retention_days: None,
 			database_host: None,
@@ -230,6 +233,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_TWO_FACTOR", "every_login");
 			jail.set_env("OBSIDIAN_PORT_RANGES", "alice=30000-30019,bob=30020");
 			jail.set_env("OBSIDIAN_METRICS_ENABLED", "true");
+			jail.set_env("OBSIDIAN_DISK_WARN_GB", "20");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -243,6 +247,7 @@ mod tests {
 			assert_eq!(config.upnp_default, Some(true));
 			assert_eq!(config.stop_timeout_secs, Some(90));
 			assert_eq!(config.stop_grace_secs, Some(120));
+			assert_eq!(config.disk_warn_gb, Some(20));
 			assert_eq!(config.backups_dir, Some(PathBuf::from("/srv/backups")));
 			assert_eq!(config.activity_retention_days, Some(30));
 			assert_eq!(config.database_host.as_deref(), Some("mysql://root:secret@127.0.0.1:3306"));
