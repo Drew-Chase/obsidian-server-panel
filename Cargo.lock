@@ -4537,6 +4537,7 @@ dependencies = [
  "obsidian-scheduler",
  "obsidian-sftp",
  "obsidian-worldmap-service",
+ "obsidian-worlds",
  "open",
  "rand 0.10.4",
  "reqwest",
@@ -4954,6 +4955,25 @@ dependencies = [
  "tracing",
  "utoipa",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "obsidian-worlds"
+version = "0.0.0"
+dependencies = [
+ "fastnbt",
+ "flate2",
+ "obsidian-backups",
+ "obsidian-common",
+ "obsidian-instances",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "walkdir",
+ "zip",
 ]
 
 [[package]]

@@ -52,6 +52,8 @@ pub(crate) struct UploadMeta {
 	pub instance: Option<InstanceId>,
 	#[serde(default)]
 	pub draft: Option<String>,
+	#[serde(default)]
+	pub world: Option<InstanceId>,
 	pub path: String,
 	pub size: u64,
 }
@@ -98,6 +100,7 @@ pub async fn create_upload(
 	let meta = UploadMeta {
 		instance: Some(*id),
 		draft: None,
+		world: None,
 		path: body.path.clone(),
 		size: body.size,
 	};
@@ -305,7 +308,7 @@ fn valid_upload_id(upload_id: &str) -> bool {
 	upload_id.len() == UPLOAD_ID_LEN && upload_id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn part_path(state: &AppState, upload_id: &str) -> PathBuf {
+pub(crate) fn part_path(state: &AppState, upload_id: &str) -> PathBuf {
 	state.paths.uploads_dir.join(format!("{upload_id}.part"))
 }
 

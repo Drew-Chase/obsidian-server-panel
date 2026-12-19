@@ -33,6 +33,7 @@ pub mod setup;
 pub mod tasks;
 pub mod users;
 pub mod worldmap;
+pub mod worlds;
 
 use actix_web::{HttpResponse, web};
 use serde_json::json;
@@ -69,6 +70,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(imports::configure)
 			.configure(backups::configure)
 			.configure(deleted_backups::configure)
+			.configure(worlds::configure)
 			.configure(migration::configure)
 			.configure(schedules::configure)
 			.configure(members::configure)

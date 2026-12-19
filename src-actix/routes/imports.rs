@@ -73,6 +73,7 @@ pub async fn create_import_upload(
 	let meta = UploadMeta {
 		instance: None,
 		draft: Some(draft),
+		world: None,
 		path: IMPORT_FILE.to_owned(),
 		size: body.size,
 	};

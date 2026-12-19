@@ -16,6 +16,8 @@ pub enum Operation {
 	Restore,
 	Migration,
 	Deletion,
+	#[strum(serialize = "world change")]
+	World,
 }
 
 impl Operation {

@@ -93,6 +93,15 @@ impl ContentManager {
 			.filter(|(_, target)| target == level_name)
 			.map(|(source, _)| source))
 	}
+
+	/// Forgets where a world came from once its folder was deleted or replaced, so a new world of that name is not credited
+	/// to the old download.
+	pub async fn forget_world_source(&self, instance_id: i64, level_name: &str) -> Result<()> {
+		if self.world_source(instance_id, level_name).await?.is_some() {
+			sources::clear(self.db.pool(), instance_id, WORLD).await?;
+		}
+		Ok(())
+	}
 }
 
 pub(crate) fn world_root(source: impl Read + Seek) -> Result<String> {

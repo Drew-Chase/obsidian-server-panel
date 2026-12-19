@@ -16,6 +16,7 @@ use obsidian_migration::MigrationManager;
 use obsidian_net::UpnpManager;
 use obsidian_scheduler::Scheduler;
 use obsidian_worldmap_service::WorldMapService;
+use obsidian_worlds::WorldManager;
 
 use crate::auth::LoginLimiter;
 use crate::config::Config;
@@ -43,6 +44,7 @@ pub struct AppState {
 	pub scheduler: Arc<Scheduler>,
 	pub migrations: Arc<MigrationManager>,
 	pub worldmap: Arc<WorldMapService>,
+	pub worlds: Arc<WorldManager>,
 	pub demand: TopicDemand,
 	pub public_url: PublicUrl,
 	pub login_limiter: LoginLimiter,
@@ -96,6 +98,7 @@ impl AppState {
 			Arc::clone(&backups),
 		));
 		migrations.recover().await?;
+		let worlds = Arc::new(WorldManager::new(Arc::clone(&instances), Arc::clone(&backups), tasks.clone(), bus.clone()));
 		if let (Some(username), Some(password)) = (&config.admin.username, &config.admin.password) {
 			auth.bootstrap_admin(username, config.admin.email.as_deref(), password).await?;
 		}
@@ -126,6 +129,7 @@ impl AppState {
 			scheduler,
 			migrations,
 			worldmap,
+			worlds,
 			demand,
 			public_url,
 			login_limiter: LoginLimiter::default(),

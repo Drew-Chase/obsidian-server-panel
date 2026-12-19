@@ -242,7 +242,7 @@ fn selection_name(dir: &str) -> String {
 }
 
 /// The tree is walked before responding, so a failing walk is an error response, not a truncated download.
-async fn stream_zip(file_name: &str, sources: Vec<PathBuf>, folder: PathBuf) -> ApiResult<HttpResponse> {
+pub(crate) async fn stream_zip(file_name: &str, sources: Vec<PathBuf>, folder: PathBuf) -> ApiResult<HttpResponse> {
 	let plan = blocking(move || stored_zip::collect(&sources, &folder, &[])).await?;
 	let (writer, body) = streaming::channel();
 	tokio::task::spawn_blocking(move || {
