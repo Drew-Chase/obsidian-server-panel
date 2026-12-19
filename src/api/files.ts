@@ -69,12 +69,14 @@ export const downloadUrl = (id: number, path: string) => `${BASE}${filesPath(id)
 export const selectionUrl = (id: number, dir: string, paths: string[]) =>
   `${BASE}${filesPath(id)}/zip?${query({ dir, paths: JSON.stringify(paths) })}`;
 
-export type UploadScope = { instanceId: number } | { draftId: string };
+export type UploadScope = { instanceId: number } | { draftId: string } | { worldsOf: number };
 
 const uploadsBase = (scope: UploadScope) =>
   "instanceId" in scope
     ? `${filesPath(scope.instanceId)}/uploads`
-    : `/imports/${encodeURIComponent(scope.draftId)}/uploads`;
+    : "worldsOf" in scope
+      ? `/instances/${scope.worldsOf}/world-uploads`
+      : `/imports/${encodeURIComponent(scope.draftId)}/uploads`;
 
 export const createUpload = (scope: UploadScope, path: string, size: number) =>
   api.post<UploadStatus>(uploadsBase(scope), { path, size });

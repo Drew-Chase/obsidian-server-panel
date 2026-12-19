@@ -1,5 +1,6 @@
 import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
+import { Link } from "react-router";
 import { useCurrentWorld } from "../../api/content";
 import { useResourcePacks } from "../../api/resourcePacks";
 import { GhostButton } from "../ui/GhostButton";
@@ -24,10 +25,16 @@ export function ServerWorldPanel({
     <div className="grid grid-cols-1 divide-y divide-line overflow-hidden rounded-panel border border-line bg-panel md:grid-cols-2 md:divide-x md:divide-y-0">
       <div className="flex items-center gap-3 px-4 py-3">
         <Icon icon="lucide:globe" width={18} height={18} className="text-ink-3" />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="font-mono text-[11px] tracking-wider text-ink-3 uppercase">World</p>
           <p className="truncate font-mono text-sm text-ink-1">{world.data?.level_name ?? "…"}</p>
         </div>
+        <Link
+          to={`/instances/${instanceId}/worlds`}
+          className="inline-flex h-8 items-center rounded-control border border-line-strong px-3 text-sm font-medium text-ink-1 hover:bg-raised"
+        >
+          Manage
+        </Link>
       </div>
       <div className="flex items-center gap-3 px-4 py-3">
         <Icon icon="lucide:palette" width={18} height={18} className="text-ink-3" />

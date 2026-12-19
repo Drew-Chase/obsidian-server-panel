@@ -19,6 +19,7 @@ import { DatabasesTab } from "./tabs/DatabasesTab";
 import { MapTab } from "./tabs/MapTab";
 import { PropertiesTab } from "./tabs/PropertiesTab";
 import { SettingsTab } from "./tabs/SettingsTab";
+import { WorldsTab } from "./tabs/WorldsTab";
 
 interface TabEntry {
   label: string;
@@ -30,6 +31,7 @@ const TABS: Record<string, TabEntry> = {
   console: { label: "Console", permission: "console.read", component: ConsoleTab },
   map: { label: "Map", permission: "map.view", component: MapTab },
   content: { label: "Content", permission: "files.read", component: ContentTab },
+  worlds: { label: "Worlds", permission: "files.read", component: WorldsTab },
   backups: { label: "Backups & schedules", permission: "backups.download", component: BackupsAndSchedulesTab },
   databases: { label: "Databases", permission: "databases.manage", component: DatabasesTab },
   properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab },

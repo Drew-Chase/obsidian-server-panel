@@ -11,7 +11,7 @@ interface UploadOptions {
   signal: AbortSignal;
 }
 
-export async function uploadFile({ scope, path, file, onProgress, signal }: UploadOptions): Promise<void> {
+export async function uploadFile({ scope, path, file, onProgress, signal }: UploadOptions): Promise<string> {
   const session = await createUpload(scope, path, file.size);
   const uploadId = session.upload_id;
   try {
@@ -37,6 +37,7 @@ export async function uploadFile({ scope, path, file, onProgress, signal }: Uplo
       }
     }
     await finalizeUpload(scope, uploadId);
+    return uploadId;
   } catch (error) {
     await cancelUpload(scope, uploadId).catch(() => undefined);
     throw error;
