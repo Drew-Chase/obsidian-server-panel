@@ -47,7 +47,7 @@ export function ShareLogDialog({ instanceId, path, name, onClose }: ShareLogDial
                 </p>
                 {data.dropped_lines > 0 && (
                   <p className="text-amber">
-                    {data.service} accepts at most 25,000 lines, so the first {data.dropped_lines.toLocaleString()} lines are left out.
+                    {data.service} accepts at most 25,000 lines and 10 MiB, so the first {data.dropped_lines.toLocaleString()} lines are left out.
                   </p>
                 )}
                 <div className="space-y-1.5">
