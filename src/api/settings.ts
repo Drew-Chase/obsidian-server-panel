@@ -22,6 +22,8 @@ export interface SettingsView {
   stop_grace_secs: number | null;
   max_stop_timeout_secs: number | null;
   stop_timeout_exceeds_grace: boolean;
+  disk_warn_gb: number;
+  disk_warn_source: "env" | "panel" | null;
   public_url: string | null;
   public_url_source: "config" | "panel" | null;
   smtp: SmtpView | null;
@@ -50,6 +52,7 @@ export interface SettingsUpdateInput {
   timezone?: string;
   upnp_default?: boolean;
   stop_timeout_secs?: number;
+  disk_warn_gb?: number;
   public_url?: string;
   smtp?: SmtpInput;
   activity_retention_days?: number;
@@ -67,7 +70,10 @@ export function useUpdateSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: SettingsUpdateInput) => api.put<SettingsView>("/settings", body),
-    onSuccess: (view) => queryClient.setQueryData(settingsKey, view),
+    onSuccess: (view) => {
+      queryClient.setQueryData(settingsKey, view);
+      void queryClient.invalidateQueries({ queryKey: ["system", "disk"] });
+    },
   });
 }
 

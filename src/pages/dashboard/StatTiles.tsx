@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { GlassCard } from "../../components/ui/GlassCard";
+import { DiskTile } from "./DiskStatus";
 import { formatMemory } from "./format";
 
 interface Totals {
@@ -12,11 +13,12 @@ interface Totals {
 
 export function StatTiles({ totals }: { totals: Totals }) {
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-5">
       <Tile label="Servers running" value={`${totals.running} / ${totals.total}`} />
       <Tile label="Players online" value={String(totals.players)} />
       <Tile label="CPU" value={`${totals.cpuPercent.toFixed(0)}%`} hint="Summed across running servers" />
       <Tile label="Memory" value={formatMemory(totals.memoryBytes)} hint="Resident set of running servers" />
+      <DiskTile />
     </div>
   );
 }

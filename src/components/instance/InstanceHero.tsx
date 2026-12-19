@@ -3,6 +3,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useNavigate } from "react-router";
 import { useInstalledContent } from "../../api/content";
 import { hasPermission, type InstanceView } from "../../api/instances";
+import { useInstanceDisk } from "../../api/system";
 import { useSnapshots, type SnapshotInfo } from "../../api/backups";
 import { formatBytes } from "../backups/format";
 import { GhostButton } from "../ui/GhostButton";
@@ -34,6 +35,7 @@ export function InstanceIdentity({ view }: { view: InstanceView }) {
   const canDownloadBackups = hasPermission(view, "backups.download");
   const content = useInstalledContent(view.id, canReadFiles);
   const snapshots = useSnapshots(view.id, canDownloadBackups);
+  const disk = useInstanceDisk(view.id);
 
   return (
     <div className="flex flex-wrap items-end gap-6 pb-2">
@@ -47,7 +49,7 @@ export function InstanceIdentity({ view }: { view: InstanceView }) {
         </div>
         <h1 className="truncate text-4xl font-semibold tracking-tight text-ink-0">{view.name}</h1>
         <p className="truncate font-mono text-xs text-ink-3" title={view.directory}>
-          {[view.directory, canDownloadBackups && backupSummary(snapshots.data)].filter(Boolean).join(" · ")}
+          {[view.directory, disk && `${formatBytes(disk.bytes)} on disk`, canDownloadBackups && backupSummary(snapshots.data)].filter(Boolean).join(" · ")}
         </p>
       </div>
       <div className="ml-auto pb-1 sm:ml-0">

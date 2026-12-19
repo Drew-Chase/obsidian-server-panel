@@ -195,6 +195,11 @@ Examples of what to record:
   - The browser pane blocks every request from an opaque origin
     (`ERR_BLOCKED_BY_CLIENT`), so verify map rendering in headless Chrome
     over CDP instead.
+- **Disk space:** `obsidian-common/src/disk.rs` holds the checks, `volumes.rs` groups the panel folders by disk.
+  - `ensure_room(path, needed, what)` refuses a job that would leave less than `reserve(total)` free (2% of the disk, 256 MiB to 2 GiB) and fails with `CommonError::InsufficientStorage`, which the API maps to 507. A disk that cannot be measured never blocks a job.
+  - Writes of unknown size use `SpaceBudget` (measured once) or `SpaceGuard` (looks again every 64 MiB, stops at half the reserve). Backups need the whole source only for a server's first snapshot, a tenth of it after that. The database writes use `ensure_room_above` with a 64 MiB floor, so a full disk cannot take the database down with it.
+  - `src-actix/disk_monitor.rs` checks every minute and notifies admins through `Alerts`: once per level change, again after 24 h. The threshold is the `disk_warn_gb` setting or `OBSIDIAN_DISK_WARN_GB`. `GET /api/v1/system/disk` serves volumes and per-server sizes, cached 5 minutes in `DirSizes`.
+  - New code that writes a lot to disk should call one of these before it starts.
 - **Windows tests:** `obsidian-runner::runner_round_trip` runs the test binary
   as its own child, so it needs no `/bin/sh`. `obsidian-backups` writes chunks
   with a no-clobber persist and retries file operations that Windows refuses for

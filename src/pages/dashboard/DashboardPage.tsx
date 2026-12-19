@@ -12,6 +12,7 @@ import { GhostButton } from "../../components/ui/GhostButton";
 import { PageHeader } from "../../components/ui/PageHeader";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { ViewToggle } from "../../components/ui/ViewToggle";
+import { DiskBanner } from "./DiskStatus";
 import { StatTiles } from "./StatTiles";
 import { useViewMode } from "./useViewMode";
 
@@ -61,6 +62,7 @@ export function DashboardPage() {
         }
       />
       <div className="space-y-6 px-4 sm:px-8 pb-8">
+        <DiskBanner />
         {instances.isError && <p className="text-sm text-rose">{instances.error.message}</p>}
         {!instances.data && !instances.isError && <p className="text-sm text-ink-3">Loading instances…</p>}
         {instances.data && !hasInstances && (

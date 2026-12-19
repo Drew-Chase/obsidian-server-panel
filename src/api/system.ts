@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
+import { REFRESH_MS } from "./polling";
 
 export interface MemoryLimits {
   total_mb: number;
@@ -40,4 +41,42 @@ export function useMemoryAdvice(memoryMaxMb: number, instanceId?: number) {
     staleTime: 30_000,
     placeholderData: (previous) => previous,
   });
+}
+
+export type DiskLevel = "ok" | "low" | "critical";
+
+export interface DiskVolume {
+  id: string;
+  total_bytes: number;
+  available_bytes: number;
+  reserve_bytes: number;
+  level: DiskLevel;
+  holds: string[];
+  path: string | null;
+}
+
+export interface InstanceDisk {
+  id: number;
+  bytes: number;
+  backup_bytes: number | null;
+}
+
+export interface DiskView {
+  warn_gb: number;
+  volumes: DiskVolume[];
+  instances: InstanceDisk[];
+}
+
+export function useDiskUsage() {
+  return useQuery({
+    queryKey: ["system", "disk"],
+    queryFn: () => api.get<DiskView>("/system/disk"),
+    refetchInterval: REFRESH_MS.slow,
+    staleTime: REFRESH_MS.slow,
+  });
+}
+
+export function useInstanceDisk(id: number): InstanceDisk | undefined {
+  const { data } = useDiskUsage();
+  return data?.instances.find((entry) => entry.id === id);
 }

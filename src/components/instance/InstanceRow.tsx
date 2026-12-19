@@ -4,6 +4,7 @@ import type { InstanceStats, InstanceView } from "../../api/instances";
 import { ContextMenu, MenuButton } from "../ui/ContextMenu";
 import { useContextMenu } from "../ui/useContextMenu";
 import { InstanceIcon } from "./InstanceIcon";
+import { InstanceDiskSize } from "./InstanceDiskSize";
 import { LoaderChip, StatusChip, VersionChip } from "./InstanceChips";
 import { ResourceReadouts } from "./InstanceResources";
 import { PowerControls } from "./PowerControls";
@@ -36,6 +37,7 @@ export const InstanceRow = memo(function InstanceRow({ view, stats }: InstanceRo
         <VersionChip mcVersion={view.mc_version} />
       </div>
       <ResourceReadouts view={view} stats={stats} />
+      <InstanceDiskSize id={view.id} className="font-mono text-xs text-ink-3" />
       <span className="font-mono text-xs text-ink-3">:{view.port}</span>
       <PowerControls view={view} size="sm" />
       <MenuButton label={`${view.name} actions`} onOpen={menu.openAt} />

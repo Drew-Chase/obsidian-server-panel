@@ -6,11 +6,12 @@ import { ContextMenu, MenuButton } from "../ui/ContextMenu";
 import { useContextMenu } from "../ui/useContextMenu";
 import { LOADER_META } from "../runtime/loaderMeta";
 import { StatusChip } from "./InstanceChips";
+import { InstanceDiskSize } from "./InstanceDiskSize";
 import { readoutOf } from "./InstanceResources";
 import { PowerControls } from "./PowerControls";
 import { useInstanceMenu } from "./useInstanceMenu";
 
-const HEAD = ["Name", "Status", "Server type", "Version", "Port", "CPU", "Players", "Memory", "Created", ""];
+const HEAD = ["Name", "Status", "Server type", "Version", "Port", "CPU", "Players", "Memory", "Disk", "Created", ""];
 
 interface InstanceTableProps {
   instances: InstanceView[];
@@ -20,7 +21,7 @@ interface InstanceTableProps {
 export function InstanceTable({ instances, stats }: InstanceTableProps) {
   return (
     <div className="overflow-x-auto rounded-panel border border-line bg-panel">
-      <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
+      <table className="w-full min-w-[1120px] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-line">
             {HEAD.map((label) => (
@@ -72,6 +73,9 @@ const InstanceTableRow = memo(function InstanceTableRow({ view, stats }: Instanc
       <td className="px-4 py-3 font-mono text-xs text-ink-2">{readout.cpu}</td>
       <td className="px-4 py-3 font-mono text-xs text-ink-2">{readout.players}</td>
       <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-ink-2">{readout.memory}</td>
+      <td className="px-4 py-3 font-mono text-xs whitespace-nowrap text-ink-2">
+        <InstanceDiskSize id={view.id} />
+      </td>
       <td className="px-4 py-3 font-mono text-xs text-ink-3">{format(new Date(view.created_at), "d MMM yyyy")}</td>
       <td className="px-4 py-3">
         <div className="flex items-center justify-end gap-2">

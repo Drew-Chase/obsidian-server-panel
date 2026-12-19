@@ -23,12 +23,14 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
   const [publicUrl, setPublicUrl] = useState(settings.public_url ?? "");
   const [stopTimeout, setStopTimeout] = useState(String(settings.stop_timeout_secs));
   const [metrics, setMetrics] = useState(settings.metrics_enabled);
+  const [diskWarn, setDiskWarn] = useState(String(settings.disk_warn_gb));
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const urlLocked = settings.public_url_source === "config";
   const upnpLocked = settings.upnp_default_source === "env";
   const stopLocked = settings.stop_timeout_source === "env";
   const metricsLocked = settings.metrics_enabled_source === "env";
+  const diskLocked = settings.disk_warn_source === "env";
   const options = timezoneOptions(settings.timezone);
   const stopSecs = Number(stopTimeout);
   const exceedsGrace =
@@ -42,6 +44,11 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
       setError("Graceful stop timeout must be a whole number of seconds between 5 and 600.");
       return;
     }
+    const diskGb = Number(diskWarn);
+    if (!diskLocked && !(Number.isInteger(diskGb) && diskGb >= 0 && diskGb <= 100_000)) {
+      setError("The disk space warning must be a whole number of gigabytes, or 0 to turn it off.");
+      return;
+    }
     update.mutate(
       {
         timezone,
@@ -49,6 +56,7 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
         ...(urlLocked ? {} : { public_url: publicUrl.trim() }),
         ...(stopLocked ? {} : { stop_timeout_secs: stopSecs }),
         ...(metricsLocked ? {} : { metrics_enabled: metrics }),
+        ...(diskLocked ? {} : { disk_warn_gb: diskGb }),
       },
       {
         onSuccess: () => setSaved(true),
@@ -123,6 +131,18 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
           isSelected={metrics}
           onChange={setMetrics}
           isDisabled={metricsLocked}
+        />
+        <FormField
+          label="Low disk space warning (GB)"
+          inputMode="numeric"
+          value={diskWarn}
+          onChange={setDiskWarn}
+          isDisabled={diskLocked}
+          description={
+            diskLocked
+              ? "Set by the environment or config file, so it is read-only here."
+              : "Administrators are notified when a disk the panel uses has less than this much free. 0 turns the warning off."
+          }
         />
         <Feedback error={error} saved={saved ? "Settings saved." : null} />
         <PrimaryButton type="submit" isPending={update.isPending}>

@@ -5,6 +5,7 @@ import { ContextMenu, MenuButton } from "../ui/ContextMenu";
 import { GlassCard } from "../ui/GlassCard";
 import { useContextMenu } from "../ui/useContextMenu";
 import { InstanceBanner } from "./InstanceBanner";
+import { useDiskSizeLabel } from "./InstanceDiskSize";
 import { InstanceIcon } from "./InstanceIcon";
 import { LoaderChip, StatusChip, VersionChip } from "./InstanceChips";
 import { ResourceMeters } from "./InstanceResources";
@@ -21,6 +22,7 @@ export const InstanceCard = memo(function InstanceCard({ view, stats }: Instance
   const path = `/instances/${view.id}`;
   const actions = useInstanceMenu(view);
   const menu = useContextMenu();
+  const diskSize = useDiskSizeLabel(view.id);
 
   return (
     <GlassCard
@@ -44,7 +46,10 @@ export const InstanceCard = memo(function InstanceCard({ view, stats }: Instance
             <Link to={path} className="block truncate text-lg font-semibold text-ink-0">
               {view.name}
             </Link>
-            <p className="truncate font-mono text-[11px] text-ink-3">:{view.port}</p>
+            <p className="truncate font-mono text-[11px] text-ink-3">
+              :{view.port}
+              {diskSize && ` · ${diskSize} on disk`}
+            </p>
           </div>
           <MenuButton label={`${view.name} actions`} onOpen={menu.openAt} />
         </div>
