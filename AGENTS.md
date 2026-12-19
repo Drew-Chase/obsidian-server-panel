@@ -861,6 +861,23 @@ Examples of what to record:
     `SpaceGuard`, the unpacker, uploads and SFTP writes. Call
     `crate::hosting::refresh()` after anything that changes which folders a
     limit covers.
+- **Hosted mode (frontend):** `/health` carries `hosted` and `hosting`
+  (`account_host`, `managed`, `published_ports`).
+  - `src/components/hosting/visibility.ts` decides what to hide. Gate new
+    UPnP, firewall, public URL, backup folder, port range, provisioning,
+    suspension or data path UI on `useVisibility()`, never on `hosted` alone.
+  - Never send a setting the backend refuses when hosted: the settings PUT
+    answers 403 for any `public_url` (even unchanged) or `upnp_default: true`,
+    so the forms leave those keys out.
+  - Join addresses come from the backend (`InstanceView.join_address`,
+    `route`). Show them with `JoinAddressChip` or `ServerAddress`, which copy
+    through `CopyButton`'s render-prop children. `address.ts` mirrors the
+    slug rules for instant feedback only; `SlugField` still asks
+    `/instances/slug-check`, which also applies the reserved list and the
+    profanity filter.
+  - Java servers have no port field when hosted (`showsGamePort`), and the
+    create body sends `port: null` and no `upnp_enabled`. Bedrock, Geyser and
+    extra ports list the account's published ports instead.
 
 ---
 
