@@ -11,6 +11,7 @@ use obsidian_content::{ContentManager, ServerActivity};
 use obsidian_databases::DatabaseManager;
 use obsidian_db::Db;
 use obsidian_instances::InstanceManager;
+use obsidian_metrics::MetricsStore;
 use obsidian_java::JavaManager;
 use obsidian_migration::MigrationManager;
 use obsidian_net::UpnpManager;
@@ -66,6 +67,7 @@ impl AppState {
 			tasks.clone(),
 			Arc::clone(&java),
 			Arc::clone(&upnp),
+			MetricsStore::open(&paths.metrics_file()).await?,
 		));
 		let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
 		content.set_server_activity(Arc::clone(&instances) as Arc<dyn ServerActivity>);

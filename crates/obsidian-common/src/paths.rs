@@ -46,6 +46,10 @@ impl Paths {
 		self.data_dir.join("obsidian.db")
 	}
 
+	pub fn metrics_file(&self) -> PathBuf {
+		self.data_dir.join("metrics.db")
+	}
+
 	pub fn config_file(&self) -> PathBuf {
 		self.data_dir.join("config.toml")
 	}

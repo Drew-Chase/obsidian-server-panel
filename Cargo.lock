@@ -4531,6 +4531,7 @@ dependencies = [
  "obsidian-java",
  "obsidian-loaders",
  "obsidian-maps",
+ "obsidian-metrics",
  "obsidian-migration",
  "obsidian-net",
  "obsidian-runner",
@@ -4743,6 +4744,7 @@ dependencies = [
  "obsidian-java",
  "obsidian-loaders",
  "obsidian-maps",
+ "obsidian-metrics",
  "obsidian-net",
  "obsidian-rcon",
  "obsidian-runner",
@@ -4819,6 +4821,20 @@ dependencies = [
  "tokio",
  "utoipa",
  "yaml-edit",
+]
+
+[[package]]
+name = "obsidian-metrics"
+version = "0.0.0"
+dependencies = [
+ "obsidian-common",
+ "prometheus-client",
+ "serde",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "utoipa",
 ]
 
 [[package]]
@@ -5542,6 +5558,29 @@ dependencies = [
  "nix 0.32.0",
  "tokio",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "prometheus-client"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f021d42d29841d029b61b45a25a7ef94feaf1d744913e59665103333a56045b8"
+dependencies = [
+ "dtoa",
+ "itoa",
+ "parking_lot",
+ "prometheus-client-derive-encode",
+]
+
+[[package]]
+name = "prometheus-client-derive-encode"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01e34894696ff94f64a20c2c373a6440903e9c2789a303d68ec6e6f953f890e4"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

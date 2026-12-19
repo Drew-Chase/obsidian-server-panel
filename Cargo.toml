@@ -55,6 +55,7 @@ obsidian-maps = { path = "crates/obsidian-maps" }
 obsidian-worldmap = { path = "crates/obsidian-worldmap" }
 obsidian-worldmap-service = { path = "crates/obsidian-worldmap-service" }
 obsidian-databases = { path = "crates/obsidian-databases" }
+obsidian-metrics = { path = "crates/obsidian-metrics" }
 
 actix-web = "4.20"
 actix-files = "0.7"
@@ -137,6 +138,7 @@ local-ip-address = "0.6"
 lz4_flex = "0.12"
 process-wrap = { version = "11", default-features = false, features = ["std", "process-session"] }
 sysinfo = "0.40"
+prometheus-client = "0.26"
 
 [dependencies]
 sysinfo = { workspace = true }
@@ -151,6 +153,7 @@ obsidian-worldmap-service = { workspace = true }
 local-ip-address = { workspace = true }
 obsidian-runner = { workspace = true }
 obsidian-instances = { workspace = true }
+obsidian-metrics = { workspace = true }
 obsidian-backups = { workspace = true }
 obsidian-scheduler = { workspace = true }
 reqwest = { workspace = true }

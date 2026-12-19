@@ -5,6 +5,7 @@ use obsidian_auth::Role;
 use obsidian_common::{CommonError, EventBus, Loader, Paths, TaskRegistry};
 use obsidian_db::Db;
 use obsidian_instances::{CreateInstance, InstanceManager, Operation, UpdateInstance};
+use obsidian_metrics::MetricsStore;
 use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
 
@@ -37,6 +38,7 @@ async fn open(dir_name: &str) -> (InstanceManager, Paths, Db) {
 		TaskRegistry::new(bus),
 		Arc::new(JavaManager::new(db.clone(), paths.clone())),
 		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.expect("metrics"),
 	);
 	(manager, paths, db)
 }

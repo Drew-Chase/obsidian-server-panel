@@ -24,6 +24,7 @@ obsidian-common = { workspace = true }
 obsidian-db = { workspace = true }
 obsidian-java = { workspace = true }
 obsidian-loaders = { workspace = true }
+obsidian-metrics = { workspace = true }
 obsidian-net = { workspace = true }
 obsidian-rcon = { workspace = true }
 obsidian-runner = { workspace = true }

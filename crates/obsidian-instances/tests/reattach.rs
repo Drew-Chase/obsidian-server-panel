@@ -7,6 +7,7 @@ use std::time::Duration;
 use obsidian_common::{EventBus, Paths, TaskRegistry};
 use obsidian_db::Db;
 use obsidian_instances::{InstanceManager, RunnerVersion};
+use obsidian_metrics::MetricsStore;
 use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
 use obsidian_runner::{DATA_DIR_ENV, PROTOCOL_VERSION, RunnerClient, RunnerConfig};
@@ -76,6 +77,7 @@ async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
 		TaskRegistry::new(bus),
 		Arc::new(JavaManager::new(db, paths.clone())),
 		Arc::new(UpnpManager::new()),
+		MetricsStore::open(&paths.metrics_file()).await.expect("metrics"),
 	);
 	manager.reattach_all().await.expect("reattach");
 	eventually("the runner version", async || {

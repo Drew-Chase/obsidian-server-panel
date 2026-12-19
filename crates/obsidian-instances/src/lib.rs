@@ -4,6 +4,7 @@ mod bans;
 mod crash;
 mod entries;
 pub mod file_search;
+mod history;
 mod hooks;
 mod icon;
 mod identity;

@@ -3,6 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use obsidian_common::InstanceId;
+use obsidian_metrics::Accumulator;
 use obsidian_runner::RunState;
 
 use crate::model::{InstanceStats, InstanceStatus};
@@ -52,6 +53,7 @@ pub struct Live {
 	pub probe: Option<tokio::task::AbortHandle>,
 	pub spark: SparkConsole,
 	pub crashes: CrashHistory,
+	pub history: Accumulator,
 }
 
 impl Live {

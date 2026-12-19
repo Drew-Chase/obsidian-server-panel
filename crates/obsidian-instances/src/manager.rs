@@ -7,6 +7,7 @@ use std::time::Duration;
 use obsidian_common::{CommonError, EventBus, InstanceId, Loader, Paths, Result, TaskHandle, TaskRegistry, UserId};
 use obsidian_db::Db;
 use obsidian_java::JavaManager;
+use obsidian_metrics::MetricsStore;
 use obsidian_net::UpnpManager;
 use tokio::sync::broadcast;
 
@@ -39,6 +40,7 @@ pub struct InstanceManager {
 	pub(crate) tasks: TaskRegistry,
 	pub(crate) java: Arc<JavaManager>,
 	pub(crate) upnp: Arc<UpnpManager>,
+	pub(crate) metrics: MetricsStore,
 	pub(crate) live: Arc<Mutex<HashMap<InstanceId, Live>>>,
 	pub(crate) installing: Arc<Mutex<HashMap<InstanceId, Option<TaskHandle>>>>,
 	pub(crate) operations: Operations,
@@ -61,6 +63,7 @@ impl InstanceManager {
 		tasks: TaskRegistry,
 		java: Arc<JavaManager>,
 		upnp: Arc<UpnpManager>,
+		metrics: MetricsStore,
 	) -> Self {
 		Self {
 			db,
@@ -69,6 +72,7 @@ impl InstanceManager {
 			tasks,
 			java,
 			upnp,
+			metrics,
 			live: Arc::default(),
 			installing: Arc::default(),
 			operations: Arc::default(),
@@ -347,6 +351,9 @@ impl InstanceManager {
 		}
 		sqlx::query("DELETE FROM instances WHERE id = ?").bind(id).execute(self.db.pool()).await?;
 		self.live().remove(&id);
+		if let Err(error) = self.metrics.forget(id).await {
+			tracing::warn!(%error, instance = id, "could not delete the performance history");
+		}
 		let _ = tokio::fs::remove_file(obsidian_runner::RunnerConfig::path(&self.paths, id)).await;
 		self.remove_banner(id).await;
 		match tokio::fs::remove_dir_all(&instance.directory).await {

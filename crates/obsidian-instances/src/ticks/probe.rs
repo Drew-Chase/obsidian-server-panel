@@ -87,6 +87,10 @@ impl InstanceManager {
 		if let Some(live) = self.live().get_mut(&id) {
 			let spark = live.spark.last;
 			live.stats.ticks.record(outcome, spark, now);
+			let ticks = &live.stats.ticks;
+			if ticks.status == TickStatus::Live {
+				live.history.ticks(now / 1000, ticks.tps, ticks.mspt);
+			}
 		}
 	}
 }

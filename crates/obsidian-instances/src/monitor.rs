@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use chrono::Utc;
 use obsidian_common::InstanceId;
 use obsidian_runner::RunState;
 use serde_json::Value;
@@ -8,6 +9,7 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 
+use crate::history;
 use crate::live::{is_active, stats_topic};
 use crate::manager::InstanceManager;
 use crate::model::InstanceStats;
@@ -44,9 +46,15 @@ pub fn spawn(manager: InstanceManager) {
 		let cores = std::thread::available_parallelism().map_or(1.0, |n| n.get() as f32);
 		let mut interval = tokio::time::interval(SAMPLE_EVERY);
 		let mut tick: u64 = 0;
+		let history = history::spawn_writer(manager.metrics.clone());
 		loop {
 			interval.tick().await;
 			tick = tick.wrapping_add(1);
+			let now = Utc::now().timestamp();
+			let finished = manager.finished_history(now);
+			if !finished.is_empty() {
+				let _ = history.send(finished);
+			}
 			let targets = manager.sample_targets();
 			if targets.is_empty() {
 				continue;
@@ -72,10 +80,13 @@ pub fn spawn(manager: InstanceManager) {
 			}
 			let mut results: HashMap<InstanceId, Option<Probe>> = probes.join_all().await.into_iter().collect();
 			for target in targets {
-				let (cpu, memory) = system
+				let resources = system
 					.process(Pid::from_u32(target.pid))
-					.map_or((0.0, 0), |process| (process.cpu_usage() / cores, process.memory()));
+					.map(|process| (process.cpu_usage() / cores, process.memory()));
+				let (cpu, memory) = resources.unwrap_or_default();
 				let probed = results.remove(&target.id);
+				let players = probed.as_ref().and_then(|result| result.as_ref().map(|probe| probe.online));
+				manager.remember_sample(target.id, now, resources, players);
 				let stats = manager.update_stats(target.id, |stats| {
 					stats.cpu_percent = cpu;
 					stats.memory_bytes = memory;
