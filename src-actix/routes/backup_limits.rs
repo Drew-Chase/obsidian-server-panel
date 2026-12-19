@@ -1,7 +1,8 @@
 use actix_web::{get, put, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_backups::{BackupLimits, BackupQuota, UserBackupQuota};
-use obsidian_common::{InstanceId, UserId};
+use obsidian_common::{CommonError, InstanceId, UserId};
 
 use crate::auth::{AdminUser, AuthUser, require_instance_perm};
 use crate::error::ApiResult;
@@ -48,11 +49,17 @@ pub async fn instance_limits(
 #[put("/instances/{id}/backup-limits")]
 pub async fn set_instance_limits(
 	state: web::Data<AppState>,
-	_admin: AdminUser,
+	user: AuthUser,
 	path: web::Path<InstanceId>,
 	body: web::Json<BackupLimits>,
 ) -> ApiResult<web::Json<BackupQuota>> {
-	Ok(web::Json(state.backups.set_server_limits(path.into_inner(), &body).await?))
+	if !user.is_admin {
+		return Err(CommonError::Forbidden("only administrators can set backup limits".into()).into());
+	}
+	let instance = path.into_inner();
+	let quota = state.backups.set_server_limits(instance, &body).await?;
+	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsLimits));
+	Ok(web::Json(quota))
 }
 
 #[utoipa::path(

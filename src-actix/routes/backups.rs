@@ -329,6 +329,8 @@ pub async fn lock_backup(
 	let (instance, snap) = path.into_inner();
 	require_instance_perm(&state, &user, instance, Permission::BACKUPS_DELETE).await?;
 	let info = state.backups.set_locked(instance, &snap, body.locked).await?;
+	let action = if body.locked { Action::BackupsLock } else { Action::BackupsUnlock };
+	state.activity.record(NewActivity::new(instance, user.actor(), action).target(snap));
 	state.bus.publish(backups_topic(instance), json!({ "instance_id": instance, "status": "locked", "snapshot": info }));
 	Ok(web::Json(info))
 }

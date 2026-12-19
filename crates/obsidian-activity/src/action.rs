@@ -88,6 +88,15 @@ pub enum Action {
 	#[serde(rename = "backups.policy")]
 	#[strum(serialize = "backups.policy")]
 	BackupsPolicy,
+	#[serde(rename = "backups.lock")]
+	#[strum(serialize = "backups.lock")]
+	BackupsLock,
+	#[serde(rename = "backups.unlock")]
+	#[strum(serialize = "backups.unlock")]
+	BackupsUnlock,
+	#[serde(rename = "backups.limits")]
+	#[strum(serialize = "backups.limits")]
+	BackupsLimits,
 	#[serde(rename = "members.add")]
 	#[strum(serialize = "members.add")]
 	MembersAdd,
