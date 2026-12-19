@@ -315,6 +315,22 @@ Examples of what to record:
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
 - **Past logs and sharing:** `obsidian-instances/src/logbook/` (not `logs/`, which `.gitignore` swallows) lists `logs/*` and `crash-reports/*.txt` plus `hs_err_pid*.log`. It reads `.gz` archives, and filters, searches and pages lines in one pass. Levels come from the header line, and stack trace lines inherit it. `crash.rs` holds the plain-language hint rules. `redact.rs` strips IPs, emails, secrets and user folders, and sharing to mclo.gs always runs it on the server. The upload route needs `confirmed: true`, so the UI shows the preview first. Add a redaction rule with a test in `redact.rs`. `instances-reattach` fails in worktrees whose path is long, because the runner socket path exceeds the 108-byte limit.
+- **Activity log:** the `obsidian-activity` crate, `state.activity` in Actix.
+  - Every mutating instance route records an entry after it succeeds:
+    `state.activity.record(NewActivity::new(id, user.actor(), Action::…))`.
+    The write runs in the background, so it never fails the action. Add one
+    to any new mutating route.
+  - `AuthUser::actor()` carries the source (panel or API token) and the
+    client IP. SFTP changes arrive through `SftpLogin::record`, with a file
+    write logged once when its handle closes. Scheduled steps are logged in
+    `ScheduleExecutor`, and servers made by a background task (modpack,
+    import) when the task finishes (`record_created_by_task`).
+  - Reading needs `activity.read`. Migration 0020 granted it to existing
+    moderator, admin and co-owner members. The panel-wide log is admin-only,
+    under Settings, Activity.
+  - Entries keep the server and user names, so they outlive deletion.
+    `activity_retention_days` (`OBSIDIAN_ACTIVITY_RETENTION_DAYS`, default
+    90) is pruned hourly.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Archives and large downloads:**
   - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
@@ -400,6 +416,7 @@ Workspace crates in `crates/`:
 | `obsidian-rcon`       | Minecraft RCON client and reconnecting link, shared by the world map and the tick probe                                            |
 | `obsidian-sftp`       | Embedded SFTP server (`russh` + `russh-sftp`)                                                                                      |
 | `obsidian-migration`  | Server software migration: compatibility scan, guarded upgrade with optional backup, rollback                                      |
+| `obsidian-activity`   | Per-server activity log: who did what and when, filters, age-based pruning                                                       |
 
 Other folders in the monorepo are not part of the panel build:
 
