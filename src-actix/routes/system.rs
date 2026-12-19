@@ -1,4 +1,5 @@
 use actix_web::{HttpResponse, get, web};
+use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
 use obsidian_java::{MemoryAdvice, MemoryPlan, assess_memory};
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use obsidian_common::CommonError;
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -58,14 +59,20 @@ pub async fn memory_limits(_user: AuthUser, _state: web::Data<AppState>) -> ApiR
 	path = "/api/v1/system/memory-advice",
 	tag = "system",
 	params(AdviceQuery),
-	responses((status = 200, description = "Warnings about a maximum heap on this host", body = Vec<MemoryAdvice>))
+	responses(
+		(status = 200, description = "Warnings about a maximum heap on this host", body = Vec<MemoryAdvice>),
+		(status = 403, description = "The caller cannot edit the settings of `instance_id`")
+	)
 )]
 #[get("/system/memory-advice")]
 pub async fn memory_advice(
-	_user: AuthUser,
+	user: AuthUser,
 	state: web::Data<AppState>,
 	query: web::Query<AdviceQuery>,
 ) -> ApiResult<HttpResponse> {
+	if let Some(id) = query.instance_id {
+		require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
+	}
 	let host = host_limits()?;
 	let others = state.instances.memory_commitment(query.instance_id).await?;
 	Ok(HttpResponse::Ok().json(assess_memory(MemoryPlan {
