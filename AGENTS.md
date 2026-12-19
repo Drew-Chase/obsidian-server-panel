@@ -207,6 +207,15 @@ Examples of what to record:
   drop its `Repo` before it calls another store method, or a queued relocation
   deadlocks it. The folder comes from `OBSIDIAN_BACKUPS_DIR`, then the
   `backups_dir` setting, then `data/backups`.
+- **Missed schedules:**
+  - `Scheduler::fire_due` treats a run more than 2 minutes past its
+    `next_run_at` as missed. Each schedule's `missed` policy is `skip` (a
+    `missed` history row) or `run_late`.
+  - The startup `refresh(true)` keeps overdue `next_run_at` values, so downtime
+    shows up, and keeps interval runs, so a panel restart does not postpone
+    them.
+  - A missed one-off with `skip` becomes `expired` and disabled. Enabling a
+    one-off whose date has passed is rejected.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
@@ -241,6 +250,25 @@ Examples of what to record:
     tab. Carpet is not supported: 1.20.3+ has no `tick health`, and before
     that it is unverified.
 - **Schedule chains and failures:** `Trigger::AfterSchedule` fires from `Scheduler::spawn_run` once a run finishes, so manual runs chain too. `chain.rs` rejects targets on another instance and loops, and deleting a schedule disables its followers. A step with `continue_on_failure` keeps the run going but the run still ends `failed`. The owner gets one `schedule.failed` notification per failure streak (`previous_run_failed`), sent through the `FailureNotifier` that `src-actix/schedule_notice.rs` implements. Duplicates start disabled.
+- **Runner protocol:** `PROTOCOL_VERSION` in `obsidian-runner/src/protocol.rs`.
+  - The panel states its protocol in `Subscribe`, and the runner states its
+    protocol and build in every `Status`. Runners from before versioning send
+    neither and count as `LEGACY_PROTOCOL`.
+  - Runners survive panel updates, so new fields need `#[serde(default)]`, and a
+    new message needs a `min_protocol` above the old one. The panel refuses to
+    send it to an older runner, and the runner filters events by the panel's
+    protocol. Both sides skip lines they cannot decode.
+  - Bump the protocol when the runner must be restarted to understand the panel:
+    `RunnerVersion::restart_suggested` then shows a restart notice on the
+    instance page. Docker upgrades stop every server first, so only self-update
+    and manual binary swaps leave older runners behind.
+- **Launch arguments:** `obsidian-instances/src/args.rs` splits JVM and
+  Minecraft arguments with `shlex` (POSIX shell quoting, so a backslash escapes
+  the next character). Saves reject unclosed quotes. Launches fall back to
+  whitespace splitting for old values, and migration 0021 doubled the
+  backslashes of values saved before quoting existed.
+  `POST /instances/{id}/launch-preview` feeds the General settings preview and
+  never installs Java. `quotes.ts` mirrors the quote check in the browser.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.

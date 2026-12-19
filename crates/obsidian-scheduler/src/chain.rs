@@ -15,12 +15,10 @@ pub(crate) fn follows(record: &ScheduleRecord, target: i64) -> bool {
 pub(crate) async fn validate(pool: &SqlitePool, instance: InstanceId, own: Option<i64>, schedule: &Schedule) -> Result<()> {
 	let Trigger::AfterSchedule { schedule_id, .. } = schedule.trigger else { return Ok(()) };
 	let invalid = |message: &str| CommonError::Invalid(message.into());
-	let mut current = store::get(pool, schedule_id)
-		.await
-		.map_err(|_| invalid("the schedule to follow no longer exists"))?;
-	if current.instance_id != instance {
-		return Err(invalid("a schedule can only follow another schedule of the same server"));
-	}
+	let mut current = match store::get(pool, schedule_id).await {
+		Ok(record) if record.instance_id == instance => record,
+		_ => return Err(invalid("the schedule to follow does not exist on this server")),
+	};
 	let mut visited = HashSet::new();
 	loop {
 		if Some(current.id) == own {

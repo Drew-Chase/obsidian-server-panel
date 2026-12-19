@@ -1,9 +1,11 @@
 import { Input, Label, TextField } from "@heroui/react";
 import { useState, type FormEvent } from "react";
-import type { Schedule, ScheduleRecord } from "../../api/schedules";
+import type { MissedPolicy, Schedule, ScheduleRecord } from "../../api/schedules";
 import { CheckboxRow } from "../ui/CheckboxRow";
 import { GhostButton } from "../ui/GhostButton";
 import { PrimaryButton } from "../ui/PrimaryButton";
+import { OptionSelect } from "../runtime/OptionSelect";
+import { MISSED_OPTIONS, isTimed } from "./model";
 import { SchedulePreview } from "./SchedulePreview";
 import { StepEditor } from "./StepEditor";
 import { TriggerEditor } from "./TriggerEditor";
@@ -21,7 +23,8 @@ interface ScheduleFormProps {
 export function ScheduleForm({ initial, others, submitLabel, pending, error, onSubmit, onCancel }: ScheduleFormProps) {
   const [draft, setDraft] = useState(initial);
   const name = draft.name.trim();
-  const chainMissing = draft.trigger.kind === "after_schedule" && draft.trigger.schedule_id === 0;
+  const { trigger } = draft;
+  const chainMissing = trigger.kind === "after_schedule" && !others.some((other) => other.id === trigger.schedule_id);
   const canSubmit = name.length > 0 && draft.steps.length > 0 && !chainMissing && !pending;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -37,6 +40,15 @@ export function ScheduleForm({ initial, others, submitLabel, pending, error, onS
       </TextField>
 
       <TriggerEditor value={draft.trigger} others={others} onChange={(trigger) => setDraft({ ...draft, trigger })} />
+
+      {isTimed(draft.trigger) && (
+        <OptionSelect
+          label="If the panel is off at that time"
+          options={MISSED_OPTIONS}
+          value={draft.missed}
+          onChange={(missed) => missed && setDraft({ ...draft, missed: missed as MissedPolicy })}
+        />
+      )}
 
       <section className="space-y-2">
         <h3 className="text-sm font-medium text-ink-2">Then</h3>

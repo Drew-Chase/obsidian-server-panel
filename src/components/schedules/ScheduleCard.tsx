@@ -6,7 +6,7 @@ import { ConfirmButton } from "../backups/ConfirmButton";
 import { Chip } from "../ui/Chip";
 import { GhostButton } from "../ui/GhostButton";
 import { RunHistory } from "./RunHistory";
-import { describeStep } from "./model";
+import { describeStep, isTimed } from "./model";
 
 interface ScheduleCardProps {
   record: ScheduleRecord;
@@ -29,7 +29,7 @@ export function ScheduleCard({ record, busy, onToggle, onRun, onEdit, onDuplicat
           <h3 className="truncate text-base font-semibold text-ink-0">{schedule.name}</h3>
           <p className="text-sm text-ink-2">{record.description}</p>
           <p className="font-mono text-[11px] text-ink-3">
-            {record.next_run_at ? `NEXT ${formatDateTime(record.next_run_at)}` : "NO UPCOMING RUN"}
+            {record.expired ? "EXPIRED, NEVER RAN" : record.next_run_at ? `NEXT ${formatDateTime(record.next_run_at)}` : "NO UPCOMING RUN"}
           </p>
         </div>
         <Switch isSelected={schedule.enabled} isDisabled={busy} onChange={onToggle}>
@@ -40,6 +40,13 @@ export function ScheduleCard({ record, busy, onToggle, onRun, onEdit, onDuplicat
           </Switch.Content>
         </Switch>
       </header>
+
+      {(record.expired || (isTimed(schedule.trigger) && schedule.missed === "run_late")) && (
+        <div className="flex flex-wrap gap-1.5">
+          {record.expired && <Chip tone="amber">Expired</Chip>}
+          {!record.expired && <Chip>Runs late if missed</Chip>}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-1.5">
         {schedule.steps.map((step, index) => (

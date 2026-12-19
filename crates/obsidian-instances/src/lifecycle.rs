@@ -15,7 +15,7 @@ use crate::crash;
 use crate::install::load_launch;
 use crate::live::{self, ConsoleLine, console_topic, status_topic};
 use crate::manager::InstanceManager;
-use crate::model::{Instance, InstanceStats, InstanceStatus};
+use crate::model::{Instance, InstanceStats, InstanceStatus, RunnerVersion};
 use crate::monitor;
 use crate::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY};
 use crate::ticks;
@@ -28,12 +28,12 @@ const CRASH_TAIL_LINES: usize = 300;
 
 fn jvm_arguments(instance: &Instance) -> Vec<String> {
 	let mut args = vec![format!("-Xms{}M", instance.memory_min_mb), format!("-Xmx{}M", instance.memory_max_mb)];
-	args.extend(instance.jvm_args.split_whitespace().map(str::to_owned));
+	args.extend(crate::args::parse_lenient(&instance.jvm_args));
 	args
 }
 
-fn minecraft_arguments(instance: &Instance) -> impl Iterator<Item = String> + '_ {
-	instance.minecraft_args.split_whitespace().map(str::to_owned)
+fn minecraft_arguments(instance: &Instance) -> Vec<String> {
+	crate::args::parse_lenient(&instance.minecraft_args)
 }
 
 fn pid_file_instance(path: &std::path::Path) -> Option<InstanceId> {
@@ -224,18 +224,19 @@ impl InstanceManager {
 				.into_iter()
 				.find(|runtime| runtime.id == id)
 				.ok_or_else(|| CommonError::NotFound(format!("java runtime {id}"))),
-			None => {
-				let component: Option<String> = sqlx::query_scalar("SELECT java_component FROM instances WHERE id = ?")
-					.bind(instance.id)
-					.fetch_optional(self.db.pool())
-					.await?
-					.flatten();
-				match component {
-					Some(component) => self.java.runtime_for_component(&component).await,
-					None => self.java.runtime_for_mc(&instance.mc_version).await,
-				}
-			}
+			None => match self.java_component(instance.id).await? {
+				Some(component) => self.java.runtime_for_component(&component).await,
+				None => self.java.runtime_for_mc(&instance.mc_version).await,
+			},
 		}
+	}
+
+	pub(crate) async fn java_component(&self, id: InstanceId) -> Result<Option<String>> {
+		Ok(sqlx::query_scalar("SELECT java_component FROM instances WHERE id = ?")
+			.bind(id)
+			.fetch_optional(self.db.pool())
+			.await?
+			.flatten())
 	}
 
 	pub(crate) fn ensure_monitor(&self) {
@@ -317,13 +318,19 @@ impl InstanceManager {
 	fn watch(&self, id: InstanceId, mut events: mpsc::Receiver<RunnerMsg>) {
 		let manager = self.clone();
 		tokio::spawn(async move {
+			let mut announced = false;
 			while let Some(message) = events.recv().await {
 				match message {
 					RunnerMsg::Backlog { lines } => manager.on_backlog(id, lines),
 					RunnerMsg::Line { text } => manager.on_line(id, text),
-					RunnerMsg::Status { state, pid, started_at } => {
+					RunnerMsg::Status { state, pid, started_at, runner } => {
 						let since = (state == RunState::Crashed).then(|| manager.started_at(id)).flatten();
-						manager.on_status(id, InstanceStatus { state, pid, started_at, ..InstanceStatus::default() });
+						let runner = live::is_active(state).then(|| RunnerVersion::from_runner(runner));
+						if let Some(runner) = runner.as_ref().filter(|runner| runner.restart_suggested && !announced) {
+							announced = true;
+							tracing::info!(instance = id, protocol = runner.protocol, build = ?runner.build, "the server runs under a runner from an older panel; restart it to update the runner");
+						}
+						manager.on_status(id, InstanceStatus { state, pid, started_at, runner, ..InstanceStatus::default() });
 						if state == RunState::Crashed {
 							manager.diagnose_crash(id, since).await;
 						}
@@ -475,6 +482,10 @@ impl InstanceManager {
 	}
 
 	async fn command(&self, id: InstanceId, message: &ClientMsg) -> Result<()> {
+		let protocol = self.live().get(&id).and_then(|live| live.status.runner.as_ref().map(|runner| runner.protocol));
+		if protocol.is_some_and(|protocol| message.min_protocol() > protocol) {
+			return Err(CommonError::Conflict("restart the server first: its runner is from an older panel version".into()));
+		}
 		let mut client = self.supervisor(id).await?;
 		client.send(message).await
 	}

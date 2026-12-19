@@ -33,8 +33,12 @@ does not stop them.
 - [Ports](#ports)
 - [Data directory](#data-directory)
 - [Running behind a reverse proxy](#running-behind-a-reverse-proxy)
+- [HTTPS](#https)
 - [Command line](#command-line)
 - [Updates](#updates)
+- [Upgrading](#upgrading)
+- [Supported versions](#supported-versions)
+- [Security and support](#security-and-support)
 - [API](#api)
 - [Building from source](#building-from-source)
 - [License](#license)
@@ -421,7 +425,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_DATA_DIR`          | see [Data directory](#data-directory) | Where the database, instances, backups and Java runtimes are stored. Only settable through the environment. |
 | `OBSIDIAN_BIND`              | `0.0.0.0`  | Address the panel and SFTP server listen on. |
 | `OBSIDIAN_PORT`              | `1421`     | Web panel and API port. |
-| `OBSIDIAN_SFTP_PORT`         | `2022`     | SFTP port. `0` disables SFTP. |
+| `OBSIDIAN_SFTP_PORT`         | `2022`     | SFTP port. `0` disables SFTP. If the port is taken the panel still starts, notifies admins and retries every 30 seconds. |
 | `OBSIDIAN_PUBLIC_URL`        | *unset*    | The URL users reach the panel at, for example `https://panel.example.com`. Used for email links, CSRF origin checks and the tray icon. When set, it can't be changed in the UI. |
 | `OBSIDIAN_TIMEZONE`          | `UTC`      | IANA timezone for schedules, for example `Europe/Berlin`. A timezone saved in the panel takes precedence. |
 | `OBSIDIAN_TRUSTED_PROXIES`   | *empty*    | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted, for example `127.0.0.1,10.0.0.0/8`. |
@@ -478,12 +482,31 @@ password = "change-me"
 | `1421`          | TCP      | Web panel, REST API and WebSocket         | `OBSIDIAN_PORT`      |
 | `2022`          | TCP      | SFTP                                      | `OBSIDIAN_SFTP_PORT` |
 | `25565` and up  | TCP      | Minecraft servers, one per instance       | per instance         |
-| `25575` and up  | TCP      | RCON for player positions (opt-in)        | Map tab              |
+| `25600-25699`   | TCP      | RCON, one per instance. Local use only    | automatic            |
 
-RCON listens on every network interface, so only open its port to networks you
-trust. Some mods and plugins open extra ports, for example voice chat. Forward
-those as well. The Map tab reaches a web map through the panel, so that map's
-port needs forwarding only if players should open it directly.
+Open `1421` (or put the panel behind a [reverse proxy](#running-behind-a-reverse-proxy)
+on `80` and `443`), `2022` if you use SFTP, and the Minecraft ports of the instances
+players join. Open nothing else.
+
+Never forward or open the RCON range `25600-25699`. The panel talks to RCON on
+the same machine, to read TPS and MSPT and, if you opt in, player positions.
+Minecraft listens for RCON on every network interface unless `server-ip` is
+set, so on a VPS block the range in the firewall. The panel keeps game ports
+out of that range, and UPnP refuses to forward it.
+
+Some mods and plugins open extra ports, for example voice chat. Forward those
+as well. The Map tab reaches a web map through the panel, so that map's port
+needs forwarding only if players should open it directly.
+
+Example firewall rules on Linux with `ufw`, for a panel behind a reverse proxy:
+
+```bash
+sudo ufw allow 80,443/tcp && sudo ufw allow 2022/tcp && sudo ufw allow 25565:25575/tcp
+```
+
+```bash
+sudo ufw deny 25600:25699/tcp
+```
 
 ## Data directory
 
@@ -580,6 +603,26 @@ server {
 SFTP and Minecraft traffic do not go through the HTTP proxy. Expose those ports
 directly.
 
+## HTTPS
+
+Obsidian does not terminate TLS itself. Serve it over HTTPS through a
+[reverse proxy](#running-behind-a-reverse-proxy); Caddy obtains and renews a
+certificate on its own. Once the panel is reached over HTTPS:
+
+- Set `OBSIDIAN_PUBLIC_URL` to the `https://` address. Sessions opened over
+  HTTPS get a `Secure` cookie, which browsers never send over plain HTTP. Open
+  the panel by its public address, not by `http://<host>:1421`.
+- Close port `1421` in the firewall, so nobody can reach the panel without TLS.
+  `OBSIDIAN_BIND=127.0.0.1` also works, but it binds SFTP to the same address,
+  so use it only if nobody needs SFTP from another machine. With Docker, keep
+  the default bind and publish the panel as `127.0.0.1:1421:1421`; the proxy
+  then reaches it through the Docker network gateway, so add that network (for
+  example `172.16.0.0/12`) to `OBSIDIAN_TRUSTED_PROXIES`.
+- SFTP has its own encryption, so it needs no certificate.
+
+Without HTTPS, passwords and session cookies cross the network in clear text.
+Use plain HTTP only on a trusted local network.
+
 ## Command line
 
 ```
@@ -646,6 +689,55 @@ Docker images never update themselves. Pull the new image instead:
 ```bash
 docker compose pull && docker compose up -d
 ```
+
+## Upgrading
+
+Desktop and service updates never stop running Minecraft servers. Recreating
+the Docker container stops them cleanly, and instances marked *auto start*
+come back when the panel boots. Before each upgrade, especially to a new minor
+or major version:
+
+1. Read the [changelog](CHANGELOG.md) and the release notes for anything marked
+   as changed or removed.
+2. Back up the panel database. In **Settings → Database** press **Copy now**,
+   or run `obsidian database backup ./obsidian-backup.db`. When a new version
+   first starts and has to upgrade the database, it saves a `before-update`
+   copy by itself.
+3. Copy `secret.key` and, for a full safety net, the whole
+   [data directory](#data-directory) while the panel is stopped. Instances live
+   there too, and so does the backup store unless you moved it. Back up
+   important instances from the panel first.
+4. Update. Desktop and standalone builds update from the panel, see
+   [Updates](#updates). Docker users run
+   `docker compose pull && docker compose up -d`. If you installed with the
+   [install script](#install-script-1), you can also run it again with the same
+   variables.
+5. Check that the panel starts and your instances come back.
+
+Database migrations only move forward, so an older release cannot open a
+database that a newer one has upgraded. To roll back, stop the panel, copy the
+newest `database-copies/before-update-*.db` (or your own backup) over
+`obsidian.db` in the data directory, then install and start the previous
+release.
+
+## Supported versions
+
+Only the latest release receives fixes, including security fixes. Upgrade
+before reporting a bug, and see [SECURITY.md](SECURITY.md) for reporting
+vulnerabilities.
+
+Release binaries are built for Windows and Linux on `x86_64`, Linux on
+`aarch64`, and macOS on Intel and Apple silicon. The Docker image covers
+`linux/amd64` and `linux/arm64`.
+
+## Security and support
+
+- Report a vulnerability privately, as described in [SECURITY.md](SECURITY.md).
+- Ask questions and report bugs in the
+  [issue tracker](https://github.com/Drew-Chase/obsidian-server-panel/issues).
+  Include the version, how you run the panel and the relevant lines from the
+  log. Remove secrets first.
+- To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## API
 

@@ -1,5 +1,6 @@
 pub mod crud;
 pub mod dto;
+pub mod launch;
 pub mod media;
 pub mod players;
 pub mod power;
@@ -29,6 +30,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(media::upload_banner)
 		.service(media::delete_banner)
 		.service(upnp::upnp_status)
+		.service(launch::launch_preview)
 		.service(players::list_players)
 		.service(players::player_action);
 }

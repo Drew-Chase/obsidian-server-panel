@@ -2,7 +2,7 @@ use actix_web::{HttpResponse, delete, get, patch, post, web};
 use chrono::{DateTime, Utc};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
-use obsidian_scheduler::{Action, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, next_runs_after};
+use obsidian_scheduler::{Action, MissedPolicy, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, describe_following, next_runs_after};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -20,6 +20,7 @@ pub struct SchedulePatch {
 	pub notify_on_failure: Option<bool>,
 	pub trigger: Option<Trigger>,
 	pub steps: Option<Vec<Step>>,
+	pub missed: Option<MissedPolicy>,
 }
 
 impl SchedulePatch {
@@ -39,6 +40,9 @@ impl SchedulePatch {
 		if let Some(steps) = self.steps {
 			schedule.steps = steps;
 		}
+		if let Some(missed) = self.missed {
+			schedule.missed = missed;
+		}
 	}
 }
 
@@ -51,6 +55,13 @@ pub struct PreviewRequest {
 pub struct PreviewResponse {
 	pub description: String,
 	pub next_runs: Vec<DateTime<Utc>>,
+}
+
+async fn followed_name(state: &AppState, user: &AuthUser, trigger: &Trigger) -> Option<String> {
+	let Trigger::AfterSchedule { schedule_id, .. } = *trigger else { return None };
+	let record = state.scheduler.get(schedule_id).await.ok()?;
+	require_instance_perm(state, user, record.instance_id, Permission::SCHEDULES_MANAGE).await.ok()?;
+	Some(record.schedule.name)
 }
 
 fn required_permissions(steps: &[Step]) -> Permission {
@@ -139,7 +150,7 @@ pub async fn create_schedule(
 #[post("/schedules/preview")]
 pub async fn preview_schedule(
 	state: web::Data<AppState>,
-	_user: AuthUser,
+	user: AuthUser,
 	body: web::Json<PreviewRequest>,
 ) -> ApiResult<web::Json<PreviewResponse>> {
 	let schedule = body.into_inner().schedule;
@@ -148,7 +159,8 @@ pub async fn preview_schedule(
 		.into_iter()
 		.map(|run| run.with_timezone(&Utc))
 		.collect();
-	Ok(web::Json(PreviewResponse { description: state.scheduler.describe(&schedule).await, next_runs }))
+	let followed = followed_name(&state, &user, &schedule.trigger).await;
+	Ok(web::Json(PreviewResponse { description: describe_following(&schedule, followed.as_deref()), next_runs }))
 }
 
 #[utoipa::path(

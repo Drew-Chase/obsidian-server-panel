@@ -159,3 +159,22 @@ async fn losing_access_stops_open_files_and_ends_the_connection() {
 	assert!(session.is_closed(), "revoked credentials must end the connection");
 	server.stop();
 }
+
+#[tokio::test]
+async fn a_taken_port_fails_without_panicking_and_binds_once_freed() {
+	let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sftp-taken-port");
+	let _ = std::fs::remove_dir_all(&base);
+	std::fs::create_dir_all(&base).unwrap();
+	let holder = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+	let addr = holder.local_addr().unwrap();
+	let auth = Arc::new(StaticAuth::new(Vec::new()));
+
+	assert!(SftpServer::start(addr, base.join("host_key"), auth.clone()).await.is_err());
+
+	drop(holder);
+	let server = SftpServer::start(addr, base.join("host_key"), auth).await.expect("port is free again");
+	assert!(!server.is_finished());
+	server.stop();
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	assert!(server.is_finished());
+}

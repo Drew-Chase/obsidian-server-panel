@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use obsidian_common::{InstanceId, Loader, UserId};
-use obsidian_runner::RunState;
+use obsidian_runner::{LEGACY_PROTOCOL, PROTOCOL_VERSION, RunState, RunnerInfo};
 use serde::{Deserialize, Serialize};
 use strum::EnumString;
 use utoipa::ToSchema;
@@ -119,11 +119,27 @@ pub struct InstanceStatus {
 	pub installing: bool,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub crash_hints: Vec<String>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub runner: Option<RunnerVersion>,
 }
 
 impl Default for InstanceStatus {
 	fn default() -> Self {
-		Self { state: RunState::Stopped, pid: None, started_at: None, installing: false, crash_hints: Vec::new() }
+		Self { state: RunState::Stopped, pid: None, started_at: None, installing: false, crash_hints: Vec::new(), runner: None }
+	}
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct RunnerVersion {
+	pub protocol: u32,
+	pub build: Option<String>,
+	pub restart_suggested: bool,
+}
+
+impl RunnerVersion {
+	pub fn from_runner(info: Option<RunnerInfo>) -> Self {
+		let (protocol, build) = info.map_or((LEGACY_PROTOCOL, None), |info| (info.protocol, Some(info.build)));
+		Self { protocol, build, restart_suggested: protocol < PROTOCOL_VERSION }
 	}
 }
 
@@ -159,4 +175,22 @@ pub enum PlayerAction {
 	Kick,
 	Ban,
 	Pardon,
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_runner_that_states_no_version_needs_a_restart() {
+		let legacy = RunnerVersion::from_runner(None);
+		assert_eq!(legacy, RunnerVersion { protocol: LEGACY_PROTOCOL, build: None, restart_suggested: true });
+	}
+
+	#[test]
+	fn a_runner_on_the_current_protocol_keeps_running() {
+		let current = RunnerVersion::from_runner(Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "0.3.3".into() }));
+		assert!(!current.restart_suggested);
+		assert_eq!(current.build.as_deref(), Some("0.3.3"));
+	}
 }

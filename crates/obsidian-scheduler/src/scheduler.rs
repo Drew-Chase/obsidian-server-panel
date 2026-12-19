@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
 use obsidian_common::{CommonError, Event, EventBus, InstanceId, Result};
 use obsidian_db::Db;
@@ -13,12 +13,13 @@ use tokio::task::JoinHandle;
 use crate::calendar::{describe_following, describe_step, next_after};
 use crate::chain;
 use crate::events::{EventTracker, InstanceEvent};
-use crate::model::{Schedule, Step, Trigger};
+use crate::model::{MissedPolicy, Schedule, Step, Trigger};
 use crate::{ActionExecutor, FailureNotifier};
 use crate::store::{self, RunStatus, ScheduleRecord};
 
 const MAX_IDLE: Duration = Duration::from_secs(60);
 const MIN_IDLE: Duration = Duration::from_secs(1);
+const MISSED_AFTER: TimeDelta = TimeDelta::seconds(120);
 
 type Timers = HashMap<i64, (InstanceId, JoinHandle<()>)>;
 
@@ -60,7 +61,7 @@ impl Scheduler {
 
 	pub async fn set_tz(&self, tz: Tz) -> Result<()> {
 		*self.tz.write().unwrap_or_else(PoisonError::into_inner) = tz;
-		self.refresh().await?;
+		self.refresh(false).await?;
 		self.wake();
 		Ok(())
 	}
@@ -76,8 +77,14 @@ impl Scheduler {
 
 	pub async fn list(&self, instance: InstanceId) -> Result<Vec<ScheduleRecord>> {
 		let mut records = store::list(self.pool(), instance).await?;
+		let names: HashMap<i64, String> =
+			records.iter().map(|record| (record.id, record.schedule.name.clone())).collect();
 		for record in &mut records {
-			self.label(record).await;
+			if let Trigger::AfterSchedule { schedule_id, .. } = record.schedule.trigger
+				&& let Some(name) = names.get(&schedule_id)
+			{
+				record.description = describe_following(&record.schedule, Some(name));
+			}
 		}
 		Ok(records)
 	}
@@ -86,10 +93,6 @@ impl Scheduler {
 		let mut record = store::get(self.pool(), id).await?;
 		self.label(&mut record).await;
 		Ok(record)
-	}
-
-	pub async fn describe(&self, schedule: &Schedule) -> String {
-		describe_following(schedule, self.followed_name(&schedule.trigger).await.as_deref())
 	}
 
 	pub async fn duplicate(&self, id: i64) -> Result<ScheduleRecord> {
@@ -105,6 +108,7 @@ impl Scheduler {
 		schedule.validate()?;
 		chain::validate(self.pool(), instance, None, &schedule).await?;
 		let next = self.next_timestamp(&schedule, Utc::now());
+		ensure_upcoming(&schedule, next)?;
 		let id = store::insert(self.pool(), instance, &schedule, next).await?;
 		self.wake();
 		self.get(id).await
@@ -115,7 +119,9 @@ impl Scheduler {
 		let current = store::get(self.pool(), id).await?;
 		chain::validate(self.pool(), current.instance_id, Some(id), &schedule).await?;
 		let next = self.next_timestamp(&schedule, Utc::now());
-		store::update(self.pool(), id, &schedule, next).await?;
+		ensure_upcoming(&schedule, next)?;
+		let expired = current.expired && !schedule.enabled && current.schedule.trigger == schedule.trigger;
+		store::update(self.pool(), id, &schedule, next, expired).await?;
 		self.wake();
 		self.get(id).await
 	}
@@ -142,12 +148,17 @@ impl Scheduler {
 		if self.running().contains(&id) {
 			return Err(CommonError::Conflict("this schedule is already running".into()));
 		}
-		self.spawn_run(record);
+		self.spawn_run(record, None);
 		Ok(())
 	}
 
 	fn pool(&self) -> &SqlitePool {
 		self.db.pool()
+	}
+
+	#[cfg(test)]
+	pub(crate) fn db_pool(&self) -> &SqlitePool {
+		self.pool()
 	}
 
 	fn running(&self) -> std::sync::MutexGuard<'_, HashSet<i64>> {
@@ -166,7 +177,7 @@ impl Scheduler {
 		if let Err(error) = store::finish_interrupted_runs(self.pool(), Utc::now()).await {
 			tracing::error!(%error, "failed to close interrupted schedule runs");
 		}
-		if let Err(error) = self.refresh().await {
+		if let Err(error) = self.refresh(true).await {
 			tracing::error!(%error, "failed to prepare schedules");
 		}
 		let listener = Arc::clone(&self);
@@ -181,16 +192,32 @@ impl Scheduler {
 		}
 	}
 
-	async fn refresh(&self) -> Result<()> {
+	pub(crate) async fn refresh(&self, keep_overdue: bool) -> Result<()> {
 		let now = Utc::now();
 		for record in store::enabled(self.pool()).await? {
+			let interval = matches!(record.schedule.trigger, Trigger::Interval { .. });
+			if keep_overdue && record.next_run_at.is_some_and(|at| interval || at <= now) {
+				continue;
+			}
 			let next = self.next_timestamp(&record.schedule, now);
+			if next.is_none() && matches!(record.schedule.trigger, Trigger::Once { .. }) {
+				self.expire(&record, "Never ran: its date had already passed").await;
+				continue;
+			}
 			store::set_next(self.pool(), record.id, next, true).await?;
 		}
 		Ok(())
 	}
 
-	async fn fire_due(self: &Arc<Self>) {
+	async fn expire(&self, record: &ScheduleRecord, message: &str) {
+		let marked = store::expire(self.pool(), record.id).await;
+		let recorded = store::record_missed(self.pool(), record.id, message, Utc::now()).await;
+		if let Err(error) = marked.and(recorded) {
+			tracing::error!(%error, schedule = record.id, "failed to expire schedule");
+		}
+	}
+
+	pub(crate) async fn fire_due(self: &Arc<Self>) {
 		let now = Utc::now();
 		let due = match store::due(self.pool(), now.timestamp()).await {
 			Ok(due) => due,
@@ -200,14 +227,34 @@ impl Scheduler {
 			}
 		};
 		for record in due {
+			let due_at = record.next_run_at.unwrap_or(now);
+			let late = now - due_at > MISSED_AFTER;
+			let once = matches!(record.schedule.trigger, Trigger::Once { .. });
+			let skipped = late && record.schedule.missed == MissedPolicy::Skip;
+			if skipped && once {
+				self.expire(&record, &self.late_message(due_at, "skipped, so it expired")).await;
+				continue;
+			}
 			let next = self.next_timestamp(&record.schedule, now);
-			let keep_enabled = !matches!(record.schedule.trigger, Trigger::Once { .. });
-			if let Err(error) = store::set_next(self.pool(), record.id, next, keep_enabled).await {
+			if let Err(error) = store::set_next(self.pool(), record.id, next, !once).await {
 				tracing::error!(%error, schedule = record.id, "failed to advance schedule");
 				continue;
 			}
-			self.spawn_run(record);
+			if skipped {
+				let message = self.late_message(due_at, "skipped");
+				if let Err(error) = store::record_missed(self.pool(), record.id, &message, now).await {
+					tracing::error!(%error, schedule = record.id, "failed to record missed run");
+				}
+				continue;
+			}
+			let note = late.then(|| self.late_message(due_at, "ran late"));
+			self.spawn_run(record, note);
 		}
+	}
+
+	fn late_message(&self, due_at: DateTime<Utc>, outcome: &str) -> String {
+		let due = due_at.with_timezone(&self.tz()).format("%b %-d, %Y at %-I:%M %p");
+		format!("Due {due} while the panel was not running, {outcome}")
 	}
 
 	async fn idle_duration(&self) -> Duration {
@@ -252,7 +299,7 @@ impl Scheduler {
 				(Trigger::OnStart, InstanceEvent::Started)
 				| (Trigger::OnStop, InstanceEvent::Stopped)
 				| (Trigger::OnCrash, InstanceEvent::Crashed)
-				| (Trigger::PlayerJoined, InstanceEvent::PlayerJoined) => self.spawn_run(record),
+				| (Trigger::PlayerJoined, InstanceEvent::PlayerJoined) => self.spawn_run(record, None),
 				(Trigger::EmptyFor { minutes }, InstanceEvent::Empty) => {
 					let delay = Duration::from_secs(u64::from(*minutes) * 60);
 					self.arm_timer(timers, record.id, instance, delay);
@@ -270,7 +317,7 @@ impl Scheduler {
 		let timer = tokio::spawn(async move {
 			tokio::time::sleep(delay).await;
 			match store::get(scheduler.pool(), id).await {
-				Ok(record) if record.schedule.enabled => scheduler.spawn_run(record),
+				Ok(record) if record.schedule.enabled => scheduler.spawn_run(record, None),
 				Ok(_) => {}
 				Err(error) => tracing::debug!(%error, schedule = id, "empty-server schedule is gone"),
 			}
@@ -278,7 +325,7 @@ impl Scheduler {
 		timers.insert(id, (instance, timer));
 	}
 
-	fn spawn_run(self: &Arc<Self>, record: ScheduleRecord) {
+	fn spawn_run(self: &Arc<Self>, record: ScheduleRecord, note: Option<String>) {
 		if !self.running().insert(record.id) {
 			tracing::info!(schedule = record.id, "skipping run, the previous run is still in progress");
 			return;
@@ -286,12 +333,12 @@ impl Scheduler {
 		let scheduler = Arc::clone(self);
 		tokio::spawn(async move {
 			let _guard = RunGuard { scheduler: &scheduler, id: record.id };
-			let status = scheduler.execute(&record).await;
+			let status = scheduler.execute(&record, note).await;
 			scheduler.start_followers(&record, status).await;
 		});
 	}
 
-	async fn execute(&self, record: &ScheduleRecord) -> Option<RunStatus> {
+	async fn execute(&self, record: &ScheduleRecord, note: Option<String>) -> Option<RunStatus> {
 		let run = match store::start_run(self.pool(), record.id, Utc::now()).await {
 			Ok(run) => run,
 			Err(error) => {
@@ -299,7 +346,10 @@ impl Scheduler {
 				return None;
 			}
 		};
-		let (status, message) = self.run_steps(record.instance_id, &record.schedule.steps).await;
+		let (status, mut message) = self.run_steps(record.instance_id, &record.schedule.steps).await;
+		if let Some(note) = note {
+			message = format!("{note}. {message}");
+		}
 		if let Err(error) = store::finish_run(self.pool(), run, status, &message, Utc::now()).await {
 			tracing::error!(%error, schedule = record.id, "failed to finish schedule run");
 		}
@@ -323,7 +373,7 @@ impl Scheduler {
 				&& schedule_id == record.id
 				&& condition.matches(status)
 			{
-				self.spawn_run(follower);
+				self.spawn_run(follower, None);
 			}
 		}
 	}
@@ -402,4 +452,11 @@ fn cancel_timers(timers: &mut Timers, instance: InstanceId) {
 			true
 		}
 	});
+}
+
+fn ensure_upcoming(schedule: &Schedule, next: Option<i64>) -> Result<()> {
+	if schedule.enabled && next.is_none() && matches!(schedule.trigger, Trigger::Once { .. }) {
+		return Err(CommonError::Invalid("that date and time has already passed".into()));
+	}
+	Ok(())
 }

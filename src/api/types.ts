@@ -6,6 +6,7 @@ export interface Health {
   smtp_enabled: boolean;
   running_instances: number;
   sftp_port: number | null;
+  sftp_running: boolean;
   updater_enabled: boolean;
   started_at: string;
 }

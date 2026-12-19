@@ -18,6 +18,7 @@ export function SftpCard({ instanceId, instanceName }: SftpCardProps) {
       <dl className="grid grid-cols-[6rem_1fr] gap-x-4 gap-y-3 text-sm">
         <Row label="Host" value={window.location.hostname} />
         <Row label="Port" value={health?.sftp_port ? String(health.sftp_port) : "…"} />
+        {health && !health.sftp_running && <Row label="Status" value="Not running, retrying" />}
         <Row label="Username" value={user?.username ?? "…"} />
         <Row label="Folder" value={folder} />
       </dl>

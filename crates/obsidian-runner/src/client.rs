@@ -4,7 +4,7 @@ use obsidian_common::{InstanceId, Paths, Result};
 use tokio::io::{BufReader, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
 
-use crate::protocol::{ClientMsg, RunnerMsg, read_message, write_message};
+use crate::protocol::{ClientMsg, PROTOCOL_VERSION, RunnerMsg, read_message, write_message};
 use crate::socket;
 
 const CHANNEL_CAPACITY: usize = 256;
@@ -26,7 +26,7 @@ impl RunnerClient {
 	}
 
 	pub async fn subscribe(mut self, backlog: bool) -> Result<mpsc::Receiver<RunnerMsg>> {
-		self.send(&ClientMsg::Subscribe { backlog }).await?;
+		self.send(&ClientMsg::Subscribe { backlog, protocol: PROTOCOL_VERSION }).await?;
 		let (tx, rx) = mpsc::channel(CHANNEL_CAPACITY);
 		tokio::spawn(async move {
 			while let Ok(Some(message)) = read_message::<_, RunnerMsg>(&mut self.reader).await {

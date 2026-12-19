@@ -46,3 +46,16 @@ pub struct UpnpInfo {
 	pub map_enabled: bool,
 	pub maps: Vec<MapUpnpInfo>,
 }
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LaunchPreviewRequest {
+	pub jvm_args: String,
+	pub minecraft_args: String,
+	pub memory_min_mb: u32,
+	pub memory_max_mb: u32,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LaunchPreview {
+	pub command: String,
+}

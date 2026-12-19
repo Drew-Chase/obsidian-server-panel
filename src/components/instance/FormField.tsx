@@ -8,6 +8,7 @@ interface FormFieldProps {
   value: string;
   onChange: (value: string) => void;
   hint?: ReactNode;
+  error?: string | null;
   type?: "text" | "number";
   placeholder?: string;
   isDisabled?: boolean;
@@ -22,6 +23,7 @@ export function FormField({
   value,
   onChange,
   hint,
+  error,
   type = "text",
   placeholder,
   isDisabled,
@@ -31,7 +33,7 @@ export function FormField({
   className,
 }: FormFieldProps) {
   return (
-    <TextField value={value} onChange={onChange} isDisabled={isDisabled} className={cn("flex flex-col gap-1.5", className)}>
+    <TextField value={value} onChange={onChange} isDisabled={isDisabled} isInvalid={!!error} className={cn("flex flex-col gap-1.5", className)}>
       <Label className="text-sm font-medium text-ink-2">
         {label}
         {required && <span className="ml-0.5 text-rose">*</span>}
@@ -41,7 +43,7 @@ export function FormField({
       ) : (
         <Input type={type} placeholder={placeholder} className={cn(FIELD, "h-10")} />
       )}
-      {hint && <p className="text-xs text-ink-3">{hint}</p>}
+      {error ? <p className="text-xs text-rose">{error}</p> : hint && <p className="text-xs text-ink-3">{hint}</p>}
     </TextField>
   );
 }

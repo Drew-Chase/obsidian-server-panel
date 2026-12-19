@@ -21,6 +21,7 @@ import { PrimaryButton } from "../../../components/ui/PrimaryButton";
 interface Editor {
   recordId: number | null;
   initial: Schedule;
+  expired?: boolean;
 }
 
 export function SchedulesTab() {
@@ -53,7 +54,9 @@ export function SchedulesTab() {
     if (editor.recordId === null) {
       create.mutate(schedule, { onSuccess: closeEditor });
     } else {
-      update.mutate({ id: editor.recordId, patch: schedule }, { onSuccess: closeEditor });
+      const rescheduled = editor.expired && JSON.stringify(schedule.trigger) !== JSON.stringify(editor.initial.trigger);
+      const patch = rescheduled ? { ...schedule, enabled: true } : schedule;
+      update.mutate({ id: editor.recordId, patch }, { onSuccess: closeEditor });
     }
   };
 
@@ -120,7 +123,7 @@ export function SchedulesTab() {
                   busy={busy}
                   onToggle={(enabled) => update.mutate({ id: record.id, patch: { enabled } })}
                   onRun={() => run.mutate(record.id)}
-                  onEdit={() => openEditor({ recordId: record.id, initial: record.schedule })}
+                  onEdit={() => openEditor({ recordId: record.id, initial: record.schedule, expired: record.expired })}
                   onDuplicate={() => duplicate.mutate(record.id)}
                   onDelete={() => remove.mutate(record.id)}
                 />

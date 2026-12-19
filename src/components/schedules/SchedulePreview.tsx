@@ -28,6 +28,9 @@ export function SchedulePreview({ schedule }: SchedulePreviewProps) {
               <li key={run}>{formatDateTime(run)}</li>
             ))}
           </ul>
+          {preview.data.next_runs.length === 0 && schedule.trigger.kind === "once" && (
+            <p className="text-sm text-amber">That date and time has already passed.</p>
+          )}
         </>
       ) : (
         <p className="text-sm text-ink-3">Calculating…</p>

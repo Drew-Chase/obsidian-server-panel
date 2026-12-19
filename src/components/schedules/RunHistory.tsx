@@ -7,6 +7,7 @@ const RUN_TONE: Record<RunStatus, Tone> = {
   running: "amber",
   succeeded: "green",
   failed: "rose",
+  missed: "amber",
 };
 
 interface RunHistoryProps {

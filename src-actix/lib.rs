@@ -16,6 +16,7 @@ mod restore_recovery;
 mod security_headers;
 mod setup_code;
 mod sftp_auth;
+mod sftp_supervisor;
 mod state;
 mod util;
 mod ws;
@@ -32,7 +33,6 @@ use std::time::Duration;
 use actix_web::{App, HttpResponse, HttpServer, middleware, web};
 use clap::Parser;
 use color_eyre::Result;
-use obsidian_sftp::SftpServer;
 use serde_json::json;
 use tokio::sync::oneshot;
 use tracing::{debug, info};
@@ -42,14 +42,13 @@ use vite_actix::start_vite_server;
 use crate::cli::{Cli, Command};
 use crate::config::Config;
 use crate::service::ServiceAction;
-use crate::sftp_auth::PanelSftpAuth;
+use crate::sftp_supervisor::SftpSupervisor;
 use crate::state::AppState;
 
 pub static DEBUG: bool = cfg!(debug_assertions);
 const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 const JSON_BODY_LIMIT: usize = 2 * 1024 * 1024;
 const LOGS_DIR: &str = "logs";
-const SFTP_HOST_KEY_FILE: &str = "sftp_host_key";
 
 pub fn main() -> Result<()> {
 	color_eyre::install()?;
@@ -62,7 +61,7 @@ pub fn main() -> Result<()> {
 		}
 		Command::Runner { instance } => {
 			setup_logging(Some(format!("{LOGS_DIR}/runner-{instance}")))?;
-			Ok(runtime()?.block_on(obsidian_runner::run(instance))?)
+			Ok(runtime()?.block_on(obsidian_runner::run(instance, env!("CARGO_PKG_VERSION")))?)
 		}
 		Command::Service { action: ServiceAction::Run } => {
 			#[cfg(feature = "service")]
@@ -146,7 +145,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 			tracing::error!(%error, "auto-start failed");
 		}
 	});
-	let sftp = start_sftp(&state, SocketAddr::new(sftp_ip, sftp_port)).await?;
+	let sftp = SftpSupervisor::spawn(state.clone(), SocketAddr::new(sftp_ip, sftp_port));
 	#[cfg(feature = "updater")]
 	updater::spawn_background_checks();
 
@@ -222,17 +221,6 @@ async fn announce_setup(state: &AppState) -> Result<()> {
 		setup_code::discard(state.paths.data_dir());
 	}
 	Ok(())
-}
-
-async fn start_sftp(state: &AppState, addr: SocketAddr) -> Result<Option<SftpServer>> {
-	if addr.port() == 0 {
-		return Ok(None);
-	}
-	let host_key = state.paths.data_dir.join(SFTP_HOST_KEY_FILE);
-	let auth = Arc::new(PanelSftpAuth::new(state.clone()));
-	let server = SftpServer::start(addr, host_key, auth).await?;
-	info!("SFTP server listening on {}", server.addr());
-	Ok(Some(server))
 }
 
 fn json_config() -> web::JsonConfig {

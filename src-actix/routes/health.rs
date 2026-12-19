@@ -19,6 +19,7 @@ pub struct HealthResponse {
 	pub smtp_enabled: bool,
 	pub running_instances: usize,
 	pub sftp_port: Option<u16>,
+	pub sftp_running: bool,
 	pub updater_enabled: bool,
 	/// Changes whenever the panel restarts.
 	pub started_at: DateTime<Utc>,
@@ -40,6 +41,7 @@ pub async fn health(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
 		smtp_enabled: crate::email::effective_smtp(&state).await?.is_some(),
 		running_instances: state.instances.running_count(),
 		sftp_port: (state.config.sftp_port != 0).then_some(state.config.sftp_port),
+		sftp_running: crate::sftp_supervisor::is_running(),
 		updater_enabled: cfg!(feature = "updater"),
 		started_at: *STARTED_AT,
 	}))

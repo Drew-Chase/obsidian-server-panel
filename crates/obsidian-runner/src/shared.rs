@@ -8,7 +8,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
 use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
 
-use crate::protocol::{RunState, RunnerMsg};
+use crate::protocol::{RunState, RunnerInfo, RunnerMsg};
 
 pub const BACKLOG_LINES: usize = 1000;
 const EVENT_CAPACITY: usize = 1024;
@@ -27,12 +27,6 @@ pub struct Status {
 	pub started_at: Option<DateTime<Utc>>,
 }
 
-impl Status {
-	pub fn message(self) -> RunnerMsg {
-		RunnerMsg::Status { state: self.state, pid: self.pid, started_at: self.started_at }
-	}
-}
-
 pub struct Shared {
 	lines: Mutex<VecDeque<String>>,
 	status: Mutex<Status>,
@@ -40,6 +34,7 @@ pub struct Shared {
 	stdin: AsyncMutex<Option<ChildStdin>>,
 	control: mpsc::Sender<Control>,
 	stop_requested: AtomicBool,
+	info: RunnerInfo,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -47,7 +42,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-	pub fn new(control: mpsc::Sender<Control>) -> Self {
+	pub fn new(control: mpsc::Sender<Control>, info: RunnerInfo) -> Self {
 		let (events, _) = broadcast::channel(EVENT_CAPACITY);
 		Self {
 			lines: Mutex::new(VecDeque::with_capacity(BACKLOG_LINES)),
@@ -56,6 +51,7 @@ impl Shared {
 			stdin: AsyncMutex::new(None),
 			control,
 			stop_requested: AtomicBool::new(false),
+			info,
 		}
 	}
 
@@ -69,10 +65,19 @@ impl Shared {
 			let mut status = lock(&self.status);
 			if status.state == RunState::Starting {
 				status.state = RunState::Running;
-				let _ = self.events.send(status.message());
+				let _ = self.events.send(self.describe(*status));
 			}
 		}
 		let _ = self.events.send(RunnerMsg::Line { text });
+	}
+
+	pub fn describe(&self, status: Status) -> RunnerMsg {
+		RunnerMsg::Status {
+			state: status.state,
+			pid: status.pid,
+			started_at: status.started_at,
+			runner: Some(self.info.clone()),
+		}
 	}
 
 	pub fn status(&self) -> Status {
@@ -82,7 +87,7 @@ impl Shared {
 	pub fn set_status(&self, status: Status) {
 		let mut current = lock(&self.status);
 		*current = status;
-		let _ = self.events.send(status.message());
+		let _ = self.events.send(self.describe(status));
 	}
 
 	pub fn subscribe(&self, backlog: bool) -> (Status, Vec<String>, broadcast::Receiver<RunnerMsg>) {
@@ -138,6 +143,6 @@ impl Shared {
 	fn set_state(&self, state: RunState) {
 		let mut status = lock(&self.status);
 		status.state = state;
-		let _ = self.events.send(status.message());
+		let _ = self.events.send(self.describe(*status));
 	}
 }
