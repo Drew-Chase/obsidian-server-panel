@@ -37,6 +37,8 @@ pub struct Config {
 	pub upnp_default: Option<bool>,
 	/// Environment override for the graceful stop timeout. `None` defers to the settings table.
 	pub stop_timeout_secs: Option<u64>,
+	/// Where backups are stored. Pins the folder, so it cannot be changed in the panel. Relative paths start at the data dir.
+	pub backups_dir: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -54,6 +56,7 @@ impl Default for Config {
 			trusted_proxies: Vec::new(),
 			upnp_default: None,
 			stop_timeout_secs: None,
+			backups_dir: None,
 		}
 	}
 }
@@ -178,6 +181,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_TRUSTED_PROXIES", "127.0.0.1, 10.0.0.0/8,::1");
 			jail.set_env("OBSIDIAN_UPNP_DEFAULT", "true");
 			jail.set_env("OBSIDIAN_STOP_TIMEOUT_SECS", "90");
+			jail.set_env("OBSIDIAN_BACKUPS_DIR", "/srv/backups");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -190,6 +194,7 @@ mod tests {
 			assert!(config.trusted_proxies[1].contains(&IpAddr::from([10, 1, 2, 3])));
 			assert_eq!(config.upnp_default, Some(true));
 			assert_eq!(config.stop_timeout_secs, Some(90));
+			assert_eq!(config.backups_dir, Some(PathBuf::from("/srv/backups")));
 			Ok(())
 		});
 	}

@@ -59,9 +59,13 @@ impl AppState {
 			Arc::clone(&upnp),
 		));
 		let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
-		let backups = Arc::new(BackupStore::open(&paths.backups_dir, db.clone()).await?);
 		let secrets = SecretBox::load_or_create(paths.data_dir())?;
 		let auth = Arc::new(AuthService::new(db.clone(), bus.clone(), secrets));
+		let backups_dir = match &config.backups_dir {
+			Some(dir) => paths.data_dir.join(dir),
+			None => BackupStore::saved_location(&db).await?.unwrap_or_else(|| paths.backups_dir.clone()),
+		};
+		let backups = Arc::new(BackupStore::open(backups_dir, db.clone()).await?);
 		let timezone = auth.setting(crate::routes::settings::TIMEZONE_KEY).await?.unwrap_or_else(|| config.timezone.clone());
 		let tz: Tz = timezone.parse().map_err(|_| eyre!("unknown timezone `{timezone}`"))?;
 		let executor = Arc::new(ScheduleExecutor::new(

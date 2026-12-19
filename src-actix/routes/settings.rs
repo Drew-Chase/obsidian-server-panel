@@ -1,7 +1,10 @@
 use obsidian_instances::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY, UPNP_DEFAULT_KEY};
 use actix_web::{HttpResponse, web};
 use std::ops::RangeInclusive;
+use std::path::PathBuf;
+use std::sync::Arc;
 
+use obsidian_backups::BackupStore;
 use chrono_tz::Tz;
 use obsidian_common::CommonError;
 use serde::{Deserialize, Serialize};
@@ -12,6 +15,7 @@ use crate::config::{SmtpConfig, SmtpTls};
 use crate::email::{self, SMTP_SETTING};
 use crate::error::ApiResult;
 use crate::routes::auth::support::normalize_public_url;
+use crate::routes::java::TaskStarted;
 use crate::state::AppState;
 
 pub const TIMEZONE_KEY: &str = "timezone";
@@ -43,6 +47,12 @@ pub struct SettingsView {
 	/// `config` when the public URL comes from the environment or config file and is read-only here.
 	pub public_url_source: Option<String>,
 	pub smtp: Option<SmtpView>,
+	/// Folder that holds every server's backups.
+	pub backups_dir: String,
+	/// Folder used when none is chosen.
+	pub default_backups_dir: String,
+	/// `env` when `OBSIDIAN_BACKUPS_DIR` or the config file pins it read-only, `panel` when chosen in the panel.
+	pub backups_dir_source: Option<String>,
 	/// `config` when SMTP comes from the environment or config file and is read-only here, `panel` otherwise.
 	pub smtp_source: Option<String>,
 }
@@ -58,6 +68,14 @@ pub struct SettingsUpdate {
 	/// Omitting `password` keeps the stored one.
 	#[schema(value_type = Option<Object>)]
 	pub smtp: Option<SmtpConfig>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BackupLocationUpdate {
+	/// Absolute folder for every server's backups. Empty or omitted goes back to the default folder.
+	pub path: Option<String>,
+	/// Move the existing backups to the new folder. Otherwise they stay behind and drop out of the panel.
+	pub move_existing: bool,
 }
 
 pub fn validate_timezone(value: &str) -> ApiResult<Tz> {
@@ -149,6 +167,10 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 			.and_then(|value| value.trim().parse().ok())
 			.unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)
 	});
+	let backups_dir_source = source(
+		state.config.backups_dir.is_some(),
+		BackupStore::saved_location(&state.db).await?.is_some(),
+	);
 	let public_url = state.public_url.get();
 	let public_url_source = match (&state.config.public_url, &public_url) {
 		(Some(_), _) => Some("config".to_owned()),
@@ -165,6 +187,9 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		public_url_source,
 		smtp: smtp.map(smtp_view),
 		smtp_source: smtp_source.map(str::to_owned),
+		backups_dir: state.backups.location().display().to_string(),
+		default_backups_dir: state.paths.backups_dir.display().to_string(),
+		backups_dir_source,
 	})
 }
 
@@ -260,6 +285,45 @@ pub async fn test_smtp(state: web::Data<AppState>, admin: AdminUser) -> ApiResul
 	Ok(HttpResponse::NoContent().finish())
 }
 
+#[utoipa::path(
+	post,
+	path = "/api/v1/settings/backups-dir",
+	tag = "settings",
+	request_body = BackupLocationUpdate,
+	responses(
+		(status = 202, description = "The backup folder is changing as a background task", body = TaskStarted),
+		(status = 400, description = "The folder cannot be used"),
+		(status = 409, description = "The environment pins the folder, or it is already changing")
+	)
+)]
+pub async fn change_backups_dir(
+	state: web::Data<AppState>,
+	admin: AdminUser,
+	body: web::Json<BackupLocationUpdate>,
+) -> ApiResult<HttpResponse> {
+	if state.config.backups_dir.is_some() {
+		return Err(CommonError::Conflict("OBSIDIAN_BACKUPS_DIR sets the backup folder, so it cannot be changed here".into()).into());
+	}
+	let BackupLocationUpdate { path, move_existing } = body.into_inner();
+	let chosen = path.as_deref().map(str::trim).filter(|path| !path.is_empty()).map(PathBuf::from);
+	let remember = chosen.is_some();
+	let target = chosen.unwrap_or_else(|| state.paths.backups_dir.clone());
+	let target = state.backups.check_location(target, move_existing).await?;
+	let title = if move_existing { "Move backups" } else { "Change the backup folder" };
+	let task = state.tasks.create("backups_relocate", format!("{title} to {}", target.display()), Some(admin.id));
+	let started = TaskStarted { task_id: task.id() };
+	let backups = Arc::clone(&state.backups);
+	tokio::spawn(async move {
+		task.allow_cancel(move_existing);
+		let outcome = backups.relocate(target.clone(), move_existing, remember, &task).await;
+		match outcome {
+			Ok(()) => task.finish(serde_json::json!({ "path": target })),
+			Err(error) => task.fail(error),
+		}
+	});
+	Ok(HttpResponse::Accepted().json(started))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
 	cfg.service(
 		web::resource("/settings")
@@ -267,5 +331,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.route(web::put().to(update_settings)),
 	)
 	.service(web::resource("/settings/smtp").route(web::delete().to(remove_smtp)))
-	.service(web::resource("/settings/smtp/test").route(web::post().to(test_smtp)));
+	.service(web::resource("/settings/smtp/test").route(web::post().to(test_smtp)))
+	.service(web::resource("/settings/backups-dir").route(web::post().to(change_backups_dir)));
 }
