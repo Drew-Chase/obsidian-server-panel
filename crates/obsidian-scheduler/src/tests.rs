@@ -265,3 +265,20 @@ async fn past_one_off_is_rejected() -> Result<()> {
 	assert!(scheduler.create(1, schedule(Trigger::Once { at: past })).await.is_err());
 	Ok(())
 }
+
+#[tokio::test]
+async fn startup_keeps_overdue_and_interval_runs() -> Result<()> {
+	let (_dir, scheduler) = scheduler_with_instance(Arc::new(Recorder::default())).await?;
+	let daily = scheduler.create(1, schedule(Trigger::Daily { time: four_am() })).await?;
+	let hourly = scheduler.create(1, schedule(Trigger::Interval { every: 1, unit: IntervalUnit::Hours })).await?;
+	overdue(&scheduler, daily.id, 5).await?;
+	let hourly_next = scheduler.get(hourly.id).await?.next_run_at;
+	let daily_due = scheduler.get(daily.id).await?.next_run_at;
+
+	tokio::time::sleep(Duration::from_millis(1100)).await;
+	scheduler.refresh(true).await?;
+
+	assert_eq!(scheduler.get(daily.id).await?.next_run_at, daily_due);
+	assert_eq!(scheduler.get(hourly.id).await?.next_run_at, hourly_next);
+	Ok(())
+}

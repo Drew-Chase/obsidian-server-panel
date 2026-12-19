@@ -155,10 +155,11 @@ impl Scheduler {
 		}
 	}
 
-	async fn refresh(&self, keep_overdue: bool) -> Result<()> {
+	pub(crate) async fn refresh(&self, keep_overdue: bool) -> Result<()> {
 		let now = Utc::now();
 		for record in store::enabled(self.pool()).await? {
-			if keep_overdue && record.next_run_at.is_some_and(|at| at <= now) {
+			let interval = matches!(record.schedule.trigger, Trigger::Interval { .. });
+			if keep_overdue && record.next_run_at.is_some_and(|at| interval || at <= now) {
 				continue;
 			}
 			let next = self.next_timestamp(&record.schedule, now);
