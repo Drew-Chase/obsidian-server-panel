@@ -1,6 +1,3 @@
-
-use std::path::Path;
-
 use actix_web::{HttpResponse, get, post, put, web};
 use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
@@ -9,7 +6,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 use obsidian_maps::{
 	ConfigEntry, DetectedMap, MapKind, MapSettingsUpdate, accept_download, apply_settings, bluemap_core_config, config_text, port_path,
-	read_settings, scalar_entries, set_scalar_entry,
+	read_settings, save_config, scalar_entries, set_scalar_entry,
 };
 
 use crate::auth::{AuthUser, require_instance_perm};
@@ -184,14 +181,6 @@ async fn claim_port(state: &AppState, id: InstanceId, kind: MapKind, edited: &st
 	if let Ok(settings) = read_settings(kind, edited) {
 		state.instances.claim_map_port(id, kind, &settings).await?;
 	}
-	Ok(())
-}
-
-async fn save_config(dir: &Path, relative: &str, text: &str) -> ApiResult<()> {
-	let path = dir.join(relative);
-	let temp = path.with_extension("obsidian-tmp");
-	tokio::fs::write(&temp, text).await.map_err(CommonError::from)?;
-	tokio::fs::rename(&temp, &path).await.map_err(CommonError::from)?;
 	Ok(())
 }
 

@@ -172,3 +172,12 @@ pub async fn bluemap_core_config(server_dir: &Path) -> Result<Option<(String, St
 	let text = read_optional(&server_dir.join(&relative)).await?;
 	Ok(text.map(|text| (relative, text)))
 }
+
+/// Replaces a map config through a temporary file, so a map starting meanwhile never reads half of it.
+pub async fn save_config(server_dir: &Path, relative: &str, text: &str) -> Result<()> {
+	let path = server_dir.join(relative);
+	let temp = path.with_extension("obsidian-tmp");
+	tokio::fs::write(&temp, text).await?;
+	tokio::fs::rename(&temp, &path).await?;
+	Ok(())
+}

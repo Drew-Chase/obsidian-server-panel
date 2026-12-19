@@ -4,17 +4,26 @@
 
 mod host;
 mod maps;
+mod moves;
+mod overview;
+mod range;
+mod ranges;
 mod table;
 
 use std::collections::HashSet;
 
-use obsidian_common::{CommonError, InstanceId, Result};
+use obsidian_common::{CommonError, InstanceId, Result, UserId};
 use obsidian_net::Protocol;
 use obsidian_rcon::RCON_PORTS;
 use sqlx::SqliteConnection;
 
 use crate::manager::InstanceManager;
 pub(crate) use table::{BEGIN_WRITE, Owner};
+pub use moves::PortMove;
+pub use overview::{PortOverview, UsedPort};
+pub use range::{PortRange, parse_assignments};
+pub(crate) use ranges::PortPins;
+pub use ranges::UserPortRange;
 pub use table::PortUse;
 
 const DEFAULT_PORT: u16 = 25565;
@@ -56,10 +65,10 @@ pub(crate) async fn claim_game(conn: &mut SqliteConnection, id: InstanceId, port
 		.map_err(|holder| conflict(port, holder, Some(id)))
 }
 
-fn first_free(candidates: impl IntoIterator<Item = u16>, taken: &HashSet<u16>) -> Option<u16> {
+fn free_ports<'a>(candidates: impl IntoIterator<Item = u16> + 'a, taken: &'a HashSet<u16>) -> impl Iterator<Item = u16> + 'a {
 	candidates
 		.into_iter()
-		.find(|port| !taken.contains(port) && host::free(*port, Protocol::Tcp))
+		.filter(|port| !taken.contains(port) && host::free(*port, Protocol::Tcp))
 }
 
 impl InstanceManager {
@@ -75,15 +84,23 @@ impl InstanceManager {
 		}
 	}
 
-	pub async fn next_free_port(&self) -> Result<u16> {
+	/// The first free port a new server or map of `owner` may use: inside their range, or outside everyone's.
+	pub async fn next_free_port(&self, owner: UserId) -> Result<u16> {
+		let ranges = self.port_ranges().await?;
 		let taken = table::taken(&mut *self.db.pool().acquire().await?, Protocol::Tcp).await?;
-		first_free((DEFAULT_PORT..=u16::MAX).filter(|port| !RCON_PORTS.contains(port)), &taken)
-			.ok_or_else(|| CommonError::Conflict("no free server ports are left".into()))
+		free_ports(ranges::candidates(&ranges, owner), &taken).next().ok_or_else(|| {
+			CommonError::Conflict(match ranges::own(&ranges, owner) {
+				Some(own) => format!("every port in the range {} is taken", own.range),
+				None => "no free server ports are left".into(),
+			})
+		})
 	}
 
 	pub(crate) async fn next_rcon_port(&self) -> Result<u16> {
 		let taken = table::taken(&mut *self.db.pool().acquire().await?, Protocol::Tcp).await?;
-		first_free(RCON_PORTS, &taken).ok_or_else(|| CommonError::Conflict("no free RCON ports are left".into()))
+		free_ports(RCON_PORTS, &taken)
+			.next()
+			.ok_or_else(|| CommonError::Conflict("no free RCON ports are left".into()))
 	}
 
 	/// Moves `owner` to `port` in one transaction, so a refused move keeps the port it had.
@@ -100,8 +117,17 @@ impl InstanceManager {
 	}
 
 	/// Refuses to launch a server whose game port another owner holds, which only happens when the panel or SFTP
-	/// listener moved onto it or two servers were given the same port before the allocation table existed.
-	pub(crate) async fn ensure_game_port(&self, id: InstanceId, port: u16) -> Result<()> {
+	/// listener moved onto it or two servers were given the same port before the allocation table existed. A port
+	/// outside the owner's range is refused too: it is left there only when a pinned range had no room at boot.
+	pub(crate) async fn ensure_game_port(&self, id: InstanceId, owner: UserId, port: u16) -> Result<()> {
+		if let Some(own) = self.port_range(owner).await?
+			&& !own.range.contains(port)
+		{
+			return Err(CommonError::Conflict(format!(
+				"port {port} is outside the port range {} of this server's owner; give this server a port in that range in its settings",
+				own.range
+			)));
+		}
 		let mut conn = self.db.pool().acquire().await?;
 		match table::claim(&mut conn, Owner::instance(id, PortUse::Game), port, Protocol::Tcp).await? {
 			Ok(()) => Ok(()),

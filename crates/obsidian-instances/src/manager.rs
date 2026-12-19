@@ -14,7 +14,7 @@ use crate::hooks::{CrashHook, DeleteHook, PreStartHook};
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
 use crate::operation::{Operation, OperationLock, Operations};
-use crate::ports::{self, Owner, PortUse};
+use crate::ports::{self, Owner, PortPins, PortUse};
 use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::software::software_change;
@@ -50,6 +50,7 @@ pub struct InstanceManager {
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
 	pub(crate) replay_filter: Arc<OnceLock<ReplayFilter>>,
 	pub(crate) mojang: Arc<Mojang>,
+	pub(crate) port_pins: Arc<PortPins>,
 }
 
 impl InstanceManager {
@@ -79,6 +80,7 @@ impl InstanceManager {
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
 			replay_filter: Arc::new(OnceLock::new()),
 			mojang: Arc::default(),
+			port_pins: Arc::default(),
 		}
 	}
 
@@ -118,6 +120,8 @@ impl InstanceManager {
 		}
 		self.ensure_quota(owner).await?;
 		if let Some(port) = request.port {
+			ports::validate(port)?;
+			self.check_owner_port(owner, port).await?;
 			self.check_requested_port(port, None).await?;
 		}
 		if let Some(runtime) = request.java_runtime_id {
@@ -137,7 +141,7 @@ impl InstanceManager {
 			attempt += 1;
 			let port = match request.port {
 				Some(port) => port,
-				None => self.next_free_port().await?,
+				None => self.next_free_port(owner).await?,
 			};
 			let rcon_port = self.next_rcon_port().await?;
 			let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
@@ -252,6 +256,8 @@ impl InstanceManager {
 		}
 		let port = patch.port.unwrap_or(current.port);
 		if port != current.port {
+			ports::validate(port)?;
+			self.check_owner_port(current.owner_id, port).await?;
 			self.check_requested_port(port, Some(Owner::instance(id, PortUse::Game))).await?;
 		}
 		let memory_min = patch.memory_min_mb.unwrap_or(current.memory_min_mb);

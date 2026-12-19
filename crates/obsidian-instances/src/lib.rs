@@ -39,7 +39,7 @@ pub use live::{ConsoleFilter, ConsoleLine};
 pub use manager::InstanceManager;
 pub use memory_commitment::MemoryCommitment;
 pub use operation::{Operation, OperationLock};
-pub use ports::PortUse;
+pub use ports::{PortMove, PortOverview, PortRange, PortUse, UsedPort, UserPortRange, parse_assignments as parse_port_ranges};
 pub use power::PowerAction;
 pub use properties::{read as read_server_properties, write as write_server_properties};
 pub use rcon_config::{

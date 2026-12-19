@@ -60,7 +60,7 @@ async fn instance_crud_round_trip() {
 	let (manager, paths, db) = open("instances-crud").await;
 	let alice = add_user(&db, "alice", 2).await;
 
-	let expected = manager.next_free_port().await.expect("next port");
+	let expected = manager.next_free_port(alice).await.expect("next port");
 	let first = manager.create(request("First", None), alice).await.expect("create first");
 	assert_eq!(first.port, expected);
 	assert_eq!(first.directory, paths.instance_dir(first.id));
@@ -71,7 +71,7 @@ async fn instance_crud_round_trip() {
 		Err(CommonError::Forbidden(_))
 	));
 
-	let target = manager.next_free_port().await.expect("free port");
+	let target = manager.next_free_port(alice).await.expect("free port");
 	let moved = manager
 		.update(first.id, UpdateInstance { port: Some(target), memory_max_mb: Some(4096), ..Default::default() })
 		.await

@@ -1,0 +1,2 @@
+ALTER TABLE users ADD COLUMN port_range_start INTEGER DEFAULT NULL CHECK (port_range_start BETWEEN 1 AND 65535);
+ALTER TABLE users ADD COLUMN port_range_end INTEGER DEFAULT NULL CHECK (port_range_end BETWEEN 1 AND 65535);

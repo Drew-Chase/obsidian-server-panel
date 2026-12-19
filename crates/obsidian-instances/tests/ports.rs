@@ -87,9 +87,9 @@ async fn servers_created_at_once_never_share_a_port() {
 async fn ports_in_use_on_the_host_are_skipped_and_refused() {
 	let _host = HOST_PORTS.lock().await;
 	let (manager, _db, owner) = open("ports-host").await;
-	let busy = manager.next_free_port().await.expect("free port");
+	let busy = manager.next_free_port(owner).await.expect("free port");
 	let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, busy)).expect("hold the port");
-	assert_ne!(manager.next_free_port().await.expect("next port"), busy);
+	assert_ne!(manager.next_free_port(owner).await.expect("next port"), busy);
 	conflict_about(manager.create(custom("Busy", Some(busy)), owner).await, "in use by another program");
 	drop(listener);
 }
@@ -99,9 +99,9 @@ async fn the_panel_and_sftp_ports_belong_to_the_panel() {
 	let _host = HOST_PORTS.lock().await;
 	let (manager, _db, owner) = open("ports-system").await;
 	let server = manager.create(custom("Server", None), owner).await.expect("create");
-	let panel = manager.next_free_port().await.expect("free port");
+	let panel = manager.next_free_port(owner).await.expect("free port");
 	manager.reserve_system_ports(&[(PortUse::Panel, panel)]).await.expect("reserve panel");
-	let sftp = manager.next_free_port().await.expect("free port");
+	let sftp = manager.next_free_port(owner).await.expect("free port");
 	assert_ne!(sftp, panel);
 	manager
 		.reserve_system_ports(&[(PortUse::Panel, panel), (PortUse::Sftp, sftp), (PortUse::Sftp, 0)])
@@ -114,7 +114,7 @@ async fn the_panel_and_sftp_ports_belong_to_the_panel() {
 	conflict_about(manager.claim_map_port(server.id, MapKind::Bluemap, &map(panel)).await, "the panel");
 
 	manager.reserve_system_ports(&[(PortUse::Panel, server.port)]).await.expect("the panel takes the server's port");
-	let free = manager.next_free_port().await.expect("free port");
+	let free = manager.next_free_port(owner).await.expect("free port");
 	assert_ne!(free, server.port);
 	assert_eq!(free, panel, "the port the panel moved away from is free again");
 }
@@ -125,7 +125,7 @@ async fn map_ports_are_allocated_like_server_ports() {
 	let (manager, _db, owner) = open("ports-maps").await;
 	let first = manager.create(custom("First", None), owner).await.expect("create first");
 	let second = manager.create(custom("Second", None), owner).await.expect("create second");
-	let map_port = manager.next_free_port().await.expect("free port");
+	let map_port = manager.next_free_port(owner).await.expect("free port");
 
 	manager.claim_map_port(first.id, MapKind::Squaremap, &map(map_port)).await.expect("claim");
 	manager.claim_map_port(first.id, MapKind::Squaremap, &map(map_port)).await.expect("claiming again is a no-op");
@@ -149,7 +149,7 @@ async fn deleting_a_server_frees_its_ports() {
 	let _host = HOST_PORTS.lock().await;
 	let (manager, db, owner) = open("ports-delete").await;
 	let first = manager.create(custom("First", None), owner).await.expect("create");
-	let map_port = manager.next_free_port().await.expect("free port");
+	let map_port = manager.next_free_port(owner).await.expect("free port");
 	manager.claim_map_port(first.id, MapKind::Bluemap, &map(map_port)).await.expect("claim");
 	manager.delete(first.id).await.expect("delete");
 	let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM port_allocations").fetch_one(db.pool()).await.expect("count");
