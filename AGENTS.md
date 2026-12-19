@@ -286,6 +286,15 @@ Examples of what to record:
     2048 bits are refused.
   - The host key fingerprint comes from `sftp_host_key` through
     `GET /api/v1/sftp`, which the Files-tab `SftpCard` reads.
+- **Port ranges per user:** `users.port_range_start/end`, plus
+  `OBSIDIAN_PORT_RANGES` pins by username (held in `InstanceManager::port_pins`,
+  winning over stored ranges). `ports/ranges.rs` decides candidates and checks:
+  a ranged user picks only inside their range, everyone else stays out of all
+  ranges. Every manual game or map port goes through `check_owner_port`. A
+  range change moves servers via `update` (the port lands in
+  `server.properties` at the next start) and editable map configs via
+  `save_config`. Pinned ranges are applied at boot after `reconcile_ports`; a
+  server left outside is refused at start by `ensure_game_port`.
 - **RCON and the tick probe:**
   - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
     `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites
