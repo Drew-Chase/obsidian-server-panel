@@ -224,10 +224,11 @@ mod tests {
 			jail.set_env("OBSIDIAN_ACME_DOMAIN", "panel.example.com");
 			jail.set_env("OBSIDIAN_HTTPS_PORT", "8443");
 			jail.set_env("OBSIDIAN_HOSTED_DOMAIN", "obsidian.example");
+			jail.set_env("OBSIDIAN_HOSTED_ACCOUNT", "acme1");
 			let config = load(jail)?;
 			assert_eq!(config.acme, None);
 			assert_eq!(config.https_port, None);
-			assert_eq!(config.public_url, None);
+			assert_eq!(config.public_url.as_deref(), Some("https://acme1.obsidian.example"));
 			Ok(())
 		});
 	}
