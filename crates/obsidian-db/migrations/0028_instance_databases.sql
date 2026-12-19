@@ -33,5 +33,5 @@ CREATE TABLE instance_database_limits
     max_databases INTEGER NOT NULL
 );
 
--- databases.manage (1 << 22) joins the admin and co-owner presets.
-UPDATE instance_members SET permissions = permissions | 4194304 WHERE role IN ('admin', 'co_owner');
+-- databases.manage (1 << 23) joins the admin and co-owner presets.
+UPDATE instance_members SET permissions = permissions | 8388608 WHERE role IN ('admin', 'co_owner');
