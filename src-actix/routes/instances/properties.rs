@@ -45,7 +45,8 @@ pub async fn set_properties(
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	let before = state.instances.properties(id).await?;
 	state.instances.set_properties(id, body.into_inner()).await?;
-	let changed = changed_keys(&before, &state.instances.properties(id).await?);
+	let after = state.instances.properties(id).await;
+	let changed = after.map(|after| changed_keys(&before, &after)).unwrap_or_default();
 	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsProperties).details(changed));
 	Ok(HttpResponse::NoContent().finish())
 }

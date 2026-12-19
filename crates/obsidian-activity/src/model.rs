@@ -87,6 +87,7 @@ pub struct ActivityEntry {
 	pub username: Option<String>,
 	/// `panel`, `api`, `sftp`, `schedule` or `system`.
 	pub source: String,
+	/// Shown to administrators, and to members only on their own entries.
 	pub ip: Option<String>,
 	/// `group.verb`, for example `power.start` or `files.delete`.
 	pub action: String,

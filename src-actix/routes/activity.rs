@@ -28,7 +28,8 @@ pub async fn instance_activity(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::ACTIVITY_READ).await?;
 	let filter = ActivityFilter { instance_id: Some(id), ..query.into_inner() };
-	Ok(HttpResponse::Ok().json(state.activity.list(&filter).await?))
+	let page = state.activity.list(&filter).await?;
+	Ok(HttpResponse::Ok().json(hide_others_ips(&user, page)))
 }
 
 #[utoipa::path(
@@ -73,6 +74,16 @@ pub async fn panel_activity(
 #[get("/activity/users")]
 pub async fn panel_activity_users(state: web::Data<AppState>, _admin: AdminUser) -> ApiResult<HttpResponse> {
 	Ok(HttpResponse::Ok().json(state.activity.actors(None).await?))
+}
+
+/// Members see where their own actions came from, but only administrators see other people's addresses.
+fn hide_others_ips(viewer: &obsidian_auth::AuthUser, mut page: ActivityPage) -> ActivityPage {
+	if !viewer.is_admin {
+		for entry in page.entries.iter_mut().filter(|entry| entry.user_id != Some(viewer.id)) {
+			entry.ip = None;
+		}
+	}
+	page
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
