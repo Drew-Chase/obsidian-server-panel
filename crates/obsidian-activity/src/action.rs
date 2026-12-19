@@ -118,6 +118,15 @@ pub enum Action {
 	#[serde(rename = "schedules.run")]
 	#[strum(serialize = "schedules.run")]
 	SchedulesRun,
+	#[serde(rename = "webhooks.create")]
+	#[strum(serialize = "webhooks.create")]
+	WebhooksCreate,
+	#[serde(rename = "webhooks.update")]
+	#[strum(serialize = "webhooks.update")]
+	WebhooksUpdate,
+	#[serde(rename = "webhooks.delete")]
+	#[strum(serialize = "webhooks.delete")]
+	WebhooksDelete,
 	#[serde(rename = "players.manage")]
 	#[strum(serialize = "players.manage")]
 	PlayersManage,

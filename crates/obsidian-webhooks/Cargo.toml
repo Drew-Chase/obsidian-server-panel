@@ -1,0 +1,28 @@
+[package]
+name = "obsidian-webhooks"
+version = "0.0.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+bytesize = { workspace = true }
+chrono = { workspace = true }
+governor = { workspace = true }
+minijinja = { version = "2", features = ["fuel"] }
+obsidian-auth = { workspace = true }
+obsidian-common = { workspace = true }
+obsidian-db = { workspace = true }
+obsidian-instances = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+strum = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = "2"
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

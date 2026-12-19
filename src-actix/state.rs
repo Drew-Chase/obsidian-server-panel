@@ -16,6 +16,7 @@ use obsidian_java::JavaManager;
 use obsidian_migration::MigrationManager;
 use obsidian_net::UpnpManager;
 use obsidian_scheduler::Scheduler;
+use obsidian_webhooks::WebhookService;
 use obsidian_worldmap_service::WorldMapService;
 use obsidian_worlds::WorldManager;
 
@@ -48,6 +49,7 @@ pub struct AppState {
 	pub worlds: Arc<WorldManager>,
 	pub demand: TopicDemand,
 	pub public_url: PublicUrl,
+	pub webhooks: Arc<WebhookService>,
 	pub login_limiter: LoginLimiter,
 }
 
@@ -115,6 +117,8 @@ impl AppState {
 			demand.clone(),
 		)?;
 		let public_url = PublicUrl::load(config.public_url.as_deref(), &auth).await?;
+		let link = public_url.clone();
+		let webhooks = WebhookService::new(db.clone(), auth.secrets().clone(), Arc::new(move || link.get()))?;
 		let state = Self {
 			config: Arc::new(config),
 			paths: Arc::new(paths),
@@ -134,6 +138,7 @@ impl AppState {
 			worlds,
 			demand,
 			public_url,
+			webhooks,
 			login_limiter: LoginLimiter::default(),
 		};
 		state.instances.set_pre_start_hook(Arc::new(StartHook::new(state.clone())));

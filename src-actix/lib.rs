@@ -159,6 +159,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	}
 	restore_recovery::resume_interrupted(&state).await;
 	state.scheduler.spawn();
+	state.webhooks.spawn(&state.bus, Arc::clone(&state.instances));
 	let instances = Arc::clone(&state.instances);
 	actix_web::rt::spawn(async move {
 		if let Err(error) = instances.start_auto_start().await {

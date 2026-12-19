@@ -36,6 +36,7 @@ pub mod setup;
 pub mod sftp;
 pub mod tasks;
 pub mod users;
+pub mod webhooks;
 pub mod worldmap;
 pub mod worlds;
 
@@ -82,6 +83,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(schedules::configure)
 			.configure(members::configure)
 			.configure(activity::configure)
+			.configure(webhooks::configure)
 			.configure(tasks::configure)
 			.configure(metrics::configure)
 			.configure(optional_routes)
