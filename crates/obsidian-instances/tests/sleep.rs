@@ -181,3 +181,31 @@ async fn a_suspended_server_does_not_sleep() {
 	assert!(!manager.is_sleeping(INSTANCE));
 	StdListener::bind(("0.0.0.0", port)).expect("the port is free once the server is deleted");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_server_sleeps_once_the_panel_shuts_down() {
+	let (manager, db, directory) = open("instances-sleep-shutdown").await;
+	std::fs::create_dir_all(&directory).expect("server folder");
+	let port = free_port();
+	sqlx::query("INSERT INTO users (id, username, password_hash, instance_limit) VALUES (1, 'alice', 'x', 5)")
+		.execute(db.pool())
+		.await
+		.expect("user");
+	sqlx::query(
+		"INSERT INTO instances (id, owner_id, name, loader, mc_version, port, wake_on_join, directory) VALUES (?, 1, 'night', 'vanilla', '1.21.4', ?, 1, ?)",
+	)
+	.bind(INSTANCE)
+	.bind(i64::from(port))
+	.bind(directory.to_string_lossy())
+	.execute(db.pool())
+	.await
+	.expect("instance");
+	manager.rest(INSTANCE).await;
+	wait_until("the server sleeps", || manager.is_sleeping(INSTANCE)).await;
+
+	manager.stop_all().await;
+	assert!(!manager.is_sleeping(INSTANCE));
+	manager.rest(INSTANCE).await;
+	assert!(!manager.is_sleeping(INSTANCE), "no listener comes back while the panel shuts down");
+	StdListener::bind(("0.0.0.0", port)).expect("the port is free once the panel shuts down");
+}

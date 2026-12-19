@@ -9,7 +9,7 @@ mod wake;
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use obsidian_common::{CommonError, InstanceId, Result};
@@ -27,7 +27,10 @@ pub(crate) use status::Snapshot;
 pub(crate) use wake::Wake;
 
 #[derive(Clone, Default)]
-pub(crate) struct Sleepers(Arc<Mutex<HashMap<InstanceId, Arc<Slot>>>>);
+pub(crate) struct Sleepers {
+	slots: Arc<Mutex<HashMap<InstanceId, Arc<Slot>>>>,
+	closed: Arc<AtomicBool>,
+}
 
 #[derive(Default)]
 struct Slot {
@@ -51,11 +54,11 @@ impl Drop for Hold {
 
 impl Sleepers {
 	fn slot(&self, id: InstanceId) -> Arc<Slot> {
-		Arc::clone(self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default())
+		Arc::clone(self.slots.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default())
 	}
 
 	fn forget(&self, id: InstanceId) {
-		self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+		self.slots.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
 	}
 }
 
@@ -72,7 +75,7 @@ impl InstanceManager {
 	pub async fn rest(&self, id: InstanceId) {
 		let slot = self.sleepers.slot(id);
 		let mut listening = slot.listening.lock().await;
-		if slot.holds.load(Ordering::Acquire) > 0 {
+		if self.sleepers.closed.load(Ordering::Acquire) || slot.holds.load(Ordering::Acquire) > 0 {
 			return;
 		}
 		let wanted = match self.sleep_target(id).await {
@@ -139,6 +142,24 @@ impl InstanceManager {
 		Hold(slot)
 	}
 
+	/// Closes every listener and keeps them closed, so no player wakes a server while the panel shuts down.
+	pub(crate) async fn close_sleepers(&self) {
+		self.sleepers.closed.store(true, Ordering::Release);
+		let slots: Vec<(InstanceId, Arc<Slot>)> = self
+			.sleepers
+			.slots
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.iter()
+			.map(|(id, slot)| (*id, Arc::clone(slot)))
+			.collect();
+		for (id, slot) in slots {
+			if close(slot.listening.lock().await.take()).await {
+				self.mark_sleeping(id, false);
+			}
+		}
+	}
+
 	/// Stops the listener of a server that is being deleted, for good.
 	pub(crate) async fn retire_sleeper(&self, id: InstanceId) {
 		drop(self.hold_sleeper(id).await);
@@ -186,6 +207,9 @@ impl InstanceManager {
 		let id = instance.id;
 		if identity::validate_name(player).is_err() {
 			return Wake::InvalidName;
+		}
+		if self.sleepers.closed.load(Ordering::Acquire) {
+			return Wake::Busy;
 		}
 		if self.is_active_instance(id) {
 			return Wake::Starting { eta_secs };
@@ -243,13 +267,17 @@ impl InstanceManager {
 			entry.status_remembered = true;
 			entry.startup_secs
 		};
-		let Some(snapshot) = Snapshot::from_reply(raw, startup_secs) else { return };
+		let raw = raw.to_vec();
 		let manager = self.clone();
 		tokio::spawn(async move {
 			let Ok(instance) = manager.get(id).await else { return };
 			if !instance.wake_on_join {
+				if let Some(entry) = manager.live().get_mut(&id) {
+					entry.status_remembered = false;
+				}
 				return;
 			}
+			let Some(snapshot) = Snapshot::from_reply(&raw, startup_secs, status::software(&instance)) else { return };
 			if let Err(error) = snapshot.save(&instance.directory).await {
 				tracing::warn!(%error, instance = id, "could not store the server's status for when it sleeps");
 			}

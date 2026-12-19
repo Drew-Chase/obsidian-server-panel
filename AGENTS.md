@@ -504,15 +504,18 @@ Examples of what to record:
     `power(Start)` and is refused with a retry hint from the last startup time.
   - Port hand-over: `start` takes `hold_sleeper` before anything checks or
     binds the port, and calls `rest` again if the start fails. `rest` runs after
-    every stop (end of `watch`), update, halt, unsuspend, and at boot after
-    auto-start (`rest_all`). Call it from any new path that changes whether a
-    stopped server may run. Deletion uses `retire_sleeper`.
+    every stop (end of `watch`), a restart that ends stopped, update, halt,
+    unsuspend, and at boot after auto-start (`rest_all`). Call it from any new
+    path that changes whether a stopped server may run. Deletion uses
+    `retire_sleeper`, and `stop_all` (Docker shutdown) closes every listener
+    for good, so no player wakes a server while the container stops.
   - `rest` and holds share one async mutex per server. `wake` returns a boxed
     future, because start → rest → listener → wake → start is a cycle the
     compiler cannot size.
   - The listener replays the server's last status reply, kept in
     `.obsidian/sleep.json` once per run by the monitor without the player
-    sample, so modded clients see their version and mods.
+    sample, so modded clients see their version and mods. It is tagged with the
+    loader and versions and ignored after a software change.
   - `on_detached` keeps the game port's UPnP mapping when wake on join is on,
     and `map_upnp` skips a port that is already mapped.
   - A future hostname proxy should call `wake` for a sleeping server instead of

@@ -18,6 +18,7 @@ use crate::manager::InstanceManager;
 use crate::model::{Instance, InstanceStats, InstanceStatus, RunnerVersion};
 use crate::monitor;
 use crate::ports;
+use crate::power::Restart;
 use crate::readiness;
 use crate::settings::{DEFAULT_STOP_TIMEOUT_SECS, STOP_TIMEOUT_KEY};
 use crate::ticks;
@@ -139,6 +140,15 @@ impl InstanceManager {
 
 	pub async fn restart(&self, id: InstanceId) -> Result<()> {
 		let restart = self.restarts.begin(id)?;
+		let restarted = self.cycle(id, &restart).await;
+		drop(restart);
+		if !self.is_active_instance(id) {
+			self.rest(id).await;
+		}
+		restarted
+	}
+
+	async fn cycle(&self, id: InstanceId, restart: &Restart) -> Result<()> {
 		if self.is_active_instance(id) {
 			self.request_stop(id).await?;
 			let timeout = Duration::from_secs(self.stop_timeout().await?) + RESTART_GRACE;
@@ -152,6 +162,7 @@ impl InstanceManager {
 	}
 
 	pub async fn stop_all(&self) {
+		self.close_sleepers().await;
 		let ids: Vec<InstanceId> =
 			self.live().iter().filter(|(_, live)| live::is_active(live.status.state)).map(|(id, _)| *id).collect();
 		futures_util::future::join_all(ids.into_iter().map(|id| async move {

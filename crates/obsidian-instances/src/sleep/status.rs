@@ -27,6 +27,8 @@ pub(crate) struct Snapshot {
 	pub status: Option<Value>,
 	#[serde(default)]
 	pub startup_secs: Option<u64>,
+	#[serde(default)]
+	pub software: Option<String>,
 }
 
 impl Snapshot {
@@ -38,12 +40,12 @@ impl Snapshot {
 	}
 
 	/// Keeps a status reply without its player sample, which names whoever was online.
-	pub fn from_reply(raw: &[u8], startup_secs: Option<u64>) -> Option<Self> {
+	pub fn from_reply(raw: &[u8], startup_secs: Option<u64>, software: String) -> Option<Self> {
 		let mut status: Value = serde_json::from_slice(raw).ok()?;
 		let players = status.get_mut("players")?.as_object_mut()?;
 		players.remove("sample");
 		players.insert("online".into(), json!(0));
-		Some(Self { status: Some(status), startup_secs })
+		Some(Self { status: Some(status), startup_secs, software: Some(software) })
 	}
 
 	pub async fn save(&self, dir: &Path) -> Result<()> {
@@ -67,7 +69,10 @@ pub(crate) struct Presence {
 
 impl Presence {
 	pub async fn load(instance: &Instance, properties: &BTreeMap<String, String>) -> Self {
-		let snapshot = Snapshot::load(&instance.directory).await;
+		let mut snapshot = Snapshot::load(&instance.directory).await;
+		if snapshot.software.as_deref() != Some(software(instance).as_str()) {
+			snapshot.status = None;
+		}
 		let cached_icon = snapshot.status.as_ref().is_some_and(|status| status.get("favicon").is_some());
 		let favicon = if cached_icon { None } else { icon(&instance.directory).await };
 		Self::new(snapshot, properties, instance.mc_version.clone(), favicon)
@@ -100,6 +105,11 @@ impl Presence {
 	}
 }
 
+/// A reply from other server software would show the wrong version, so it is only replayed for the software that gave it.
+pub(crate) fn software(instance: &Instance) -> String {
+	format!("{}:{}:{}", instance.loader, instance.mc_version, instance.loader_version.as_deref().unwrap_or_default())
+}
+
 async fn icon(dir: &Path) -> Option<String> {
 	let path = dir.join(ICON_FILE);
 	let size = tokio::fs::metadata(&path).await.ok()?.len();
@@ -121,7 +131,7 @@ mod tests {
 	#[test]
 	fn a_stored_reply_keeps_its_version_and_mods_but_not_its_players() {
 		let raw = br#"{"version":{"name":"1.20.1","protocol":763},"players":{"max":10,"online":2,"sample":[{"name":"Alex","id":"x"}]},"forgeData":{"fmlNetworkVersion":3}}"#;
-		let snapshot = Snapshot::from_reply(raw, Some(42)).expect("snapshot");
+		let snapshot = Snapshot::from_reply(raw, Some(42), "fabric:1.20.1:0.16.9".into()).expect("snapshot");
 		let presence = Presence::new(snapshot, &properties(&[("motd", "Survival\nsecond line"), ("max-players", "8")]), "1.20.1".into(), None);
 		let status: Value = serde_json::from_str(&presence.status_json(769)).unwrap();
 		assert_eq!(status["version"]["protocol"], 763);
@@ -143,17 +153,18 @@ mod tests {
 
 	#[test]
 	fn a_reply_that_is_not_a_status_is_not_kept() {
-		assert!(Snapshot::from_reply(b"not json", None).is_none());
-		assert!(Snapshot::from_reply(br#"{"description":"loading"}"#, None).is_none());
+		assert!(Snapshot::from_reply(b"not json", None, String::new()).is_none());
+		assert!(Snapshot::from_reply(br#"{"description":"loading"}"#, None, String::new()).is_none());
 	}
 
 	#[tokio::test]
 	async fn snapshots_survive_a_save_and_load() {
 		let dir = tempfile::tempdir().unwrap();
-		let snapshot = Snapshot::from_reply(br#"{"version":{"name":"1.21.4","protocol":769},"players":{"max":20,"online":0}}"#, Some(30)).unwrap();
+		let snapshot = Snapshot::from_reply(br#"{"version":{"name":"1.21.4","protocol":769},"players":{"max":20,"online":0}}"#, Some(30), "vanilla:1.21.4:".into()).unwrap();
 		snapshot.save(dir.path()).await.unwrap();
 		let loaded = Snapshot::load(dir.path()).await;
 		assert_eq!(loaded.startup_secs, Some(30));
 		assert_eq!(loaded.status, snapshot.status);
+		assert_eq!(loaded.software.as_deref(), Some("vanilla:1.21.4:"));
 	}
 }

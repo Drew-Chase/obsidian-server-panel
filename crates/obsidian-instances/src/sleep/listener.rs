@@ -22,6 +22,7 @@ const PING_WAIT: Duration = Duration::from_secs(5);
 const LINGER: Duration = Duration::from_secs(2);
 const BIND_ATTEMPTS: u32 = 10;
 const BIND_RETRY: Duration = Duration::from_secs(3);
+const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 
 struct Context {
 	manager: InstanceManager,
@@ -60,7 +61,14 @@ pub(crate) async fn run(manager: InstanceManager, instance: Instance) {
 			}
 			accepted = accept(&listeners) => accepted,
 		};
-		let Ok((stream, peer)) = accepted else { continue };
+		let (stream, peer) = match accepted {
+			Ok(accepted) => accepted,
+			Err(error) => {
+				tracing::debug!(%error, instance = id, "the sleeping server could not accept a connection");
+				tokio::time::sleep(ACCEPT_RETRY).await;
+				continue;
+			}
+		};
 		let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else { continue };
 		let context = Arc::clone(&context);
 		tokio::spawn(async move {
@@ -146,7 +154,8 @@ async fn answer(mut stream: TcpStream, peer: SocketAddr, context: &Context) -> i
 			Intent::Login => {
 				let name = protocol::login_name(&protocol::read_packet(None, &mut reader).await?)?;
 				let eta_secs = context.presence.startup_secs;
-				let wake = context.manager.wake(&context.instance, &context.properties, &name, peer.ip(), eta_secs).await;
+				let properties = properties::read(&context.instance.directory).await.unwrap_or_else(|_| context.properties.clone());
+				let wake = context.manager.wake(&context.instance, &properties, &name, peer.ip(), eta_secs).await;
 				write.write_all(&protocol::login_disconnect(&wake.reason_json())).await?;
 			}
 		}
