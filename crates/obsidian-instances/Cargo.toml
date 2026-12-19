@@ -11,6 +11,10 @@ obsidian-maps = { workspace = true }
 chrono = { workspace = true }
 craftping = { workspace = true }
 futures-util = { workspace = true }
+governor = { workspace = true }
+md-5 = { workspace = true }
+moka = { workspace = true }
+reqwest = { workspace = true }
 image = { workspace = true }
 encoding_rs = { workspace = true }
 java-properties = { workspace = true }

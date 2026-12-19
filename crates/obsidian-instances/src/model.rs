@@ -162,6 +162,45 @@ pub struct Player {
 	pub op: bool,
 	pub whitelisted: bool,
 	pub banned: bool,
+	pub ban: Option<BanDetails>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct BanDetails {
+	pub reason: Option<String>,
+	pub source: Option<String>,
+	/// Unix seconds.
+	pub created: Option<i64>,
+	/// Unix seconds; `None` for a permanent ban.
+	pub expires: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct IpBan {
+	pub ip: String,
+	#[serde(flatten)]
+	pub details: BanDetails,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UuidSource {
+	Usercache,
+	Mojang,
+	Offline,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PlayerLookup {
+	pub name: String,
+	pub uuid: String,
+	pub source: UuidSource,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BanOptions {
+	pub reason: Option<String>,
+	pub duration: Option<std::time::Duration>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema, EnumString)]

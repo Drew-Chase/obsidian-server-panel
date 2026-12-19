@@ -1,9 +1,12 @@
 mod args;
 mod banner;
+mod bans;
 mod crash;
+mod entries;
 pub mod file_search;
 mod hooks;
 mod icon;
+mod identity;
 mod install;
 mod launch_preview;
 mod lifecycle;
@@ -12,6 +15,7 @@ mod manager;
 mod map_upnp;
 mod model;
 mod monitor;
+mod mojang;
 mod operation;
 mod players;
 mod ports;
@@ -36,6 +40,7 @@ pub use rcon_config::{
 	REDACTED, is_server_properties, redact_map as redact_server_properties, redact_text as redact_server_properties_text,
 };
 pub use model::{
-	CreateInstance, Instance, InstanceStats, InstanceStatus, Player, PlayerAction, RunnerVersion, SoftwareState, UpdateInstance,
+	BanDetails, BanOptions, CreateInstance, Instance, InstanceStats, InstanceStatus, IpBan, Player, PlayerAction, PlayerLookup,
+	RunnerVersion, SoftwareState, UpdateInstance, UuidSource,
 };
 pub use ticks::{MsptStat, TickSample, TickSource, TickStats, TickStatus};

@@ -17,6 +17,7 @@ use crate::operation::{Operation, OperationLock, Operations};
 use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::software::software_change;
+use crate::mojang::Mojang;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
 use crate::store::{self, instance_select};
 
@@ -46,6 +47,7 @@ pub struct InstanceManager {
 	pub(crate) on_crash: Arc<OnceLock<Arc<dyn CrashHook>>>,
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
 	pub(crate) replay_filter: Arc<OnceLock<ReplayFilter>>,
+	pub(crate) mojang: Arc<Mojang>,
 }
 
 impl InstanceManager {
@@ -73,6 +75,7 @@ impl InstanceManager {
 			on_crash: Arc::default(),
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
 			replay_filter: Arc::new(OnceLock::new()),
+			mojang: Arc::default(),
 		}
 	}
 

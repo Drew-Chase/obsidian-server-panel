@@ -242,6 +242,7 @@ impl InstanceManager {
 	pub(crate) fn ensure_monitor(&self) {
 		if !self.monitor.swap(true, Ordering::AcqRel) {
 			monitor::spawn(self.clone());
+			crate::bans::spawn_sweeper(self.clone());
 		}
 	}
 

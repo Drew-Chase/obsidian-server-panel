@@ -2,14 +2,17 @@ import { cn } from "@heroui/react";
 import type { Player, PlayerAction } from "../../../api/instances";
 import { Chip } from "../../ui/Chip";
 import { GhostButton } from "../../ui/GhostButton";
+import { formatExpiry } from "./banDuration";
 
 interface PlayerRowProps {
   player: Player;
   disabled: boolean;
   onAction: (action: PlayerAction) => void;
+  onBan: () => void;
 }
 
-export function PlayerRow({ player, disabled, onAction }: PlayerRowProps) {
+export function PlayerRow({ player, disabled, onAction, onBan }: PlayerRowProps) {
+  const until = formatExpiry(player.ban);
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line py-4 first:border-t-0 first:pt-0">
       <div className="flex min-w-48 flex-1 items-center gap-3">
@@ -26,13 +29,18 @@ export function PlayerRow({ player, disabled, onAction }: PlayerRowProps) {
           <p className="truncate font-mono text-[11px] text-ink-4" title={player.uuid ?? undefined}>
             {player.uuid ?? "UUID unknown"}
           </p>
+          {player.ban?.reason && (
+            <p className="truncate text-[11px] text-ink-3" title={player.ban.reason}>
+              {player.ban.reason}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
         {player.online && <Chip tone="green" pulse>Online</Chip>}
         {player.op && <Chip tone="secondary">Op</Chip>}
         {player.whitelisted && <Chip>Whitelisted</Chip>}
-        {player.banned && <Chip tone="rose">Banned</Chip>}
+        {player.banned && <Chip tone={until ? "amber" : "rose"}>{until ? `Banned until ${until}` : "Banned"}</Chip>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <GhostButton size="sm" isDisabled={disabled} onPress={() => onAction(player.op ? "deop" : "op")}>
@@ -49,7 +57,7 @@ export function PlayerRow({ player, disabled, onAction }: PlayerRowProps) {
         <GhostButton
           size="sm"
           isDisabled={disabled}
-          onPress={() => onAction(player.banned ? "pardon" : "ban")}
+          onPress={() => (player.banned ? onAction("pardon") : onBan())}
           className={player.banned ? undefined : "text-rose"}
         >
           {player.banned ? "Pardon" : "Ban"}

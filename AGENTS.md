@@ -268,6 +268,17 @@ Examples of what to record:
   backslashes of values saved before quoting existed.
   `POST /instances/{id}/launch-preview` feeds the General settings preview and
   never installs Java. `quotes.ts` mirrors the quote check in the browser.
+- **Players and bans:**
+  - `obsidian-instances/src/identity.rs` resolves a name for a stopped server: `usercache.json` first, then a
+    derived offline UUID when `online-mode=false`, otherwise Mojang through `mojang.rs` (cached, and limited to 30
+    lookups a minute so the host IP stays under Mojang's limit). Offline UUIDs depend on the exact capitalisation.
+  - Vanilla has no timed bans and rewrites its ban lists from memory, so temporary bans live in the
+    `temporary_bans` table and a 30 s sweeper (`bans::spawn_sweeper`, started with the monitor) pardons them. A
+    stopped server also gets the native `expires` field. A crash within 30 s of the DB flush loses the expiry and
+    leaves the ban permanent.
+  - IP bans are `banned-ips.json` edits, or `ban-ip` and `pardon-ip` while running, under `/instances/{id}/ip-bans`.
+  - `tests/reattach.rs` fails in a checkout whose path makes the runner socket longer than 108 bytes, for example
+    a deep worktree.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
