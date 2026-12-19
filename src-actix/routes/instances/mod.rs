@@ -7,6 +7,7 @@ pub mod media;
 pub mod players;
 pub mod power;
 pub mod properties;
+pub mod proxy;
 pub mod transfer;
 pub mod upnp;
 
@@ -29,6 +30,8 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(history::stats_history)
 		.service(properties::get_properties)
 		.service(properties::set_properties)
+		.service(proxy::proxy_info)
+		.service(proxy::set_proxy_links)
 		.service(media::upload_icon)
 		.service(media::get_icon)
 		.service(media::get_banner)

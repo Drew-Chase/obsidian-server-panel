@@ -70,6 +70,9 @@ impl InstanceManager {
 
 	pub async fn set_properties(&self, id: InstanceId, mut properties: BTreeMap<String, String>) -> Result<()> {
 		let instance = self.get(id).await?;
+		if instance.loader.is_proxy() {
+			return Err(CommonError::Invalid("a proxy has no server.properties; edit its own config file instead".into()));
+		}
 		let requested_port = properties.get(PORT_KEY).and_then(|value| value.trim().parse::<u16>().ok());
 		if let Some(port) = requested_port.filter(|port| *port != instance.port) {
 			self.update(id, UpdateInstance { port: Some(port), ..Default::default() }).await?;
@@ -77,6 +80,7 @@ impl InstanceManager {
 		let instance = self.get(id).await?;
 		let stored = read(&instance.directory).await?;
 		crate::rcon_config::keep_stored(&mut properties, &stored);
+		self.pin_link_properties(id, &mut properties).await?;
 		properties.insert(PORT_KEY.to_owned(), instance.port.to_string());
 		write(&instance.directory, &properties).await
 	}

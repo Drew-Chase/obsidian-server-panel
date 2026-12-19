@@ -157,6 +157,9 @@ pub enum Action {
 	#[serde(rename = "settings.worldmap")]
 	#[strum(serialize = "settings.worldmap")]
 	SettingsWorldmap,
+	#[serde(rename = "settings.proxy")]
+	#[strum(serialize = "settings.proxy")]
+	SettingsProxy,
 	#[serde(rename = "migration.start")]
 	#[strum(serialize = "migration.start")]
 	MigrationStart,

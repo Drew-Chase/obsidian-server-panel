@@ -5109,9 +5109,12 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml_edit 0.20.2",
  "tracing",
  "utoipa",
  "walkdir",
+ "yaml-edit",
+ "zip",
 ]
 
 [[package]]

@@ -111,6 +111,7 @@ murmur2 = "0.1"
 sha1 = "0.11"
 sha2 = "0.11"
 toml = "0.8"
+toml_edit = "0.20"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
 strum = { version = "0.28", features = ["derive"] }
 tar = "0.4"

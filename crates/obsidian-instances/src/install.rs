@@ -9,7 +9,6 @@ use tokio::sync::oneshot;
 
 use crate::manager::InstanceManager;
 use crate::model::Instance;
-use crate::properties;
 
 const LAUNCH_FILE: &str = "launch.json";
 const LEGACY_NOGUI: &str = "nogui";
@@ -138,7 +137,7 @@ impl InstanceManager {
 			};
 			obsidian_loaders::loader(instance.loader).install(&request, task).await?
 		};
-		properties::sync_port(&instance.directory, instance.port).await?;
+		self.sync_port_config(instance).await?;
 		let file = LaunchFile { args: launch.args };
 		tokio::fs::write(instance.directory.join(LAUNCH_FILE), serde_json::to_vec_pretty(&file)?).await?;
 		self.record_minecraft_version(instance, &file.args).await

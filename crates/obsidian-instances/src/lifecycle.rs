@@ -79,7 +79,9 @@ impl InstanceManager {
 		{
 			tracing::warn!(%error, instance = id, "pre-start hook failed");
 		}
-		self.ensure_rcon_port(id).await?;
+		if !self.get(id).await?.loader.is_proxy() {
+			self.ensure_rcon_port(id).await?;
+		}
 		let instance = self.get(id).await?;
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
 		let ping_readiness = readiness::ping_proves_readiness(instance.loader) && ports::bindable(instance.port);
@@ -244,7 +246,7 @@ impl InstanceManager {
 				.ok_or_else(|| CommonError::NotFound(format!("java runtime {id}"))),
 			None => match self.java_component(instance.id).await? {
 				Some(component) => self.java.runtime_for_component(&component).await,
-				None => self.java.runtime_for_mc(&instance.mc_version).await,
+				None => self.java.runtime_for(instance.loader, &instance.mc_version).await,
 			},
 		}
 	}
@@ -312,7 +314,12 @@ impl InstanceManager {
 
 	async fn launch(&self, instance: &Instance) -> Result<mpsc::Receiver<RunnerMsg>> {
 		self.clear_paused_saves(instance.id).await;
-		self.write_managed_properties(instance).await?;
+		if instance.loader.is_proxy() {
+			self.write_proxy_config(instance).await?;
+		} else {
+			self.write_managed_properties(instance).await?;
+			self.write_link_config(instance).await?;
+		}
 		let mut args = load_launch(&instance.directory).await?;
 		let runtime = self.resolve_java(instance).await?;
 		args.extend(minecraft_arguments(instance));
@@ -322,6 +329,7 @@ impl InstanceManager {
 			args,
 			cwd: instance.directory.clone(),
 			env: BTreeMap::new(),
+			console: readiness::console_profile(instance.loader),
 		};
 		config.save(&self.paths, instance.id).await?;
 		let mut child = obsidian_runner::spawn_detached(&self.paths, instance.id)?;

@@ -28,6 +28,7 @@ mod ports;
 mod power;
 mod properties;
 mod properties_text;
+mod proxy;
 mod readiness;
 mod rcon_config;
 mod roster;
@@ -52,6 +53,7 @@ pub use ports::{
 	parse_assignments as parse_port_ranges,
 };
 pub use power::PowerAction;
+pub use proxy::{Forwarding, ForwardingSupport, LinkRequest, LinkedProxy, LinkedServer, ProxyNetwork};
 pub use usage::DirSizes;
 pub use properties::{read as read_server_properties, write as write_server_properties};
 pub use rcon_config::{

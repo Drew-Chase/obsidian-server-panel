@@ -33,6 +33,11 @@ pub(crate) fn software_change(current: &Instance, patch: &UpdateInstance) -> Res
 	if loader == Loader::Custom {
 		return Err(CommonError::Invalid("a custom server jar is uploaded, not installed".into()));
 	}
+	if loader.is_proxy() != current.loader.is_proxy() {
+		return Err(CommonError::Invalid(
+			"a proxy cannot become a game server or the other way round; create a new server instead".into(),
+		));
+	}
 	if mc_version.is_empty() {
 		return Err(CommonError::Invalid("a Minecraft version is required".into()));
 	}
@@ -142,5 +147,11 @@ mod tests {
 			..Default::default()
 		};
 		assert!(software_change(&instance(), &empty).is_err());
+	}
+
+	#[test]
+	fn a_server_cannot_turn_into_a_proxy() {
+		let proxy = UpdateInstance { loader: Some(Loader::Velocity), mc_version: Some("3.4.0".into()), ..Default::default() };
+		assert!(software_change(&instance(), &proxy).is_err());
 	}
 }

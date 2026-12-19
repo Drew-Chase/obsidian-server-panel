@@ -38,6 +38,9 @@ sysinfo = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+toml_edit = { workspace = true }
+yaml-edit = { workspace = true }
+zip = { workspace = true }
 utoipa = { workspace = true }
 walkdir = { workspace = true }
 

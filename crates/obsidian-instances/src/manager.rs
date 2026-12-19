@@ -170,12 +170,15 @@ impl InstanceManager {
 			.await?;
 			match ports::claim_new(&mut tx, id, port, rcon_port).await? {
 				Ok(()) => {
-					sqlx::query("UPDATE instances SET directory = ?, rcon_port = ? WHERE id = ?")
-						.bind(self.paths.instance_dir(id).to_string_lossy())
-						.bind(i64::from(rcon_port))
-						.bind(id)
-						.execute(&mut *tx)
-						.await?;
+					sqlx::query(
+						"UPDATE instances SET directory = ?, rcon_port = ?, minecraft_args = CASE WHEN ? THEN '' ELSE minecraft_args END WHERE id = ?",
+					)
+					.bind(self.paths.instance_dir(id).to_string_lossy())
+					.bind(i64::from(rcon_port))
+					.bind(request.loader.is_proxy())
+					.bind(id)
+					.execute(&mut *tx)
+					.await?;
 					tx.commit().await?;
 					break id;
 				}
@@ -315,7 +318,7 @@ impl InstanceManager {
 		tx.commit().await?;
 		let updated = self.get(id).await?;
 		if port != current.port {
-			crate::properties::sync_port(&updated.directory, port).await?;
+			self.sync_port_config(&updated).await?;
 		}
 		self.refresh_upnp(&current, &updated).await;
 		let install = match software {
@@ -348,6 +351,9 @@ impl InstanceManager {
 		let instance = self.get(id).await?;
 		if let Some(hook) = self.on_delete.get() {
 			hook.before_delete(&instance).await;
+		}
+		if instance.loader.is_proxy() {
+			self.release_proxy_links(id).await;
 		}
 		sqlx::query("DELETE FROM instances WHERE id = ?").bind(id).execute(self.db.pool()).await?;
 		self.live().remove(&id);
