@@ -4,10 +4,19 @@ use obsidian_common::{CommonError, Loader, Result};
 use sqlx::{SqliteExecutor, SqlitePool};
 
 use crate::metadata::{Dependency, METADATA_VERSION, Metadata};
-use crate::model::InstalledContent;
+use crate::model::{InstalledContent, PreviousVersion, StagedChange};
 use crate::platform::{Kind, Platform};
 
 pub const DISABLED_SUFFIX: &str = ".disabled";
+
+macro_rules! select_rows {
+	($filter:literal) => {
+		concat!(
+			"SELECT id, filename, name, project_id, version_id, platform, kind, instance_id, pinned, previous_filename, previous_version_id, staged_filename, staged_version_id, staged_revert FROM mods ",
+			$filter
+		)
+	};
+}
 
 #[derive(sqlx::FromRow)]
 struct ModRow {
@@ -19,10 +28,33 @@ struct ModRow {
 	platform: Option<i64>,
 	kind: i64,
 	instance_id: i64,
+	pinned: bool,
+	previous_filename: Option<String>,
+	previous_version_id: Option<String>,
+	staged_filename: Option<String>,
+	staged_version_id: Option<String>,
+	staged_revert: bool,
 }
 
 impl From<ModRow> for InstalledContent {
 	fn from(row: ModRow) -> Self {
+		let previous = row.previous_filename.map(|filename| PreviousVersion {
+			filename,
+			version_id: row.previous_version_id,
+		});
+		let staged = if row.staged_revert {
+			previous.as_ref().map(|previous| StagedChange {
+				filename: previous.filename.clone(),
+				version_id: previous.version_id.clone(),
+				revert: true,
+			})
+		} else {
+			row.staged_filename.map(|filename| StagedChange {
+				filename,
+				version_id: row.staged_version_id,
+				revert: false,
+			})
+		};
 		Self {
 			enabled: !row.filename.ends_with(DISABLED_SUFFIX),
 			id: row.id,
@@ -33,6 +65,9 @@ impl From<ModRow> for InstalledContent {
 			platform: row.platform.and_then(Platform::from_id),
 			kind: Kind::from_db(row.kind),
 			instance_id: row.instance_id,
+			pinned: row.pinned,
+			staged,
+			previous,
 		}
 	}
 }
@@ -61,17 +96,24 @@ pub async fn instance(pool: &SqlitePool, instance_id: i64) -> Result<(Loader, St
 }
 
 pub async fn list(pool: &SqlitePool, instance_id: i64) -> Result<Vec<InstalledContent>> {
-	let rows: Vec<ModRow> = sqlx::query_as("SELECT id, filename, name, project_id, version_id, platform, kind, instance_id FROM mods WHERE instance_id = ? ORDER BY filename")
+	let rows: Vec<ModRow> = sqlx::query_as(select_rows!("WHERE instance_id = ? ORDER BY filename"))
 		.bind(instance_id)
 		.fetch_all(pool)
 		.await?;
 	Ok(rows.into_iter().map(InstalledContent::from).collect())
 }
 
+pub async fn list_staged(pool: &SqlitePool, instance_id: i64) -> Result<Vec<InstalledContent>> {
+	let rows: Vec<ModRow> =
+		sqlx::query_as(select_rows!("WHERE instance_id = ? AND (staged_filename IS NOT NULL OR staged_revert = 1) ORDER BY filename"))
+			.bind(instance_id)
+			.fetch_all(pool)
+			.await?;
+	Ok(rows.into_iter().map(InstalledContent::from).collect())
+}
+
 pub async fn by_id(pool: &SqlitePool, instance_id: i64, mod_id: i64) -> Result<Option<InstalledContent>> {
-	let row: Option<ModRow> = sqlx::query_as(
-		"SELECT id, filename, name, project_id, version_id, platform, kind, instance_id FROM mods WHERE instance_id = ? AND id = ?",
-	)
+	let row: Option<ModRow> = sqlx::query_as(select_rows!("WHERE instance_id = ? AND id = ?"))
 	.bind(instance_id)
 	.bind(mod_id)
 	.fetch_optional(pool)
@@ -80,7 +122,7 @@ pub async fn by_id(pool: &SqlitePool, instance_id: i64, mod_id: i64) -> Result<O
 }
 
 pub async fn by_filename(pool: &SqlitePool, instance_id: i64, filename: &str) -> Result<Option<InstalledContent>> {
-	let row: Option<ModRow> = sqlx::query_as("SELECT id, filename, name, project_id, version_id, platform, kind, instance_id FROM mods WHERE instance_id = ? AND filename = ?")
+	let row: Option<ModRow> = sqlx::query_as(select_rows!("WHERE instance_id = ? AND filename = ?"))
 		.bind(instance_id)
 		.bind(filename)
 		.fetch_optional(pool)
@@ -181,9 +223,7 @@ pub async fn minecraft_ranges(pool: &SqlitePool, instance_id: i64) -> Result<Has
 }
 
 pub async fn needing_metadata(pool: &SqlitePool, instance_id: i64) -> Result<Vec<InstalledContent>> {
-	let rows: Vec<ModRow> = sqlx::query_as(
-		"SELECT id, filename, name, project_id, version_id, platform, kind, instance_id FROM mods WHERE instance_id = ? AND metadata_version < ?",
-	)
+	let rows: Vec<ModRow> = sqlx::query_as(select_rows!("WHERE instance_id = ? AND metadata_version < ?"))
 	.bind(instance_id)
 	.bind(METADATA_VERSION)
 	.fetch_all(pool)
@@ -223,25 +263,7 @@ pub async fn rename(pool: &SqlitePool, mod_id: i64, filename: &str) -> Result<()
 	Ok(())
 }
 
-pub async fn replace_version(
-	pool: &SqlitePool,
-	mod_id: i64,
-	filename: &str,
-	version_id: &str,
-	icon: Option<&[u8]>,
-) -> Result<()> {
-	sqlx::query("UPDATE mods SET filename = ?, version_id = ?, icon = COALESCE(?, icon) WHERE id = ?")
-		.bind(filename)
-		.bind(version_id)
-		.bind(icon)
-		.bind(mod_id)
-		.execute(pool)
-		.await
-		.map_err(|error| unique_conflict(error, filename))?;
-	Ok(())
-}
-
-fn unique_conflict(error: sqlx::Error, filename: &str) -> CommonError {
+pub(crate) fn unique_conflict(error: sqlx::Error, filename: &str) -> CommonError {
 	if error
 		.as_database_error()
 		.is_some_and(|database| database.is_unique_violation())

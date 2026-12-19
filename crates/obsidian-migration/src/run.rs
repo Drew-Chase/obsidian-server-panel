@@ -47,6 +47,7 @@ impl MigrationManager {
 				.await?;
 			store::set_snapshot(self.db.pool(), job.migration_id, &snapshot.id).await?;
 		}
+		self.content.discard_staged(instance_id).await?;
 		task.progress(0.1, "Installing the new server software");
 		self.instances
 			.update_and_wait(

@@ -145,6 +145,9 @@ impl ContentManager {
 			kind: record.kind,
 			enabled: true,
 			instance_id: record.instance_id,
+			pinned: false,
+			staged: None,
+			previous: None,
 		})
 	}
 

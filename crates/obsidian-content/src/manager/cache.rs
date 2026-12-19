@@ -22,6 +22,7 @@ pub(crate) struct ContentCache {
 	pub(crate) facets: Cache<(Platform, Kind), Facets>,
 	pub(crate) projects: Cache<(Platform, String), Project>,
 	pub(crate) versions: Cache<(Platform, String, VersionFilter), Vec<ProjectVersion>>,
+	pub(crate) releases: Cache<(Platform, String, String), ProjectVersion>,
 	pub(crate) changelogs: Cache<(Platform, String, String), Option<String>>,
 	pub(crate) details: Cache<(Platform, String), ProjectDetail>,
 }
@@ -33,6 +34,7 @@ impl ContentCache {
 			facets: build(FACETS_TTL),
 			projects: build(PROJECT_TTL),
 			versions: build(VERSIONS_TTL),
+			releases: build(PROJECT_TTL),
 			changelogs: build(CHANGELOG_TTL),
 			details: build(DETAIL_TTL),
 		}

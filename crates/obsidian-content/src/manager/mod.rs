@@ -15,6 +15,7 @@ pub use relations::{ContentRelations, DependencyEntry, DependentEntry};
 pub use sources::ContentSource;
 pub use resource_packs::{PublicBase, ResourcePack, ResourcePackList};
 pub use targets::InstalledWorld;
+pub use update::{ServerActivity, StagedFailure, StagedReport};
 mod compat;
 mod quick;
 mod records;
@@ -24,7 +25,7 @@ mod update;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use moka::sync::Cache;
@@ -62,6 +63,7 @@ pub struct ContentManager {
 	caches: ContentCache,
 	files: Arc<Mutex<()>>,
 	pub(crate) drafts: DraftStore,
+	activity: Arc<OnceLock<Arc<dyn ServerActivity>>>,
 }
 
 impl ContentManager {
@@ -99,6 +101,7 @@ impl ContentManager {
 			caches: ContentCache::new(),
 			files: Arc::new(Mutex::new(())),
 			drafts: DraftStore::new(),
+			activity: Arc::new(OnceLock::new()),
 		}
 	}
 
@@ -190,7 +193,8 @@ impl ContentManager {
 			Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
 			_ => {}
 		}
-		store::delete(self.db.pool(), item.id).await
+		store::delete(self.db.pool(), item.id).await?;
+		self.forget_files(instance_id, item.id).await
 	}
 
 	pub async fn toggle(&self, instance_id: i64, filename: &str, enabled: bool) -> Result<InstalledContent> {

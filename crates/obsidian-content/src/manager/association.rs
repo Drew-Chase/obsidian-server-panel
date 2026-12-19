@@ -14,7 +14,7 @@ impl ContentManager {
 		version_id: &str,
 	) -> Result<InstalledContent> {
 		let pool = self.db.pool();
-		self.get(instance_id, content_id).await?;
+		let current = self.get(instance_id, content_id).await?;
 		let version = self.provider(platform)?.version(project_id, version_id).await?;
 		if version.project_id != project_id {
 			return Err(CommonError::Invalid(format!(
@@ -28,6 +28,9 @@ impl ContentManager {
 			));
 		}
 		store::set_association(pool, content_id, platform, project_id, version_id).await?;
+		if current.platform != Some(platform) || current.project_id.as_deref() != Some(project_id) {
+			self.forget_history(instance_id, content_id).await?;
+		}
 		self.get(instance_id, content_id).await
 	}
 }
@@ -54,6 +57,9 @@ mod tests {
 			kind: Kind::Mod,
 			enabled: true,
 			instance_id: 1,
+			pinned: false,
+			staged: None,
+			previous: None,
 		}
 	}
 

@@ -95,13 +95,18 @@ impl ContentManager {
 		}
 
 		let mut tx = pool.begin().await?;
-		for id in stale {
-			store::delete(&mut *tx, id).await?;
+		for id in &stale {
+			store::delete(&mut *tx, *id).await?;
 		}
 		for (kind, filename, icon, metadata) in &found {
 			store::insert_untracked(&mut *tx, instance_id, filename, *kind, icon.as_deref(), metadata).await?;
 		}
 		tx.commit().await?;
+		for id in stale {
+			if let Err(error) = self.forget_files(instance_id, id).await {
+				tracing::warn!(%error, "could not clear staged content files");
+			}
+		}
 		Ok(())
 	}
 }

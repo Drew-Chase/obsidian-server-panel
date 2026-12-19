@@ -200,6 +200,54 @@ pub struct InstalledContent {
 	pub kind: Kind,
 	pub enabled: bool,
 	pub instance_id: i64,
+	pub pinned: bool,
+	pub staged: Option<StagedChange>,
+	pub previous: Option<PreviousVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct StagedChange {
+	pub filename: String,
+	pub version_id: Option<String>,
+	pub revert: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PreviousVersion {
+	pub filename: String,
+	pub version_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseChannel {
+	#[default]
+	Release,
+	Beta,
+	Alpha,
+}
+
+impl ReleaseChannel {
+	pub fn of(channel: &str) -> Self {
+		match channel {
+			"alpha" => Self::Alpha,
+			"beta" => Self::Beta,
+			_ => Self::Release,
+		}
+	}
+
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Release => "release",
+			Self::Beta => "beta",
+			Self::Alpha => "alpha",
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, ToSchema)]
+pub struct ContentSettings {
+	pub channel: ReleaseChannel,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -207,6 +255,7 @@ pub struct ContentUpdate {
 	pub mod_id: i64,
 	pub filename: String,
 	pub current_version_id: String,
+	pub current_version_number: String,
 	pub latest: ProjectVersion,
 }
 
