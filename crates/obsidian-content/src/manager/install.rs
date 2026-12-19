@@ -42,6 +42,12 @@ impl ContentManager {
 			}
 		};
 		let download = self.fetch_version(provider, project_id, version_id, task).await?;
+		if kind == Kind::DataPack {
+			let checked = download.bytes.clone();
+			tokio::task::spawn_blocking(move || super::datapacks::require_pack(&checked))
+				.await
+				.map_err(|error| CommonError::Other(error.to_string()))??;
+		}
 		let record = NewRecord {
 			instance_id,
 			filename: content_filename(kind, &download.version.file_name)?,
@@ -189,7 +195,7 @@ pub(crate) fn verify_checksums(bytes: &[u8], sha1: Option<&str>, sha256: Option<
 	}
 }
 
-async fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) async fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
 	if let Some(parent) = path.parent() {
 		ensure_room(parent, bytes.len() as u64, "this file")?;
 		tokio::fs::create_dir_all(parent).await?;

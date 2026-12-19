@@ -1,6 +1,7 @@
 mod association;
 mod cache;
 mod creation;
+mod datapacks;
 mod install;
 mod matching;
 mod portable;
@@ -16,6 +17,7 @@ pub use records::ContentRecord;
 pub use relations::{ContentRelations, DependencyEntry, DependentEntry};
 pub use sources::ContentSource;
 pub use resource_packs::{PublicBase, ResourcePack, ResourcePackList};
+pub use datapacks::{DataPack, DataPackList, WorldInfo};
 pub use targets::InstalledWorld;
 pub use update::{ServerActivity, StagedFailure, StagedReport};
 mod compat;
