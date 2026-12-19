@@ -66,8 +66,14 @@ fn check_policy(value: &str, reserved: &[&str]) -> Result<(), SlugError> {
 	Ok(())
 }
 
+/// rustrict rates these identity words as sexual. They are blanked before the check, so
+/// `queer-smp` passes while the rest of the name is still checked.
+const IDENTITY_TERMS: &[&str] =
+	&["asexual", "bisexual", "heterosexual", "homosexual", "lesbian", "pansexual", "queer", "transsexual"];
+
 fn is_abusive(value: &str) -> bool {
-	value.replace('-', " ").as_str().is(Type::INAPPROPRIATE & Type::MODERATE_OR_HIGHER)
+	let text = IDENTITY_TERMS.iter().fold(value.replace('-', " "), |text, term| text.replace(term, " "));
+	text.as_str().is(Type::INAPPROPRIATE & Type::MODERATE_OR_HIGHER)
 }
 
 fn trim_to(value: &str, max: usize) -> &str {

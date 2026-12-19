@@ -72,6 +72,17 @@ fn keeps_innocent_names_with_rude_substrings() {
 }
 
 #[test]
+fn allows_identity_words_but_still_checks_the_rest() {
+	for name in ["queer-smp", "lesbiancraft", "bisexual", "gay-gamers", "trans-rights", "homosexual-hangout"] {
+		assert!(ServerSlug::parse_new(name).is_ok(), "{name}");
+		assert!(AccountSlug::parse_new(name).is_ok(), "{name}");
+	}
+	for name in ["queer-porn", "lesbianporn", "queerfuck"] {
+		assert_eq!(ServerSlug::parse_new(name), Err(SlugError::Abusive), "{name}");
+	}
+}
+
+#[test]
 fn deserialising_checks_syntax_but_not_policy() {
 	let slug: AccountSlug = serde_json::from_str("\"www\"").unwrap();
 	assert_eq!(slug.as_str(), "www");
