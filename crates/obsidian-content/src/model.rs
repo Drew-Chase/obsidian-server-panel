@@ -50,7 +50,7 @@ pub struct Category {
 	pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct SearchPage {
 	pub total: u64,
 	pub items: Vec<Project>,

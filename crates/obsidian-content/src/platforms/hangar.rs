@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use obsidian_common::{CommonError, Result};
+use obsidian_common::{CommonError, Loader, Result};
 use serde::Deserialize;
 
 use crate::http::{self, endpoint};
@@ -11,6 +11,9 @@ use crate::platform::{ContentPlatform, Kind, Platform};
 
 const BASE_URL: &str = "https://hangar.papermc.io/api/v1";
 const PAPER: &str = "PAPER";
+const VELOCITY: &str = "VELOCITY";
+const WATERFALL: &str = "WATERFALL";
+const PLATFORMS: [&str; 3] = [PAPER, VELOCITY, WATERFALL];
 const VERSION_LIMIT: u32 = 50;
 
 const HANGAR_CATEGORIES: [(&str, &str); 10] = [
@@ -35,12 +38,12 @@ impl Hangar {
 		Self { http }
 	}
 
-	async fn version_list(&self, slug: &str) -> Result<Vec<HangarVersion>> {
+	async fn version_list(&self, slug: &str, platform: &str) -> Result<Vec<HangarVersion>> {
 		let url = endpoint(BASE_URL, &["projects", slug, "versions"])?;
 		let page: Page<HangarVersion> = http::json(
 			self.http
 				.get(url)
-				.query(&[("platform", PAPER.to_owned()), ("limit", VERSION_LIMIT.to_string())]),
+				.query(&[("platform", platform.to_owned()), ("limit", VERSION_LIMIT.to_string())]),
 		)
 		.await?;
 		Ok(page.result)
@@ -84,7 +87,7 @@ impl ContentPlatform for Hangar {
 			("q", query.text.clone()),
 			("limit", query.limit.to_string()),
 			("offset", query.offset.to_string()),
-			("platform", PAPER.to_owned()),
+			("platform", platform_for(query.loader).to_owned()),
 		];
 		if let Some(version) = &query.mc_version {
 			params.push(("version", version.clone()));
@@ -107,25 +110,27 @@ impl ContentPlatform for Hangar {
 	}
 
 	async fn versions(&self, id: &str, filter: &VersionFilter) -> Result<Vec<ProjectVersion>> {
-		let versions = self.version_list(id).await?;
+		let platform = platform_for(filter.loader);
+		let versions = self.version_list(id, platform).await?;
 		Ok(versions
 			.into_iter()
 			.filter(|version| {
 				filter.mc_version.as_ref().is_none_or(|mc| {
 					version
 						.platform_dependencies
-						.get(PAPER)
+						.get(platform)
 						.is_some_and(|versions| versions.contains(mc))
 				})
 			})
-			.filter_map(|version| to_version(id, version))
+			.filter_map(|version| to_version(id, version, platform))
 			.collect())
 	}
 
 	async fn version(&self, project_id: &str, version_id: &str) -> Result<ProjectVersion> {
-		let url = endpoint(BASE_URL, &["projects", project_id, "versions", version_id])?;
+		let (name, platform) = split_version_id(version_id);
+		let url = endpoint(BASE_URL, &["projects", project_id, "versions", name])?;
 		let version: HangarVersion = http::json(self.http.get(url)).await?;
-		to_version(project_id, version).ok_or_else(|| CommonError::NotFound("version has no downloadable file".into()))
+		to_version(project_id, version, platform).ok_or_else(|| CommonError::NotFound("version has no downloadable file".into()))
 	}
 }
 
@@ -207,8 +212,32 @@ fn to_project(project: HangarProject) -> Project {
 	}
 }
 
-fn to_version(project_id: &str, version: HangarVersion) -> Option<ProjectVersion> {
-	let download = version.downloads.get(PAPER)?;
+/// Hangar names a download by platform. A plugin built for several of them has one file each, so the platform is part
+/// of the version id; Paper is left out, so ids stored before proxies were supported still resolve.
+fn platform_for(loader: Option<Loader>) -> &'static str {
+	match loader {
+		Some(Loader::Velocity) => VELOCITY,
+		Some(Loader::Waterfall | Loader::BungeeCord) => WATERFALL,
+		_ => PAPER,
+	}
+}
+
+fn version_id(name: &str, platform: &str) -> String {
+	if platform == PAPER { name.to_owned() } else { format!("{name}@{platform}") }
+}
+
+fn split_version_id(id: &str) -> (&str, &'static str) {
+	match id.rsplit_once('@') {
+		Some((name, platform)) => match PLATFORMS.iter().find(|known| **known == platform) {
+			Some(known) => (name, known),
+			None => (id, PAPER),
+		},
+		None => (id, PAPER),
+	}
+}
+
+fn to_version(project_id: &str, version: HangarVersion, platform: &str) -> Option<ProjectVersion> {
+	let download = version.downloads.get(platform)?;
 	if download.external_url.is_some() {
 		return None;
 	}
@@ -220,19 +249,19 @@ fn to_version(project_id: &str, version: HangarVersion) -> Option<ProjectVersion
 			project_id,
 			"versions",
 			version.name.as_str(),
-			PAPER,
+			platform,
 			"download",
 		],
 	)
 	.ok()
 	.map(|url| url.to_string());
 	Some(ProjectVersion {
-		id: version.name.clone(),
+		id: version_id(&version.name, platform),
 		project_id: project_id.to_owned(),
 		name: version.name.clone(),
 		version_number: version.name,
-		mc_versions: version.platform_dependencies.get(PAPER).cloned().unwrap_or_default(),
-		loaders: vec![PAPER.to_ascii_lowercase()],
+		mc_versions: version.platform_dependencies.get(platform).cloned().unwrap_or_default(),
+		loaders: vec![platform.to_ascii_lowercase()],
 		file_name: file_info.name.clone(),
 		download_url,
 		sha1: None,
@@ -250,5 +279,27 @@ fn channel_of(channel: Option<&HangarChannel>) -> &'static str {
 		None | Some("release") => "release",
 		Some("alpha") => "alpha",
 		Some(_) => "beta",
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn proxy_versions_carry_their_platform_in_the_id() {
+		assert_eq!(version_id("2.1.0", PAPER), "2.1.0");
+		assert_eq!(version_id("2.1.0", VELOCITY), "2.1.0@VELOCITY");
+		assert_eq!(split_version_id("2.1.0@VELOCITY"), ("2.1.0", VELOCITY));
+		assert_eq!(split_version_id("2.1.0"), ("2.1.0", PAPER));
+		assert_eq!(split_version_id("odd@name"), ("odd@name", PAPER));
+	}
+
+	#[test]
+	fn loaders_pick_their_hangar_platform() {
+		assert_eq!(platform_for(Some(Loader::Velocity)), VELOCITY);
+		assert_eq!(platform_for(Some(Loader::BungeeCord)), WATERFALL);
+		assert_eq!(platform_for(Some(Loader::Folia)), PAPER);
+		assert_eq!(platform_for(None), PAPER);
 	}
 }

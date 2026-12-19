@@ -40,7 +40,7 @@ impl ContentManager {
 		match kind_hint.unwrap_or(project.kind) {
 			Kind::Mod | Kind::Plugin => {
 				let filter = VersionFilter {
-					mc_version: Some(mc_version),
+					mc_version: super::compat::game_version(loader, &mc_version),
 					loader: Some(loader),
 					kind: Some(Kind::Mod),
 				};
@@ -115,11 +115,10 @@ impl ContentManager {
 					.into_iter()
 					.filter(|version| kind != Kind::DataPack || version.file_name.to_ascii_lowercase().ends_with(".zip"))
 					.collect();
-				newest(candidates).ok_or_else(|| {
-					CommonError::NotFound(format!(
-						"no version of {project_id} is available for Minecraft {}",
-						filter.mc_version.as_deref().unwrap_or_default()
-					))
+				newest(candidates).ok_or_else(|| match (filter.mc_version.as_deref(), filter.loader) {
+					(Some(mc), _) => CommonError::NotFound(format!("no version of {project_id} is available for Minecraft {mc}")),
+					(None, Some(loader)) => CommonError::NotFound(format!("no version of {project_id} is available for {loader}")),
+					(None, None) => CommonError::NotFound(format!("no version of {project_id} is available")),
 				})?
 			}
 		};

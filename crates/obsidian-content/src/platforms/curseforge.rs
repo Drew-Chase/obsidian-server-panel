@@ -91,6 +91,9 @@ impl ContentPlatform for CurseForge {
 	}
 
 	async fn search(&self, query: &SearchQuery) -> Result<SearchPage> {
+		if query.loader.is_some_and(Loader::is_proxy) {
+			return Ok(SearchPage::default());
+		}
 		let mut params = vec![
 			("gameId", MINECRAFT_GAME_ID.to_string()),
 			("classId", class_id(query.kind).to_string()),

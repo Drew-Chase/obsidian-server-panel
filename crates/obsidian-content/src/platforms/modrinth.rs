@@ -324,7 +324,11 @@ fn loader_categories(loader: Loader) -> &'static [&'static str] {
 		Loader::Paper => &["paper", "spigot", "bukkit"],
 		Loader::Purpur => &["purpur", "paper", "spigot", "bukkit"],
 		Loader::Spigot => &["spigot", "bukkit"],
+		Loader::Folia => &["folia"],
 		Loader::CraftBukkit => &["bukkit"],
+		Loader::Velocity => &["velocity"],
+		Loader::Waterfall => &["waterfall", "bungeecord"],
+		Loader::BungeeCord => &["bungeecord"],
 		Loader::Vanilla | Loader::Custom => &[],
 	}
 }

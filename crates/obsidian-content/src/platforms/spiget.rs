@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use obsidian_common::Result;
+use obsidian_common::{Loader, Result};
 use serde::Deserialize;
 
 use crate::http::{self, endpoint};
@@ -10,6 +10,8 @@ use crate::platform::{ContentPlatform, Kind, Platform};
 const BASE_URL: &str = "https://api.spiget.org/v2";
 const ICON_BASE: &str = "https://www.spigotmc.org/";
 const PAGE_LIMIT: u32 = 50;
+/// SpigotMC's "Bungee - Proxy" category, which holds BungeeCord and Waterfall plugins.
+const PROXY_CATEGORY: u64 = 3;
 
 pub struct Spiget {
 	http: reqwest::Client,
@@ -44,14 +46,29 @@ impl ContentPlatform for Spiget {
 			("page", page.to_string()),
 			("sort", "-downloads".to_owned()),
 		];
-		let resources: Vec<Resource> = if query.text.is_empty() {
-			http::json(self.http.get(endpoint(BASE_URL, &["resources"])?).query(&params)).await?
-		} else {
-			let url = endpoint(BASE_URL, &["search", "resources", query.text.as_str()])?;
-			http::json(self.http.get(url).query(&params)).await?
+		let proxy = query.loader.is_some_and(Loader::is_proxy);
+		if query.loader == Some(Loader::Velocity) {
+			return Ok(SearchPage::default());
+		}
+		let category = PROXY_CATEGORY.to_string();
+		let resources: Vec<Resource> = match (query.text.is_empty(), proxy) {
+			(true, true) => {
+				let url = endpoint(BASE_URL, &["categories", category.as_str(), "resources"])?;
+				http::json(self.http.get(url).query(&params)).await?
+			}
+			(true, false) => http::json(self.http.get(endpoint(BASE_URL, &["resources"])?).query(&params)).await?,
+			(false, _) => {
+				let url = endpoint(BASE_URL, &["search", "resources", query.text.as_str()])?;
+				http::json(self.http.get(url).query(&params)).await?
+			}
 		};
-		let items: Vec<Project> = resources.into_iter().map(to_project).collect();
-		let has_more = u64::from(items.len() == size as usize);
+		let page_full = resources.len() == size as usize;
+		let items: Vec<Project> = resources
+			.into_iter()
+			.filter(|resource| !proxy || resource.category.as_ref().is_some_and(|category| category.id == PROXY_CATEGORY))
+			.map(to_project)
+			.collect();
+		let has_more = u64::from(page_full);
 		Ok(SearchPage {
 			total: u64::from(query.offset) + items.len() as u64 + has_more,
 			items,
@@ -101,6 +118,13 @@ struct Resource {
 	external: bool,
 	#[serde(default)]
 	tested_versions: Vec<String>,
+	#[serde(default)]
+	category: Option<CategoryRef>,
+}
+
+#[derive(Deserialize)]
+struct CategoryRef {
+	id: u64,
 }
 
 #[derive(Deserialize)]

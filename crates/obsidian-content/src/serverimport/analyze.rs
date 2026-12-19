@@ -190,6 +190,8 @@ fn read_root_file(file: &str, found: &mut Found) {
 		found.set_loader(Loader::Paper, None);
 	} else if file.starts_with("purpur-") && file.ends_with(".jar") {
 		found.set_loader(Loader::Purpur, None);
+	} else if file.starts_with("folia-") && file.ends_with(".jar") {
+		found.set_loader(Loader::Folia, None);
 	} else if file.starts_with("spigot-") && file.ends_with(".jar") {
 		found.set_loader(Loader::Spigot, None);
 	}

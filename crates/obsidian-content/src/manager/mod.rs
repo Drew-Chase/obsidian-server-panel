@@ -307,11 +307,7 @@ pub(crate) fn subdirectory(kind: Kind) -> &'static str {
 }
 
 pub(crate) fn kind_for_loader(loader: obsidian_common::Loader) -> Kind {
-	use obsidian_common::Loader;
-	match loader {
-		Loader::Paper | Loader::Purpur | Loader::Spigot | Loader::CraftBukkit => Kind::Plugin,
-		_ => Kind::Mod,
-	}
+	if loader.is_bukkit() || loader.is_proxy() { Kind::Plugin } else { Kind::Mod }
 }
 
 pub(crate) fn level_name(properties: &BTreeMap<String, String>) -> String {

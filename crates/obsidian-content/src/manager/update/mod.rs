@@ -59,7 +59,7 @@ impl ContentManager {
 		let (loader, mc_version) = content_store::instance(self.db.pool(), instance_id).await?;
 		let channel = store::channel(self.db.pool(), instance_id).await?;
 		let filter = VersionFilter {
-			mc_version: Some(mc_version),
+			mc_version: crate::manager::compat::game_version(loader, &mc_version),
 			loader: Some(loader),
 			kind: None,
 		};

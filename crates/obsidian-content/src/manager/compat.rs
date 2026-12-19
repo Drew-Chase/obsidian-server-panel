@@ -51,7 +51,7 @@ impl ContentManager {
 			.map(|job| async move {
 				let assessment = self.assess(&job.item, mc_version, loader, &job.installed).await;
 				CompatibilityEntry {
-					compatibility: classify(assessment, job.range.as_deref(), mc_version),
+					compatibility: classify(assessment, job.range.as_deref().filter(|_| !loader.is_proxy()), mc_version),
 					item: job.item,
 				}
 			})
@@ -67,10 +67,11 @@ impl ContentManager {
 			return Assessment::Unlinked;
 		};
 		let filter = VersionFilter {
-			mc_version: Some(mc_version.to_owned()),
+			mc_version: game_version(loader, mc_version),
 			loader: Some(loader),
 			kind: Some(item.kind),
 		};
+		let target = target_label(loader, mc_version);
 		let provider = match self.provider(platform) {
 			Ok(provider) => Arc::clone(provider),
 			Err(error) => return Assessment::LookupFailed(message(&error)),
@@ -80,16 +81,25 @@ impl ContentManager {
 			Err(error) => return Assessment::LookupFailed(message(&error)),
 		};
 		let Some(main) = newest(versions) else {
-			return Assessment::Unavailable(format!("no version for Minecraft {mc_version}"));
+			return Assessment::Unavailable(format!("no version for {target}"));
 		};
 		match plan(provider.as_ref(), &filter, installed, project_id, main).await {
 			Ok(planned) => match upgrade(platform, planned) {
 				Some(upgrade) => Assessment::Upgradable(Box::new(upgrade)),
-				None => Assessment::Unavailable(format!("no version for Minecraft {mc_version}")),
+				None => Assessment::Unavailable(format!("no version for {target}")),
 			},
 			Err(error) => Assessment::Unavailable(message(&error)),
 		}
 	}
+}
+
+/// A proxy's version is its own, so platforms are asked for builds of the proxy, whatever Minecraft version they list.
+pub(crate) fn game_version(loader: Loader, mc_version: &str) -> Option<String> {
+	(!loader.is_proxy()).then(|| mc_version.to_owned())
+}
+
+fn target_label(loader: Loader, mc_version: &str) -> String {
+	if loader.is_proxy() { format!("{loader} {mc_version}") } else { format!("Minecraft {mc_version}") }
 }
 
 fn classify(assessment: Assessment, declared_range: Option<&str>, mc_version: &str) -> Compatibility {
