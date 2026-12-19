@@ -86,5 +86,6 @@ pub async fn install_world(
 		.await?;
 	let entry = NewActivity::new(id, user.actor(), Action::ContentInstall).target(world.level_name.clone());
 	state.activity.record(entry.details("World"));
+	state.worldmap.forget_world(id);
 	Ok(HttpResponse::Created().json(world))
 }

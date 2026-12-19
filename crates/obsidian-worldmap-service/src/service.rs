@@ -45,6 +45,7 @@ struct Slot {
 	running: bool,
 	pending: Option<BuildMode>,
 	last_error: Option<String>,
+	forget: bool,
 }
 
 pub struct WorldMapService {
@@ -382,19 +383,40 @@ impl WorldMapService {
 		}
 	}
 
+	/// Drops the render of a world the server no longer loads, so the old world's regions do not stay on the map. A build that
+	/// is running finishes first; the render is then discarded and the new world drawn in full.
+	pub fn forget_world(self: &Arc<Self>, id: InstanceId) {
+		self.stop_watch(id);
+		self.slots.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default().forget = true;
+		self.request(id, BuildMode::Full);
+	}
+
+	async fn discard_render(&self, id: InstanceId) {
+		let Ok(instance) = self.instances.get(id).await else { return };
+		match tokio::fs::remove_dir_all(instance.directory.join(OUTPUT_FOLDER)).await {
+			Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+				tracing::warn!(%error, instance = id, "could not discard the render of the previous world");
+			}
+			_ => {}
+		}
+	}
+
 	async fn run_queue(self: Arc<Self>, id: InstanceId) {
 		loop {
-			let next = {
+			let (next, forget) = {
 				let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
 				let slot = slots.entry(id).or_default();
 				match slot.pending.take() {
-					Some(mode) => mode,
+					Some(mode) => (mode, std::mem::take(&mut slot.forget)),
 					None => {
 						slot.running = false;
 						return;
 					}
 				}
 			};
+			if forget {
+				self.discard_render(id).await;
+			}
 			let result = self.build(id, next).await;
 			let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
 			slots.entry(id).or_default().last_error = result.err().map(|error| error.to_string());
