@@ -575,6 +575,33 @@ Examples of what to record:
   - Only packs in the loaded world have `mods` rows (kind datapack), so updates and sources follow those. Other worlds are plain files. Zips need `pack.mcmeta` at the top, checked on every install path.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Unfinished modpack installs:** `crates/obsidian-content/src/modpack/unfinished/` tracks every modpack, server pack and builder install in `modpack_installs` from the moment its server exists (`create_tracked` creates both in one shielded step). The row holds the next step and the files still missing. Cancelling still deletes the server; any other failure, and a panel restart (`recover_installs`), leaves the row stopped for Resume or removal. The `running` flag is the lock: resume, manual uploads and `DELETE /instances/{id}` refuse while it is set. A builder install that stopped early cannot be resumed, because its draft is gone.
+- **Proxies (Velocity, Waterfall, BungeeCord):**
+  - `Loader::is_proxy()` gates everything game-only: no `server.properties`
+    (the Properties PUT refuses), no RCON port, no tick probe, no
+    `save-off`, no `--nogui`, and the Map, Worlds and Properties tabs are
+    hidden. A proxy cannot switch to a game server's software or back.
+  - A proxy's `mc_version` holds its own version (`3.4.0`, `b2119`). Java comes
+    from `JavaManager::requirement_for(loader, version)`, which reads the
+    Fill API's minimum Java for Velocity and Waterfall and assumes 21 for
+    BungeeCord. Content search sends no game version for a proxy, Hangar
+    version ids carry `@VELOCITY` or `@WATERFALL`, and Spiget's proxy category
+    is 3.
+  - Readiness and stop come from `readiness::console_profile`, sent to the
+    runner as `RunnerConfig::console`: Velocity is ready on `Done (` and stops
+    with `shutdown`, Bungee forks on `Listening on /` and `end`. Folia and the
+    other Bukkit servers never use the ping fallback.
+  - Links live in `proxy_links` and the logic in
+    `obsidian-instances/src/proxy/`. Configs are rewritten on every link change,
+    port change and launch: `velocity.toml` with `toml_edit` (seeded from the
+    jar's `default-velocity.toml`), Bungee `config.yml` and the backends'
+    `spigot.yml` and `paper-global.yml` with `yaml-edit`, so comments survive.
+    Linked servers are pinned to `online-mode=false` and
+    `server-ip=127.0.0.1`. The old values are stored on the link and restored on
+    unlink or proxy deletion.
+  - Forwarding is the strongest mode every linked server reads: modern needs
+    Velocity plus Paper, Purpur or Folia 1.13+, or Fabric/Quilt with
+    FabricProxy-Lite in `mods/`; legacy needs a Spigot fork. Forge and NeoForge
+    get none, because their forwarding mods are not configured.
 - **Archives and large downloads:**
   - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
     count, total size and free disk (keeping `disk::reserve` free), writes
@@ -692,7 +719,7 @@ Workspace crates in `crates/`:
 | `obsidian-db`         | sqlx SQLite pool, `sqlx::migrate!` migrations, in-memory DB + flusher, repositories                                                |
 | `obsidian-auth`       | Users, argon2id, sessions, TOTP (`totp-rs`), trusted IPs, invites, password reset, the permission model                            |
 | `obsidian-java`       | Java runtimes via piston-mc, plus detection of Java already installed on the system                                                |
-| `obsidian-loaders`    | One `ServerLoader` trait. Implementations: Vanilla (piston-mc), Fabric, Quilt, Forge, NeoForge, Paper, Purpur, Spigot/CraftBukkit (BuildTools), Custom Jar |
+| `obsidian-loaders`    | One `ServerLoader` trait. Implementations: Vanilla (piston-mc), Fabric, Quilt, Forge, NeoForge, Paper/Folia/Velocity/Waterfall (PaperMC Fill), Purpur, BungeeCord, Spigot/CraftBukkit (BuildTools), Custom Jar |
 | `obsidian-content`    | One `ContentPlatform` trait. Implementations: Modrinth, CurseForge, Hangar, Spiget. Covers mods, plugins, and modpacks             |
 | `obsidian-runner`     | The detached per-instance supervisor process (§5)                                                                                  |
 | `obsidian-instances`  | Instance lifecycle, config, `server.properties`, runner IPC client, event bus                                                      |
@@ -872,7 +899,9 @@ GNU `screen` is not allowed.
   - Alternatively, **search CurseForge or Modrinth for a modpack** and create
     the instance from it, auto-selecting the right loader.
 - **Supported server types:** Vanilla, Fabric, Quilt, Forge, NeoForge, Paper,
-  Purpur, Spigot, CraftBukkit, and Custom Jar.
+  Purpur, Folia, Spigot, CraftBukkit, and Custom Jar, plus the proxies Velocity,
+  Waterfall and BungeeCord. A proxy is linked to game servers on the same panel
+  from its Network tab, which sets up player-info forwarding on both sides.
 - **Spigot/CraftBukkit** are compiled with **BuildTools** using a piston-mc Java
   runtime. The resulting jar is cached for reuse, and progress is streamed as a
   task. Never download Spigot/CraftBukkit from third-party mirrors.
