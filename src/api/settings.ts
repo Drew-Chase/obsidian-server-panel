@@ -33,10 +33,26 @@ export interface SettingsView {
   backups_dir_source: "env" | "panel" | null;
   activity_retention_days: number;
   activity_retention_source: "env" | "panel" | null;
+  retention: RetentionView;
   two_factor_policy: TwoFactorPolicy;
   two_factor_policy_source: "env" | "panel" | null;
   metrics_enabled: boolean;
   metrics_enabled_source: "env" | "panel" | null;
+}
+
+export interface RetentionView {
+  security_events_days: number;
+  security_events_source: "env" | "panel" | null;
+  notifications_days: number;
+  notifications_source: "env" | "panel" | null;
+  schedule_runs_days: number;
+  schedule_runs_source: "env" | "panel" | null;
+}
+
+export interface RetentionUpdateInput {
+  security_events_days?: number;
+  notifications_days?: number;
+  schedule_runs_days?: number;
 }
 
 export interface SmtpInput {
@@ -56,6 +72,7 @@ export interface SettingsUpdateInput {
   public_url?: string;
   smtp?: SmtpInput;
   activity_retention_days?: number;
+  retention?: RetentionUpdateInput;
   two_factor_policy?: TwoFactorPolicy;
   metrics_enabled?: boolean;
 }

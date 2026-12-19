@@ -514,6 +514,8 @@ const TOKEN_SCHEME: &str = "api_token";
 			crate::routes::invites::AcceptInviteRequest,
 			crate::routes::settings::SettingsView,
 			crate::routes::settings::SettingsUpdate,
+			crate::routes::retention::RetentionView,
+			crate::routes::retention::RetentionUpdate,
 			crate::routes::settings::SmtpView,
 			crate::routes::settings::BackupLocationUpdate,
 			crate::routes::database::DatabaseView,

@@ -47,6 +47,12 @@ pub struct Config {
 	pub backups_dir: Option<PathBuf>,
 	/// Environment override for how many days activity entries are kept. `None` defers to the settings table.
 	pub activity_retention_days: Option<u32>,
+	/// Environment override for how many days security events are kept. `None` defers to the settings table.
+	pub security_retention_days: Option<u32>,
+	/// Environment override for how many days read notifications are kept. `None` defers to the settings table.
+	pub notification_retention_days: Option<u32>,
+	/// Environment override for how many days schedule runs are kept. `None` defers to the settings table.
+	pub schedule_run_retention_days: Option<u32>,
 	/// `mysql://user:password@host:port` of a host servers get databases on, read-only in the panel.
 	pub database_host: Option<String>,
 	/// Environment override for how many databases a server may have. `None` defers to the settings table.
@@ -80,6 +86,9 @@ impl Default for Config {
 			disk_warn_gb: None,
 			backups_dir: None,
 			activity_retention_days: None,
+			security_retention_days: None,
+			notification_retention_days: None,
+			schedule_run_retention_days: None,
 			database_host: None,
 			database_limit: None,
 			two_factor: None,
@@ -228,6 +237,9 @@ mod tests {
 			jail.set_env("OBSIDIAN_STOP_GRACE_SECS", "120");
 			jail.set_env("OBSIDIAN_BACKUPS_DIR", "/srv/backups");
 			jail.set_env("OBSIDIAN_ACTIVITY_RETENTION_DAYS", "30");
+			jail.set_env("OBSIDIAN_SECURITY_RETENTION_DAYS", "200");
+			jail.set_env("OBSIDIAN_NOTIFICATION_RETENTION_DAYS", "14");
+			jail.set_env("OBSIDIAN_SCHEDULE_RUN_RETENTION_DAYS", "45");
 			jail.set_env("OBSIDIAN_DATABASE_HOST", "mysql://root:secret@127.0.0.1:3306");
 			jail.set_env("OBSIDIAN_DATABASE_LIMIT", "4");
 			jail.set_env("OBSIDIAN_TWO_FACTOR", "every_login");
@@ -250,6 +262,9 @@ mod tests {
 			assert_eq!(config.disk_warn_gb, Some(20));
 			assert_eq!(config.backups_dir, Some(PathBuf::from("/srv/backups")));
 			assert_eq!(config.activity_retention_days, Some(30));
+			assert_eq!(config.security_retention_days, Some(200));
+			assert_eq!(config.notification_retention_days, Some(14));
+			assert_eq!(config.schedule_run_retention_days, Some(45));
 			assert_eq!(config.database_host.as_deref(), Some("mysql://root:secret@127.0.0.1:3306"));
 			assert_eq!(config.database_limit, Some(4));
 			assert_eq!(config.two_factor, Some(TwoFactorPolicy::EveryLogin));

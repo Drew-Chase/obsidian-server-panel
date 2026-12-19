@@ -31,6 +31,7 @@ pub mod streaming;
 pub mod notifications;
 pub mod ports;
 pub mod schedules;
+pub mod retention;
 pub mod settings;
 pub mod setup;
 pub mod sftp;

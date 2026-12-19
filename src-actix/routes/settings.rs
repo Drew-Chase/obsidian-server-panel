@@ -18,6 +18,7 @@ use crate::email::{self, SMTP_SETTING};
 use crate::error::ApiResult;
 use crate::routes::auth::support::normalize_public_url;
 use crate::routes::java::TaskStarted;
+use crate::routes::retention::{self, RetentionUpdate, RetentionView};
 use crate::shutdown;
 use crate::routes::metrics::{self, METRICS_ENABLED_KEY};
 use crate::state::AppState;
@@ -74,6 +75,7 @@ pub struct SettingsView {
 	pub activity_retention_days: u32,
 	/// `env` when `OBSIDIAN_ACTIVITY_RETENTION_DAYS` or the config file pins it read-only, `panel` when stored in the panel.
 	pub activity_retention_source: Option<String>,
+	pub retention: RetentionView,
 	/// `config` when SMTP comes from the environment or config file and is read-only here, `panel` otherwise.
 	pub smtp_source: Option<String>,
 	/// Who must use an authenticator app, and whether it is asked for at every sign-in.
@@ -101,6 +103,8 @@ pub struct SettingsUpdate {
 	pub smtp: Option<SmtpConfig>,
 	/// Between 1 and 3650 days. Ignored when the environment sets it.
 	pub activity_retention_days: Option<u32>,
+	/// How long security events, notifications and schedule runs are kept.
+	pub retention: Option<RetentionUpdate>,
 	/// Requiring two-factor needs it on your own account first. Ignored when the environment sets it.
 	pub two_factor_policy: Option<TwoFactorPolicy>,
 	/// Turns the Prometheus endpoint on or off. Ignored when the environment sets it.
@@ -185,6 +189,7 @@ pub async fn seed_from_config(state: &AppState) -> ApiResult<()> {
 	if let Some(days) = state.config.activity_retention_days {
 		state.auth.set_setting(RETENTION_KEY, &validate_retention(days)?.to_string()).await?;
 	}
+	retention::seed(state).await?;
 	if let Some(policy) = state.config.two_factor {
 		state.auth.set_two_factor_policy(None, policy).await?;
 	}
@@ -287,6 +292,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		backups_dir_source,
 		activity_retention_days,
 		activity_retention_source,
+		retention: retention::view(state).await?,
 		two_factor_policy,
 		two_factor_policy_source,
 		metrics_enabled: metrics::enabled(state).await?,
@@ -343,6 +349,9 @@ pub async fn update_settings(
 		state.scheduler.set_tz(tz).await?;
 	}
 	let stop_timeout_secs = body.stop_timeout_secs.map(validate_stop_timeout).transpose()?;
+	if let Some(retention) = &body.retention {
+		retention::validate_update(retention)?;
+	}
 	let retention_days = body.activity_retention_days.map(validate_retention).transpose()?;
 	if let Some(gb) = body.disk_warn_gb.map(validate_disk_warn).transpose()?.filter(|_| state.config.disk_warn_gb.is_none()) {
 		state.auth.set_setting(DISK_WARN_KEY, &gb.to_string()).await?;
@@ -350,6 +359,9 @@ pub async fn update_settings(
 	store_runtime_defaults(&state, body.upnp_default, stop_timeout_secs).await?;
 	if let Some(days) = retention_days.filter(|_| state.config.activity_retention_days.is_none()) {
 		state.auth.set_setting(RETENTION_KEY, &days.to_string()).await?;
+	}
+	if let Some(retention) = &body.retention {
+		retention::store(&state, retention).await?;
 	}
 	if stop_timeout_secs.is_some() {
 		shutdown::warn_if_exceeds_grace(&state.config, effective_stop_timeout_secs(&state).await?);
