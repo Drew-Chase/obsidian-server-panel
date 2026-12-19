@@ -15,8 +15,8 @@ Minecraft servers.
 - A plain-English scheduler for backups, restarts and commands.
 - Instance sharing through preset roles with granular permissions, including
   separate permissions for the map and for player positions.
-- TOTP two-factor login, passkey sign-in, new-IP verification and invite-only
-  accounts.
+- TOTP two-factor login, passkey sign-in, single sign-on through OpenID
+  Connect, new-IP verification and invite-only accounts.
 - Java is downloaded automatically for each Minecraft version, so you don't
   need to install it yourself.
 
@@ -33,6 +33,7 @@ does not stop them.
 - [Configuration](#configuration)
 - [Ports](#ports)
 - [Data directory](#data-directory)
+- [Single sign-on](#single-sign-on)
 - [Running behind a reverse proxy](#running-behind-a-reverse-proxy)
 - [HTTPS](#https)
 - [Command line](#command-line)
@@ -476,6 +477,14 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_S3_KEEP_HOURLY`, `_DAILY`, `_WEEKLY`, `_MONTHLY` | `0`, `7`, `4`, `3` | How many off-site copies to keep per server: the newest per hour, day, week and month. All `0` keeps every copy. Locked backups are always kept. |
 | `OBSIDIAN_S3_BANDWIDTH_MBPS` | `0`        | Caps off-site transfers in megabits per second. `0` means no cap. |
 | `OBSIDIAN_S3_AUTO_UPLOAD`    | `true`     | Copies every manual and scheduled backup off-site when it finishes. Admins are notified when a copy fails. |
+| `OBSIDIAN_OIDC_ISSUER`       | *unset*    | Single sign-on provider's issuer URL, for example `https://id.example.com/realms/hosting`. Setting it together with `OBSIDIAN_OIDC_CLIENT_ID` turns single sign-on on and makes it read-only in the UI. See [Single sign-on](#single-sign-on). |
+| `OBSIDIAN_OIDC_CLIENT_ID`    | *unset*    | Client ID the provider gave the panel. |
+| `OBSIDIAN_OIDC_CLIENT_SECRET` | *unset*   | Client secret. Leave unset for a public client that relies on PKCE alone. |
+| `OBSIDIAN_OIDC_NAME`         | `Single sign-on` | Label on the sign-in button: "Sign in with …". |
+| `OBSIDIAN_OIDC_SCOPES`       | `email profile` | Scopes asked for besides `openid`, separated by spaces. |
+| `OBSIDIAN_OIDC_ACCOUNT_CREATION` | `existing_only` | `existing_only` refuses sign-ins without a matching account; `automatic` creates one. |
+| `OBSIDIAN_OIDC_MATCHING`     | `email`    | How a first sign-in finds its account: `email` (verified address), `username` (`preferred_username`), `external_id` (the provisioning API's external ID equals the provider's subject) or `none`. |
+| `OBSIDIAN_OIDC_ENABLED`      | `true`     | `false` keeps the provider configured but hides the button. |
 
 SMTP is optional. With it, users can reset forgotten passwords and receive
 emailed codes when they sign in from a new IP. Without it, a login from a new
@@ -658,6 +667,48 @@ obsidian database restore daily-20261216-040000.db
 `restore` takes the name of a copy or the path of a file. It replaces the
 database the next time the panel starts, and everyone has to sign in again.
 To move a panel to another machine, bring `secret.key` along with the database.
+
+## Single sign-on
+
+Users can sign in with an OpenID Connect provider such as Authentik, Keycloak,
+Zitadel, Okta, Microsoft Entra ID or Google, or with the account system of a
+billing panel. Set it up under **Settings → Single sign-on**, or with the
+`OBSIDIAN_OIDC_*` variables above.
+
+1. Set the panel's public URL. The provider only sends users back to an address
+   registered with it, so single sign-on needs one.
+2. Create a confidential OpenID Connect client at the provider and register
+   `<public URL>/api/v1/auth/oidc/callback` as its redirect URI. The settings
+   page shows the exact address.
+3. Enter the issuer URL, client ID and client secret, and use **Test provider**
+   to check that the issuer is right.
+4. Choose who can sign in and how existing accounts are matched:
+   - **Only people who already have an account** refuses sign-ins that match no
+     account. **Create an account for anyone the provider lets in** creates a
+     regular account with no password and the default server limit.
+   - **Verified email address** matches the address the provider marks as
+     verified. **Username** matches `preferred_username`, which is only safe
+     when users can't pick their own name at the provider. **Provisioning
+     external ID** matches the external ID a billing system set through the
+     provisioning API, so one billing account opens the panel too. With
+     **Don't match**, each user connects the provider under Settings, Account.
+
+Once a provider account is connected, it always signs in to the same panel
+account, even if its email address changes. Administrator accounts are never
+matched or created automatically: an administrator signs in with their password
+once and connects the provider under Settings, Account.
+
+The provider handles the password and two-factor, so the panel does not ask
+for its own authenticator code after a provider sign-in, just as with
+passkeys. An administrator's two-factor requirement still makes every account
+set up an authenticator app. Accounts created by single sign-on have no
+password until their user sets one under Settings, Account; they need one to
+change their email address or use SFTP with a password. A password reset
+disconnects the provider, and so does a password change unless the user keeps
+their connections.
+
+With single sign-on on, the provisioning API can create accounts without a
+password.
 
 ## Running behind a reverse proxy
 

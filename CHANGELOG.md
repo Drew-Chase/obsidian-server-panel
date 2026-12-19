@@ -11,6 +11,7 @@ Release notes for each version are also published on the
 
 ### Added
 
+- Single sign-on through OpenID Connect. Administrators connect a provider under Settings, Single sign-on, or with `OBSIDIAN_OIDC_*`, and choose whether it creates accounts and how it matches existing ones.
 - Passkey sign-in. Users add passkeys under Settings, Account, once the public URL is HTTPS on a domain name.
 - `SECURITY.md`, `CONTRIBUTING.md` and this changelog.
 - README sections on upgrading, supported versions, firewall ports and HTTPS.

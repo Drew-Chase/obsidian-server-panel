@@ -597,6 +597,30 @@ Examples of what to record:
   - Load order and enabled state live in `level.dat` (`Data.DataPacks.Enabled`/`Disabled`, `file/<name>` ids; the last enabled entry wins). `level.rs` rewrites it with fastnbt, copies the old file to `level.dat_old` and refuses a rewrite that does not round-trip. Built-in ids such as `vanilla` keep their slots.
   - Only the world the server loads is locked while it runs, because the server rewrites its `level.dat` on save. Without a `level.dat`, disabling falls back to the `.disabled` rename, which older versions of the panel used.
   - Only packs in the loaded world have `mods` rows (kind datapack), so updates and sources follow those. Other worlds are plain files. Zips need `pack.mcmeta` at the top, checked on every install path.
+- **Single sign-on (OIDC):** `obsidian-auth` `oidc/` (config, `openidconnect`
+  calls, a reqwest 0.13 adapter with redirects off) and `service/sso.rs` +
+  `service/sso_accounts.rs`; routes in `routes/auth/sso.rs`,
+  `routes/account/sso.rs` and `routes/sso_settings.rs`.
+  - The provider lives sealed in the `auth.oidc` setting, or comes from
+    `OBSIDIAN_OIDC_*`, which `AppState::new` pins with `pin_oidc` and makes
+    read-only. Its text fields bypass figment (`OIDC_TEXT` in `config.rs`), like
+    the S3 ones, because figment turns all-digit IDs into numbers.
+  - The callback is `<public URL>/api/v1/auth/oidc/callback`, so SSO needs a
+    public URL, and `start` first bounces the browser to the public host. A
+    random binding cookie (`obsidian_sso`, path `/api/v1/auth/oidc`) must come
+    back with the `state`, so a callback URL can't be replayed in another
+    browser. The access log excludes the callback because its query holds the
+    code. Pending flows and discovery documents are moka caches (10 min).
+  - Accounts are keyed by `user_sso_identities (issuer, subject)`. Matching by
+    verified email, username or provisioning `external_id` never picks an
+    administrator; admins connect in Account. Automatic accounts get
+    `password_hash = ''` (`has_password` false): their first password needs no
+    current one and revokes nothing, and unlinking the last way in is refused.
+  - Like a passkey, an SSO sign-in skips the panel's TOTP code, `every_login`
+    included, but not the "required" enrolment. `replace_password` removes SSO
+    links with passkeys and tokens.
+  - `tests/sso.rs` runs a fake provider on actix-web (`tests/fake_idp`, ES256
+    ID tokens, PKCE check, userinfo).
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Unfinished modpack installs:** `crates/obsidian-content/src/modpack/unfinished/` tracks every modpack, server pack and builder install in `modpack_installs` from the moment its server exists (`create_tracked` creates both in one shielded step). The row holds the next step and the files still missing. Cancelling still deletes the server; any other failure, and a panel restart (`recover_installs`), leaves the row stopped for Resume or removal. The `running` flag is the lock: resume, manual uploads and `DELETE /instances/{id}` refuse while it is set. A builder install that stopped early cannot be resumed, because its draft is gone.
 - **Proxies (Velocity, Waterfall, BungeeCord):**
