@@ -1352,3 +1352,22 @@ Port those designs to HeroUI v3 tokens and Tailwind v4 in `src/css/index.css`.
   stops running Minecraft servers. **Docker builds never self-update**; they
   are updated by pulling a new image (compile-time `docker` feature disables
   the updater).
+- **Built-in HTTPS (ACME):** `src-actix/https/`.
+  - `settings::resolve`, called from `Config::load`, keeps `config.acme` and
+    `https_port` only when a domain is set and `hosted_domain` is not, and
+    fills `public_url` with the HTTPS origin, so cookies, CSRF and passkeys
+    follow it with no further code.
+  - Actix puts `h2` and `http/1.1` in front of the `ServerConfig`'s ALPN list,
+    so the config carries only `acme-tls/1`. The renewal loop starts after the
+    TLS bind, because Let's Encrypt checks the challenge through it.
+  - `ObservedCache` wraps rustls-acme's `DirCache` (`data/acme`, mode 0700) to
+    read each certificate's validity for `/api/v1/settings/https`.
+  - `redirect::plain_http` is always in the middleware stack and acts only
+    while `Data<HttpsRedirect>` is registered. `GET /api/v1/health` stays on
+    plain HTTP. `is_https` trusts `app_config().secure()`.
+  - rustls is built with both the ring and aws-lc-rs providers in this tree,
+    so `ServerConfig::builder()` and `ClientConfig::builder()` panic, since
+    nothing installs a process default. Use `builder_with_provider` or
+    rustls-acme's ready-made configs.
+  - `https::tests` serves a stored self-signed certificate over TLS through a
+    real Actix listener, with no network. Use it instead of live ACME runs.

@@ -94,6 +94,8 @@ services:
       - "1421:1421"               # web panel and API
       - "2022:2022"               # SFTP
       - "25565-25575:25565-25575" # Minecraft servers, one port per instance
+      # - "443:443"               # built-in HTTPS, with OBSIDIAN_ACME_DOMAIN below
+      # - "80:1421"               # plain HTTP, which then redirects to HTTPS
     volumes:
       - obsidian-data:/data
     environment:
@@ -101,6 +103,10 @@ services:
       # OBSIDIAN_PUBLIC_URL: "https://panel.example.com"
       # Keep in step with stop_grace_period below (default 90) so the panel can warn about a long stop timeout.
       # OBSIDIAN_STOP_GRACE_SECS: "90"
+
+      # Optional: built-in HTTPS from Let's Encrypt. Uncomment the 443 and 80 ports above too.
+      # OBSIDIAN_ACME_DOMAIN: "panel.example.com"
+      # OBSIDIAN_ACME_EMAIL: "admin@example.com"
 
       # Optional: create the first admin without the setup wizard.
       # OBSIDIAN_ADMIN_USERNAME: "admin"
@@ -437,9 +443,13 @@ variables, so a server can be provisioned without opening the UI.
 |------------------------------|------------|-------------|
 | `OBSIDIAN_DATA_DIR`          | see [Data directory](#data-directory) | Where the database, instances, backups and Java runtimes are stored. Only settable through the environment. |
 | `OBSIDIAN_BIND`              | `0.0.0.0`  | Address the panel and SFTP server listen on. |
-| `OBSIDIAN_PORT`              | `1421`     | Web panel and API port. |
+| `OBSIDIAN_PORT`              | `1421`     | Web panel and API port. With built-in HTTPS it only redirects to HTTPS. |
 | `OBSIDIAN_SFTP_PORT`         | `2022`     | SFTP port. `0` disables SFTP. If the port is taken the panel still starts, notifies admins and retries every 30 seconds. |
-| `OBSIDIAN_PUBLIC_URL`        | *unset*    | The URL users reach the panel at, for example `https://panel.example.com`. Used for email links, CSRF origin checks and the tray icon. When set, it can't be changed in the UI. |
+| `OBSIDIAN_PUBLIC_URL`        | *unset*    | The URL users reach the panel at, for example `https://panel.example.com`. Used for email links, CSRF origin checks and the tray icon. When set, it can't be changed in the UI. With `OBSIDIAN_ACME_DOMAIN` it defaults to that domain over HTTPS. |
+| `OBSIDIAN_ACME_DOMAIN`       | *unset*    | Turns on [built-in HTTPS](#built-in-https) with a Let's Encrypt certificate for this domain, which must point at this machine. Comma-separate further names for the same certificate; the first is the panel's address. Ignored on hosted panels. |
+| `OBSIDIAN_ACME_EMAIL`        | *unset*    | Contact address for the Let's Encrypt account. Optional. |
+| `OBSIDIAN_ACME_STAGING`      | `false`    | `true` gets certificates from Let's Encrypt's staging service, which browsers don't trust, to test the setup without hitting rate limits. Turning it off orders a trusted certificate. |
+| `OBSIDIAN_HTTPS_PORT`        | `443`      | Port built-in HTTPS listens on. Used only with `OBSIDIAN_ACME_DOMAIN`. Let's Encrypt always connects on 443, so forward 443 to this port when it differs. |
 | `OBSIDIAN_TIMEZONE`          | `UTC`      | IANA timezone for schedules, for example `Europe/Berlin`. A timezone saved in the panel takes precedence. |
 | `OBSIDIAN_TRUSTED_PROXIES`   | *empty*    | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted, for example `127.0.0.1,10.0.0.0/8`. |
 | `OBSIDIAN_UPNP_DEFAULT`      | *unset*    | `true` or `false`: whether new instances have UPnP port forwarding on. Overrides the panel setting on every boot. |
@@ -526,6 +536,7 @@ The same settings, in `config.toml` inside the data directory:
 bind = "0.0.0.0"
 port = 1421
 sftp_port = 2022
+https_port = 443
 public_url = "https://panel.example.com"
 timezone = "Europe/Berlin"
 trusted_proxies = ["127.0.0.1", "10.0.0.0/8"]
@@ -554,6 +565,11 @@ access_key_id = "..."
 secret_access_key = "..."
 passphrase = "a long passphrase kept somewhere safe"
 keep_daily = 14
+
+[acme]
+domain = ["panel.example.com"]
+email = "admin@example.com"
+staging = false
 ```
 
 ## Ports
@@ -561,6 +577,7 @@ keep_daily = 14
 | Port            | Protocol | Purpose                                   | Setting              |
 |-----------------|----------|-------------------------------------------|----------------------|
 | `1421`          | TCP      | Web panel, REST API and WebSocket         | `OBSIDIAN_PORT`      |
+| `443`           | TCP      | Built-in HTTPS, when turned on            | `OBSIDIAN_HTTPS_PORT` |
 | `2022`          | TCP      | SFTP                                      | `OBSIDIAN_SFTP_PORT` |
 | `25565` and up  | TCP      | Minecraft servers, one per instance       | per instance         |
 | `25600-25699`   | TCP      | RCON, one per instance. Local use only    | automatic            |
@@ -753,14 +770,60 @@ directly.
 
 ## HTTPS
 
-Obsidian does not terminate TLS itself. Serve it over HTTPS through a
-[reverse proxy](#running-behind-a-reverse-proxy); Caddy obtains and renews a
-certificate on its own. Once the panel is reached over HTTPS:
+Serve the panel over HTTPS in one of two ways: let it get its own certificate
+from Let's Encrypt, or put it behind a
+[reverse proxy](#running-behind-a-reverse-proxy) that terminates TLS.
 
-- Set `OBSIDIAN_PUBLIC_URL` to the `https://` address. Sessions opened over
-  HTTPS get a `Secure` cookie, which browsers never send over plain HTTP. Open
-  the panel by its public address, not by `http://<host>:1421`.
-- Close port `1421` in the firewall, so nobody can reach the panel without TLS.
+### Built-in HTTPS
+
+Set `OBSIDIAN_ACME_DOMAIN` to a domain whose DNS record points at the machine,
+for example `panel.example.com`. The panel then:
+
+- listens for HTTPS on port 443 (`OBSIDIAN_HTTPS_PORT`), with HTTP/2;
+- gets a certificate from Let's Encrypt through the TLS-ALPN-01 challenge,
+  keeps it and the account key in `acme/` inside the data directory, and renews
+  it when two thirds of its lifetime have passed (about 30 days before a 90-day
+  certificate expires);
+- answers on its plain port (`OBSIDIAN_PORT`) only with a permanent redirect
+  to HTTPS, except `GET /api/v1/health`, so health checks keep working;
+- uses `https://<domain>` as the public URL unless `OBSIDIAN_PUBLIC_URL` says
+  otherwise.
+
+Let's Encrypt checks the challenge on port **443**, from the internet. Port 443
+must reach the panel's HTTPS port, and nothing else may answer on 443 for that
+domain. If the panel listens on another port, forward 443 to it. Publish port
+80 to the plain port so `http://` links land on HTTPS too.
+
+- **Docker:** publish `443:443` and `80:1421`. The image runs as a normal user,
+  and Docker lets containers bind low ports. With host networking it can't, so
+  set `OBSIDIAN_HTTPS_PORT=8443` and forward 443 to 8443 instead.
+- **Linux service:** a normal user can't bind 443. Add
+  `AmbientCapabilities=CAP_NET_BIND_SERVICE` to the systemd unit, or use
+  `OBSIDIAN_HTTPS_PORT=8443` and forward 443 to it.
+- **Windows and macOS:** allow the port in the firewall when asked.
+
+Try a new setup with `OBSIDIAN_ACME_STAGING=true` first. Staging certificates
+are not trusted by browsers, but staging has no tight rate limits: Let's
+Encrypt allows only 5 failed checks per domain per hour. Remove the variable
+once Settings → HTTPS shows an active certificate; the panel then orders a
+trusted one.
+
+Settings → HTTPS shows the certificate's issuer, expiry and next renewal. When
+a request fails the panel retries with a growing delay, shows the error there,
+and notifies administrators once. Built-in HTTPS can't issue wildcard or IP
+address certificates; use a reverse proxy for those. Hosted panels ignore
+these settings, because the host terminates TLS.
+
+### Over HTTPS
+
+Once the panel is reached over HTTPS:
+
+- Behind a proxy, set `OBSIDIAN_PUBLIC_URL` to the `https://` address. Built-in
+  HTTPS sets it for you. Sessions opened over HTTPS get a `Secure` cookie,
+  which browsers never send over plain HTTP. Open the panel by its public
+  address, not by `http://<host>:1421`.
+- Behind a proxy, close port `1421` in the firewall, so nobody can reach the
+  panel without TLS. Built-in HTTPS redirects that port instead.
   `OBSIDIAN_BIND=127.0.0.1` also works, but it binds SFTP to the same address,
   so use it only if nobody needs SFTP from another machine. With Docker, keep
   the default bind and publish the panel as `127.0.0.1:1421:1421`; the proxy
