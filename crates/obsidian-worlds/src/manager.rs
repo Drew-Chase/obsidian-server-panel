@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use obsidian_backups::{BackupStore, SnapshotInfo};
+use obsidian_backups::{BackupStore, OverLimit, SnapshotInfo};
 use obsidian_common::{CommonError, EventBus, InstanceId, Result, TaskHandle, TaskRegistry, UserId};
 use obsidian_instances::{InstanceManager, Operation, OperationLock, read_server_properties};
 use serde_json::json;
@@ -139,7 +139,7 @@ impl WorldManager {
 		let info = {
 			let _files = self.backups.exclusive(id).await;
 			let label = pending.change.backup_label(&pending.active);
-			self.backups.snapshot(id, self.instances.instance_dir(id), &label, &pending.task).await?
+			self.backups.snapshot(id, self.instances.instance_dir(id), &label, OverLimit::Refuse, &pending.task).await?
 		};
 		self.bus.publish(
 			format!("instance.{id}.backups"),
