@@ -4,7 +4,7 @@ use chrono_tz::Tz;
 use color_eyre::Result;
 use color_eyre::eyre::eyre;
 use obsidian_activity::ActivityLog;
-use obsidian_auth::{AuthService, SecretBox};
+use obsidian_auth::{AuthService, OidcConfig, SecretBox};
 use obsidian_backups::{BackupStore, OffsiteConfig};
 use obsidian_common::{EventBus, Paths, TaskRegistry, TopicDemand};
 use obsidian_content::{ContentManager, ServerActivity};
@@ -92,7 +92,10 @@ impl AppState {
 		if let Some(oidc) = config.oidc.clone() {
 			match oidc.normalized() {
 				Ok(oidc) => auth.pin_oidc(oidc),
-				Err(error) => tracing::error!(%error, "single sign-on from OBSIDIAN_OIDC_* is off until it is fixed"),
+				Err(error) => {
+					tracing::error!(%error, "single sign-on from OBSIDIAN_OIDC_* is off until it is fixed");
+					auth.pin_oidc(OidcConfig { enabled: false, ..OidcConfig::default() });
+				}
 			}
 		}
 		let backups_dir = match &config.backups_dir {
