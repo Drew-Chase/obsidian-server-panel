@@ -11,6 +11,7 @@ Release notes for each version are also published on the
 
 ### Added
 
+- Passkey sign-in. Users add passkeys under Settings, Account, once the public URL is HTTPS on a domain name.
 - `SECURITY.md`, `CONTRIBUTING.md` and this changelog.
 - README sections on upgrading, supported versions, firewall ports and HTTPS.
 

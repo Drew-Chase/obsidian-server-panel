@@ -553,6 +553,22 @@ Examples of what to record:
   - IP limits are checked on every request (`Credential::ApiToken` carries the
     client IP) and at SFTP login. Any new path that turns a token into a user
     must go through `lookup_api_token`, or limits and address checks are lost.
+- **Passkeys:** `obsidian-auth` `passkey.rs` and `service/passkeys.rs`
+  (webauthn-rs), routes in `routes/auth/passkey.rs` and
+  `routes/account/passkeys.rs`.
+  - The relying party is built from the public URL on every request. Only an
+    `https` URL on a domain name works, and its host is the RP id, so passkeys
+    stop working when the domain changes. `/health` reports `passkey_origin`;
+    the UI hides passkeys on plain HTTP and explains any other blocker.
+  - Sign-in is usernameless: `users.passkey_handle` is the WebAuthn user handle,
+    and registration forces `residentKey: required`. Pending prompts live only
+    in moka caches on `AuthService` (5 min, single use).
+  - A passkey sign-in replaces the password and every second factor, even
+    `every_login`, and trusts the address. It does not satisfy the "required"
+    enrolment, which still asks for an authenticator app.
+  - `replace_password` removes passkeys together with API tokens and SSH keys.
+  - Tests drive a software authenticator (`tests/passkeys.rs`, P-256 + CBOR);
+    the browser side is `@simplewebauthn/browser`.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Unfinished modpack installs:** `crates/obsidian-content/src/modpack/unfinished/` tracks every modpack, server pack and builder install in `modpack_installs` from the moment its server exists (`create_tracked` creates both in one shielded step). The row holds the next step and the files still missing. Cancelling still deletes the server; any other failure, and a panel restart (`recover_installs`), leaves the row stopped for Resume or removal. The `running` flag is the lock: resume, manual uploads and `DELETE /instances/{id}` refuse while it is set. A builder install that stopped early cannot be resumed, because its draft is gone.
 - **Archives and large downloads:**

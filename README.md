@@ -15,7 +15,8 @@ Minecraft servers.
 - A plain-English scheduler for backups, restarts and commands.
 - Instance sharing through preset roles with granular permissions, including
   separate permissions for the map and for player positions.
-- TOTP two-factor login, new-IP verification and invite-only accounts.
+- TOTP two-factor login, passkey sign-in, new-IP verification and invite-only
+  accounts.
 - Java is downloaded automatically for each Minecraft version, so you don't
   need to install it yourself.
 
@@ -709,6 +710,12 @@ certificate on its own. Once the panel is reached over HTTPS:
 - SFTP signs in with an SSH public key added under Settings, Account, with your
   panel password, or with an API token. The Files tab shows the host key
   fingerprint and a copyable `sftp` command.
+- Passkeys turn on: users add them under Settings, Account, and sign in with
+  **Sign in with a passkey** instead of a password and code. Passkeys belong to
+  the public URL's domain, so they need a domain name rather than an IP
+  address, and they stop working if the panel moves to another domain. Over
+  plain HTTP the passkey options are hidden. A password reset removes the
+  account's passkeys, and so does a password change unless the user keeps them.
 
 Without HTTPS, passwords and session cookies cross the network in clear text.
 Use plain HTTP only on a trusted local network.
