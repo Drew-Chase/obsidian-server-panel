@@ -28,12 +28,14 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
   const upnpLocked = settings.upnp_default_source === "env";
   const stopLocked = settings.stop_timeout_source === "env";
   const options = timezoneOptions(settings.timezone);
+  const stopSecs = Number(stopTimeout);
+  const exceedsGrace =
+    settings.max_stop_timeout_secs !== null && Number.isFinite(stopSecs) && stopSecs > settings.max_stop_timeout_secs;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setSaved(false);
     setError(null);
-    const stopSecs = Number(stopTimeout);
     if (!stopLocked && !(Number.isInteger(stopSecs) && stopSecs >= 5 && stopSecs <= 600)) {
       setError("Graceful stop timeout must be a whole number of seconds between 5 and 600.");
       return;
@@ -100,6 +102,14 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
               : "How long a stopping server gets to save before it is killed. 5 to 600."
           }
         />
+        {exceedsGrace && (
+          <p className="text-sm text-amber">
+            The host stops this panel after {settings.stop_grace_secs} seconds, which is too short for a {stopSecs}-second stop
+            timeout. A server could be killed while it saves. Lower the timeout to {settings.max_stop_timeout_secs} seconds
+            or raise the Docker <code>stop_grace_period</code> (<code>--stop-timeout</code> with docker run) to at least{" "}
+            {stopSecs + (settings.stop_grace_secs ?? 0) - (settings.max_stop_timeout_secs ?? 0)} seconds.
+          </p>
+        )}
         <Feedback error={error} saved={saved ? "Settings saved." : null} />
         <PrimaryButton type="submit" isPending={update.isPending}>
           Save settings

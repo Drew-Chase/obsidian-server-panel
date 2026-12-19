@@ -17,6 +17,7 @@ use crate::email::{self, SMTP_SETTING};
 use crate::error::ApiResult;
 use crate::routes::auth::support::normalize_public_url;
 use crate::routes::java::TaskStarted;
+use crate::shutdown;
 use crate::state::AppState;
 
 pub const TIMEZONE_KEY: &str = "timezone";
@@ -44,6 +45,12 @@ pub struct SettingsView {
 	pub stop_timeout_secs: u64,
 	/// `env` when `OBSIDIAN_STOP_TIMEOUT_SECS` or the config file pins it read-only, `panel` when stored in the panel.
 	pub stop_timeout_source: Option<String>,
+	/// Seconds the host (Docker) gives the panel to stop, when known.
+	pub stop_grace_secs: Option<u64>,
+	/// Longest stop timeout that still fits in the grace period, when the grace period is known.
+	pub max_stop_timeout_secs: Option<u64>,
+	/// The stop timeout is longer than the grace period allows, so a server can be killed while it saves.
+	pub stop_timeout_exceeds_grace: bool,
 	pub public_url: Option<String>,
 	/// `config` when the public URL comes from the environment or config file and is read-only here.
 	pub public_url_source: Option<String>,
@@ -162,6 +169,15 @@ fn bool_value(value: bool) -> &'static str {
 	if value { "true" } else { "false" }
 }
 
+/// The stop timeout in force: the environment value, else the stored setting, else the default.
+pub async fn effective_stop_timeout_secs(state: &AppState) -> ApiResult<u64> {
+	if let Some(secs) = state.config.stop_timeout_secs {
+		return Ok(secs);
+	}
+	let stored = state.auth.setting(STOP_TIMEOUT_KEY).await?;
+	Ok(stored.and_then(|value| value.trim().parse().ok()).unwrap_or(DEFAULT_STOP_TIMEOUT_SECS))
+}
+
 async fn view(state: &AppState) -> ApiResult<SettingsView> {
 	let stored: Option<SmtpConfig> = state.auth.secret_setting(SMTP_SETTING).await?;
 	let (smtp, smtp_source) = match (&state.config.smtp, stored) {
@@ -180,14 +196,11 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		.upnp_default
 		.unwrap_or_else(|| stored_upnp.as_deref() == Some("true"));
 	let upnp_default_source = source(state.config.upnp_default.is_some(), stored_upnp.is_some());
-	let stored_stop = state.auth.setting(STOP_TIMEOUT_KEY).await?;
-	let stop_timeout_source = source(state.config.stop_timeout_secs.is_some(), stored_stop.is_some());
-	let stop_timeout_secs = state.config.stop_timeout_secs.unwrap_or_else(|| {
-		stored_stop
-			.as_deref()
-			.and_then(|value| value.trim().parse().ok())
-			.unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)
-	});
+	let stop_timeout_source = source(
+		state.config.stop_timeout_secs.is_some(),
+		state.auth.setting(STOP_TIMEOUT_KEY).await?.is_some(),
+	);
+	let stop_timeout_secs = effective_stop_timeout_secs(state).await?;
 	let backups_dir_source = source(
 		state.config.backups_dir.is_some(),
 		BackupStore::saved_location(&state.db).await?.is_some(),
@@ -207,6 +220,9 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		upnp_default_source,
 		stop_timeout_secs,
 		stop_timeout_source,
+		stop_grace_secs: shutdown::grace_secs(&state.config),
+		max_stop_timeout_secs: shutdown::max_stop_timeout_secs(&state.config),
+		stop_timeout_exceeds_grace: shutdown::exceeds_grace(&state.config, stop_timeout_secs),
 		public_url,
 		public_url_source,
 		smtp: smtp.map(smtp_view),
@@ -268,6 +284,9 @@ pub async fn update_settings(
 	store_runtime_defaults(&state, body.upnp_default, stop_timeout_secs).await?;
 	if let Some(days) = retention_days.filter(|_| state.config.activity_retention_days.is_none()) {
 		state.auth.set_setting(RETENTION_KEY, &days.to_string()).await?;
+	}
+	if stop_timeout_secs.is_some() {
+		shutdown::warn_if_exceeds_grace(&state.config, effective_stop_timeout_secs(&state).await?);
 	}
 	match body.public_url.as_deref().map(str::trim) {
 		Some("") => state.public_url.save(&state.auth, None).await?,

@@ -16,6 +16,7 @@ mod start_hook;
 mod restore_recovery;
 mod security_headers;
 mod setup_code;
+mod shutdown;
 mod sftp_auth;
 mod sftp_supervisor;
 mod state;
@@ -45,6 +46,7 @@ use crate::cli::{Cli, Command};
 use crate::config::Config;
 use crate::service::ServiceAction;
 use crate::sftp_supervisor::SftpSupervisor;
+use crate::shutdown::Shutdown;
 use crate::state::AppState;
 
 pub static DEBUG: bool = cfg!(debug_assertions);
@@ -143,6 +145,9 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	state.instances.reserve_system_ports(&[(PortUse::Panel, port), (PortUse::Sftp, sftp_port)]).await?;
 	state.instances.reconcile_ports().await;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
+	warn_about_stop_grace(&state).await;
+	let shutdown_sequence = Shutdown::default();
+	shutdown_sequence.on_signal(state.clone());
 	state.db.spawn_daily_copies();
 	state.activity.spawn_pruner();
 	announce_recovery(&state).await;
@@ -202,15 +207,19 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	if let Some(sftp) = sftp {
 		sftp.stop();
 	}
-	if cfg!(feature = "docker") {
-		info!("stopping running servers before the container exits");
-		state.instances.stop_all().await;
-	}
+	shutdown_sequence.run(&state).await;
 	let flushed = state.db.flush().await;
 	flusher.abort();
 	flushed?;
 	debug!("Server stopped");
 	Ok(result?)
+}
+
+async fn warn_about_stop_grace(state: &AppState) {
+	match routes::settings::effective_stop_timeout_secs(state).await {
+		Ok(secs) => shutdown::warn_if_exceeds_grace(&state.config, secs),
+		Err(error) => tracing::warn!(%error, "could not read the stop timeout"),
+	}
 }
 
 async fn announce_recovery(state: &AppState) {

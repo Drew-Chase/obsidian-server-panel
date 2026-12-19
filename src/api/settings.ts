@@ -18,6 +18,9 @@ export interface SettingsView {
   upnp_default_source: "env" | "panel" | null;
   stop_timeout_secs: number;
   stop_timeout_source: "env" | "panel" | null;
+  stop_grace_secs: number | null;
+  max_stop_timeout_secs: number | null;
+  stop_timeout_exceeds_grace: boolean;
   public_url: string | null;
   public_url_source: "config" | "panel" | null;
   smtp: SmtpView | null;

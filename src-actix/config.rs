@@ -37,6 +37,8 @@ pub struct Config {
 	pub upnp_default: Option<bool>,
 	/// Environment override for the graceful stop timeout. `None` defers to the settings table.
 	pub stop_timeout_secs: Option<u64>,
+	/// Seconds the host gives the panel to stop after its signal. Defaults to 90 in Docker; `0` disables the stop timeout warning.
+	pub stop_grace_secs: Option<u64>,
 	/// Where backups are stored. Pins the folder, so it cannot be changed in the panel. Relative paths start at the data dir.
 	pub backups_dir: Option<PathBuf>,
 	/// Environment override for how many days activity entries are kept. `None` defers to the settings table.
@@ -58,6 +60,7 @@ impl Default for Config {
 			trusted_proxies: Vec::new(),
 			upnp_default: None,
 			stop_timeout_secs: None,
+			stop_grace_secs: None,
 			backups_dir: None,
 			activity_retention_days: None,
 		}
@@ -184,6 +187,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_TRUSTED_PROXIES", "127.0.0.1, 10.0.0.0/8,::1");
 			jail.set_env("OBSIDIAN_UPNP_DEFAULT", "true");
 			jail.set_env("OBSIDIAN_STOP_TIMEOUT_SECS", "90");
+			jail.set_env("OBSIDIAN_STOP_GRACE_SECS", "120");
 			jail.set_env("OBSIDIAN_BACKUPS_DIR", "/srv/backups");
 			jail.set_env("OBSIDIAN_ACTIVITY_RETENTION_DAYS", "30");
 			let config = Config::load().map_err(|e| e.to_string())?;
@@ -198,6 +202,7 @@ mod tests {
 			assert!(config.trusted_proxies[1].contains(&IpAddr::from([10, 1, 2, 3])));
 			assert_eq!(config.upnp_default, Some(true));
 			assert_eq!(config.stop_timeout_secs, Some(90));
+			assert_eq!(config.stop_grace_secs, Some(120));
 			assert_eq!(config.backups_dir, Some(PathBuf::from("/srv/backups")));
 			assert_eq!(config.activity_retention_days, Some(30));
 			Ok(())
