@@ -138,13 +138,19 @@ impl Default for InstanceStatus {
 pub struct RunnerVersion {
 	pub protocol: u32,
 	pub build: Option<String>,
+	/// The server runs confined to its own folder.
+	pub sandboxed: bool,
+	/// This panel confines the servers it starts, but this one started unconfined, for example before an update.
+	pub isolation_pending: bool,
 	pub restart_suggested: bool,
 }
 
 impl RunnerVersion {
-	pub fn from_runner(info: Option<RunnerInfo>) -> Self {
-		let (protocol, build) = info.map_or((LEGACY_PROTOCOL, None), |info| (info.protocol, Some(info.build)));
-		Self { protocol, build, restart_suggested: protocol < PROTOCOL_VERSION }
+	pub fn from_runner(info: Option<RunnerInfo>, isolating: bool) -> Self {
+		let (protocol, build, sandboxed) =
+			info.map_or((LEGACY_PROTOCOL, None, false), |info| (info.protocol, Some(info.build), info.sandboxed));
+		let isolation_pending = isolating && !sandboxed;
+		Self { protocol, build, sandboxed, isolation_pending, restart_suggested: protocol < PROTOCOL_VERSION || isolation_pending }
 	}
 }
 
@@ -227,14 +233,26 @@ mod tests {
 
 	#[test]
 	fn a_runner_that_states_no_version_needs_a_restart() {
-		let legacy = RunnerVersion::from_runner(None);
-		assert_eq!(legacy, RunnerVersion { protocol: LEGACY_PROTOCOL, build: None, restart_suggested: true });
+		let legacy = RunnerVersion::from_runner(None, false);
+		assert_eq!(
+			legacy,
+			RunnerVersion { protocol: LEGACY_PROTOCOL, build: None, sandboxed: false, isolation_pending: false, restart_suggested: true }
+		);
 	}
 
 	#[test]
 	fn a_runner_on_the_current_protocol_keeps_running() {
-		let current = RunnerVersion::from_runner(Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "0.3.3".into() }));
+		let current = RunnerVersion::from_runner(Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "0.3.3".into(), sandboxed: false }), false);
 		assert!(!current.restart_suggested);
 		assert_eq!(current.build.as_deref(), Some("0.3.3"));
+	}
+
+	#[test]
+	fn an_unconfined_server_needs_a_restart_once_the_panel_isolates() {
+		let unconfined = Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "0.3.4".into(), sandboxed: false });
+		let pending = RunnerVersion::from_runner(unconfined, true);
+		assert!(pending.isolation_pending && pending.restart_suggested);
+		let confined = RunnerVersion::from_runner(Some(RunnerInfo { protocol: PROTOCOL_VERSION, build: "0.3.4".into(), sandboxed: true }), true);
+		assert!(confined.sandboxed && !confined.restart_suggested);
 	}
 }

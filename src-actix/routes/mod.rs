@@ -19,6 +19,7 @@ pub mod imports;
 pub mod instances;
 pub mod logs;
 pub mod invites;
+pub mod isolation;
 pub mod map_proxy;
 pub mod maps;
 pub mod java;
@@ -70,6 +71,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(notifications::configure)
 			.configure(java::configure)
 			.configure(system::configure)
+			.configure(isolation::configure)
 			.configure(database::configure)
 			.configure(databases::configure)
 			.configure(loaders::configure)

@@ -28,6 +28,7 @@ impl InstanceManager {
 		let mut command = vec![java, format!("-Xms{memory_min_mb}M"), format!("-Xmx{memory_max_mb}M")];
 		command.extend(args::parse(jvm_args)?);
 		command.extend(self.geyser_jvm_flag(id).await);
+		command.extend(self.tmpdir_flag(id));
 		command.extend(load_launch(&instance.directory).await.unwrap_or_default().args);
 		command.extend(args::parse(minecraft_args)?);
 		Ok(args::display(&command))

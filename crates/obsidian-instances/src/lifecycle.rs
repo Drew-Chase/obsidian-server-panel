@@ -366,7 +366,8 @@ impl InstanceManager {
 		}
 		let launch = load_launch(&instance.directory).await?;
 		let console = readiness::console_profile(instance.loader);
-		let config = match launch.program {
+		let java = launch.program.is_none();
+		let mut config = match launch.program {
 			Some(program) => RunnerConfig {
 				java: bedrock::program_path(instance, &program)?,
 				jvm_args: Vec::new(),
@@ -374,6 +375,7 @@ impl InstanceManager {
 				cwd: instance.directory.clone(),
 				env: bedrock::launch_env(&instance.directory),
 				console,
+				sandbox: None,
 			},
 			None => {
 				let runtime = self.resolve_java(instance).await?;
@@ -381,9 +383,10 @@ impl InstanceManager {
 				jvm_args.extend(self.geyser_jvm_flag(instance.id).await);
 				let mut args = launch.args;
 				args.extend(minecraft_arguments(instance));
-				RunnerConfig { java: runtime.path, jvm_args, args, cwd: instance.directory.clone(), env: BTreeMap::new(), console }
+				RunnerConfig { java: runtime.path, jvm_args, args, cwd: instance.directory.clone(), env: BTreeMap::new(), console, sandbox: None }
 			}
 		};
+		self.confine(instance, &mut config, java).await?;
 		config.save(&self.paths, instance.id).await?;
 		let mut child = obsidian_runner::spawn_detached(&self.paths, instance.id)?;
 		tokio::task::spawn_blocking(move || child.wait());
@@ -410,7 +413,7 @@ impl InstanceManager {
 					RunnerMsg::Line { text } => manager.on_line(id, text),
 					RunnerMsg::Status { state, pid, started_at, runner } => {
 						let since = (state == RunState::Crashed).then(|| manager.started_at(id)).flatten();
-						let runner = live::is_active(state).then(|| RunnerVersion::from_runner(runner));
+						let runner = live::is_active(state).then(|| RunnerVersion::from_runner(runner, manager.sandbox_applies()));
 						if let Some(runner) = runner.as_ref().filter(|runner| runner.restart_suggested && !announced) {
 							announced = true;
 							tracing::info!(instance = id, protocol = runner.protocol, build = ?runner.build, "the server runs under a runner from an older panel; restart it to update the runner");

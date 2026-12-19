@@ -730,6 +730,7 @@ fn document() -> utoipa::openapi::OpenApi {
 	let mut doc = ApiDoc::openapi();
 	doc.merge(crate::routes::provisioning::ProvisioningApi::openapi());
 	doc.merge(crate::routes::https::HttpsApi::openapi());
+	doc.merge(crate::routes::isolation::IsolationApi::openapi());
 	#[cfg(feature = "updater")]
 	doc.merge(crate::updater::UpdaterApi::openapi());
 	doc

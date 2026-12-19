@@ -104,6 +104,7 @@ async fn a_server_that_answers_pings_is_running_without_the_done_line() {
 		cwd: dir.clone(),
 		env: BTreeMap::from([(CHILD_FLAG.to_owned(), "1".to_owned()), (PORT_ENV.to_owned(), port.to_string())]),
 		console: Default::default(),
+		sandbox: None,
 	};
 	config.save(&paths, INSTANCE).await.expect("save config");
 	// SAFETY: this is the only async test in the binary and it is set before any other thread reads the variable.

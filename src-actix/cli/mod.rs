@@ -41,4 +41,6 @@ pub enum Command {
 	SetupCode,
 	/// Replace a user's password with a generated temporary one
 	ResetPassword { username: String },
+	/// Run a command confined to the given folders and ports with Landlock (Linux). The runner starts servers this way
+	SandboxExec(obsidian_sandbox::SandboxArgs),
 }

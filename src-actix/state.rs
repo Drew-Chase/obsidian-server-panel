@@ -80,6 +80,10 @@ impl AppState {
 			Arc::clone(&upnp),
 			MetricsStore::open(&paths.metrics_file()).await?,
 		));
+		if config.sandbox {
+			instances.enable_sandbox();
+		}
+		crate::routes::isolation::announce(&instances);
 		let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
 		content.set_server_activity(Arc::clone(&instances) as Arc<dyn ServerActivity>);
 		let secrets = SecretBox::load_or_create(paths.data_dir())?;

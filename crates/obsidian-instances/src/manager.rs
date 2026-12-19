@@ -46,6 +46,7 @@ pub struct InstanceManager {
 	pub(crate) installing: Arc<Mutex<HashMap<InstanceId, Option<TaskHandle>>>>,
 	pub(crate) operations: Operations,
 	pub(crate) monitor: Arc<AtomicBool>,
+	pub(crate) sandbox: Arc<AtomicBool>,
 	pub(crate) restarts: Restarts,
 	pub(crate) pre_start: Arc<OnceLock<Arc<dyn PreStartHook>>>,
 	pub(crate) on_crash: Arc<OnceLock<Arc<dyn CrashHook>>>,
@@ -80,6 +81,7 @@ impl InstanceManager {
 			installing: Arc::default(),
 			operations: Arc::default(),
 			monitor: Arc::new(AtomicBool::new(false)),
+			sandbox: Arc::new(AtomicBool::new(false)),
 			restarts: Restarts::default(),
 			pre_start: Arc::default(),
 			on_crash: Arc::default(),
@@ -387,6 +389,7 @@ impl InstanceManager {
 			tracing::warn!(%error, instance = id, "could not delete the performance history");
 		}
 		let _ = tokio::fs::remove_file(obsidian_runner::RunnerConfig::path(&self.paths, id)).await;
+		self.remove_server_tmp_dir(id).await;
 		self.remove_banner(id).await;
 		match tokio::fs::remove_dir_all(&instance.directory).await {
 			Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),

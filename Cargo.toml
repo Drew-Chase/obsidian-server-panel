@@ -60,6 +60,7 @@ obsidian-metrics = { path = "crates/obsidian-metrics" }
 obsidian-templates = { path = "crates/obsidian-templates" }
 obsidian-hosting-api = { path = "crates/obsidian-hosting-api" }
 obsidian-router = { path = "crates/obsidian-router" }
+obsidian-sandbox = { path = "crates/obsidian-sandbox" }
 
 actix-web = { version = "4.20", features = ["rustls-0_23"] }
 actix-files = "0.7"
@@ -177,6 +178,7 @@ obsidian-databases = { workspace = true }
 obsidian-worlds = { workspace = true }
 obsidian-webhooks = { workspace = true }
 obsidian-templates = { workspace = true }
+obsidian-sandbox = { workspace = true }
 actix-web = { workspace = true }
 actix-files = { workspace = true }
 actix-governor = { workspace = true }

@@ -29,6 +29,7 @@ obsidian-metrics = { workspace = true }
 obsidian-net = { workspace = true }
 obsidian-rcon = { workspace = true }
 obsidian-runner = { workspace = true }
+obsidian-sandbox = { workspace = true }
 regex = "1"
 shlex = { workspace = true }
 serde = { workspace = true }

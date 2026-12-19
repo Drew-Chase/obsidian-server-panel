@@ -80,6 +80,9 @@ pub struct Config {
 	pub https_port: Option<u16>,
 	/// The hosting platform's domain. Set on hosted panels, whose TLS the host terminates.
 	pub hosted_domain: Option<String>,
+	/// Starts servers confined to their own folder with Landlock (Linux only). `OBSIDIAN_SANDBOX=off` turns it off.
+	#[serde(deserialize_with = "deserialize_switch")]
+	pub sandbox: bool,
 }
 
 impl Default for Config {
@@ -115,6 +118,7 @@ impl Default for Config {
 			acme: None,
 			https_port: None,
 			hosted_domain: None,
+			sandbox: true,
 		}
 	}
 }
@@ -158,6 +162,26 @@ fn deserialize_port_ranges<'de, D: Deserializer<'de>>(deserializer: D) -> Result
 			.map(|(username, range)| range.parse().map(|range| (username, range)).map_err(D::Error::custom))
 			.collect(),
 		Ranges::Csv(csv) => parse_port_ranges(&csv).map_err(D::Error::custom),
+	}
+}
+
+/// Accepts a TOML boolean or the `on`/`off` words an environment variable carries.
+fn deserialize_switch<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+	#[derive(Deserialize)]
+	#[serde(untagged)]
+	enum Switch {
+		Bool(bool),
+		Number(i64),
+		Word(String),
+	}
+	match Switch::deserialize(deserializer)? {
+		Switch::Bool(on) => Ok(on),
+		Switch::Number(number) => Ok(number != 0),
+		Switch::Word(word) => match word.trim().to_ascii_lowercase().as_str() {
+			"on" | "true" | "yes" => Ok(true),
+			"off" | "false" | "no" => Ok(false),
+			_ => Err(D::Error::custom(format!("expected on or off, not {word:?}"))),
+		},
 	}
 }
 
@@ -386,6 +410,22 @@ mod tests {
 			assert_eq!(oidc.name, "Billing account");
 			assert_eq!(oidc.account_creation, obsidian_auth::AccountCreation::Automatic);
 			assert_eq!(oidc.matching, obsidian_auth::AccountMatching::ExternalId);
+			Ok(())
+		});
+	}
+
+	#[test]
+	#[allow(clippy::result_large_err)]
+	fn the_sandbox_is_on_unless_turned_off() {
+		figment::Jail::expect_with(|jail| {
+			jail.set_env("OBSIDIAN_DATA_DIR", jail.directory().display().to_string());
+			assert!(Config::load().map_err(|e| e.to_string())?.sandbox);
+			for (value, on) in [("off", false), ("OFF", false), ("false", false), ("0", false), ("on", true), ("true", true)] {
+				jail.set_env("OBSIDIAN_SANDBOX", value);
+				assert_eq!(Config::load().map_err(|e| e.to_string())?.sandbox, on, "OBSIDIAN_SANDBOX={value}");
+			}
+			jail.set_env("OBSIDIAN_SANDBOX", "maybe");
+			assert!(Config::load().is_err(), "a typo must not turn isolation off");
 			Ok(())
 		});
 	}

@@ -34,6 +34,7 @@ mod proxy;
 mod readiness;
 mod rcon_config;
 mod roster;
+mod sandbox;
 mod saves;
 mod sleep;
 pub mod settings;

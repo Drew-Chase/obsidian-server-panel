@@ -61,6 +61,7 @@ async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
 		cwd: dir.clone(),
 		env: BTreeMap::from([(CHILD_FLAG.to_owned(), "1".to_owned())]),
 		console: Default::default(),
+		sandbox: None,
 	};
 	config.save(&paths, INSTANCE).await.expect("save config");
 	// SAFETY: this is the only async test in the binary and it is set before any other thread reads the variable.
@@ -89,7 +90,13 @@ async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
 	manager.reattach_all().await.expect("reattach");
 	eventually("the runner version", async || {
 		manager.status(INSTANCE).await.expect("status").runner
-			== Some(RunnerVersion { protocol: PROTOCOL_VERSION, build: Some("test-build".into()), restart_suggested: false })
+			== Some(RunnerVersion {
+				protocol: PROTOCOL_VERSION,
+				build: Some("test-build".into()),
+				sandboxed: false,
+				isolation_pending: false,
+				restart_suggested: false,
+			})
 	})
 	.await;
 

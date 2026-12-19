@@ -92,6 +92,7 @@ pub fn main() -> Result<()> {
 			setup_logging(None)?;
 			runtime()?.block_on(cli::reset_password::run(&username))
 		}
+		Command::SandboxExec(args) => Err(obsidian_sandbox::exec(args).into()),
 	}
 }
 
