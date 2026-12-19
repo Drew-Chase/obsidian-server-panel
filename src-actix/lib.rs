@@ -147,7 +147,6 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
 	warn_about_stop_grace(&state).await;
 	let shutdown_sequence = Shutdown::default();
-	shutdown_sequence.on_signal(state.clone());
 	state.db.spawn_daily_copies();
 	state.activity.spawn_pruner();
 	announce_recovery(&state).await;
@@ -183,6 +182,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	.workers(4)
 	.bind((bind.as_str(), port))?
 	.run();
+	shutdown_sequence.on_signal(state.clone());
 	let handle = server.handle();
 	actix_web::rt::spawn(async move {
 		if shutdown.await.is_ok() {
