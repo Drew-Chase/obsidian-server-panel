@@ -56,11 +56,14 @@ async fn names_are_unique_and_held_after_a_deletion() {
 	let registry = Registry::in_memory().await.unwrap();
 	let drew = add(&registry, "drew", 1).await.unwrap();
 	assert!(matches!(add(&registry, "drew", 1).await, Err(RegistryError::SlugTaken(_))));
-	registry.delete_account(drew.id, NOW).await.unwrap();
+	registry.delete_account(drew.id, Some("obsidian-acct-1"), NOW).await.unwrap();
 	assert!(registry.ports(drew.id).await.unwrap().is_empty(), "ports go back to the pool");
 	let held = add(&registry, "drew", 1).await;
 	assert!(matches!(held, Err(RegistryError::SlugHeld(_, until)) if until == NOW + 7 * 24 * 3600));
 	assert_eq!(registry.hold("drew", NOW).await.unwrap(), Some((None, NOW + 7 * 24 * 3600)));
+	assert_eq!(registry.held_volume("drew", NOW).await.unwrap().as_deref(), Some("obsidian-acct-1"));
+	registry.forget_held_volume("drew").await.unwrap();
+	assert!(registry.held_volume("drew", NOW).await.unwrap().is_none());
 
 	let later = NOW + 7 * 24 * 3600 + 1;
 	assert_eq!(registry.prune_holds(later).await.unwrap(), 1);

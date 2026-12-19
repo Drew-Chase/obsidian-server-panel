@@ -87,17 +87,18 @@ impl Registry {
 		ensure_available(&mut tx, to, Some(id), now).await?;
 		sqlx::query("DELETE FROM slug_holds WHERE slug = ?").bind(to.as_str()).execute(&mut *tx).await?;
 		sqlx::query("UPDATE accounts SET slug = ?, updated_at = ? WHERE id = ?").bind(to.as_str()).bind(now).bind(id).execute(&mut *tx).await?;
-		hold(&mut tx, &old.slug, Some(id), now).await?;
+		hold(&mut tx, &old.slug, Some(id), None, now).await?;
 		let account = fetch_by_id(&mut tx, id).await?;
 		tx.commit().await?;
 		Ok(account)
 	}
 
 	/// Removes the account with its ports, routes and tokens, and holds its name for [`super::HOLD`].
-	pub async fn delete_account(&self, id: i64, now: i64) -> Result<()> {
+	/// A volume left on the host is noted on the hold, so a later delete can still remove it.
+	pub async fn delete_account(&self, id: i64, kept_volume: Option<&str>, now: i64) -> Result<()> {
 		let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
 		let account = fetch_by_id(&mut tx, id).await?;
-		hold(&mut tx, &account.slug, None, now).await?;
+		hold(&mut tx, &account.slug, None, kept_volume, now).await?;
 		sqlx::query("DELETE FROM accounts WHERE id = ?").bind(id).execute(&mut *tx).await?;
 		tx.commit().await?;
 		Ok(())
@@ -110,6 +111,21 @@ impl Registry {
 			.bind(now)
 			.fetch_optional(&self.pool)
 			.await?)
+	}
+
+	/// The volume a deleted account left behind, while its name is held.
+	pub async fn held_volume(&self, slug: &str, now: i64) -> Result<Option<String>> {
+		Ok(sqlx::query_scalar::<_, Option<String>>("SELECT volume FROM slug_holds WHERE slug = ? AND expires_at > ?")
+			.bind(slug)
+			.bind(now)
+			.fetch_optional(&self.pool)
+			.await?
+			.flatten())
+	}
+
+	pub async fn forget_held_volume(&self, slug: &str) -> Result<()> {
+		sqlx::query("UPDATE slug_holds SET volume = NULL WHERE slug = ?").bind(slug).execute(&self.pool).await?;
+		Ok(())
 	}
 
 	/// Fails when `slug` belongs to an account or is held for anyone but `claimant`.
@@ -154,12 +170,16 @@ async fn ensure_available(conn: &mut SqliteConnection, slug: &AccountSlug, claim
 	}
 }
 
-async fn hold(conn: &mut SqliteConnection, slug: &AccountSlug, owner: Option<i64>, now: i64) -> Result<()> {
-	sqlx::query("INSERT INTO slug_holds (slug, account_id, expires_at) VALUES (?, ?, ?) ON CONFLICT (slug) DO UPDATE SET account_id = excluded.account_id, expires_at = excluded.expires_at")
-		.bind(slug.as_str())
-		.bind(owner)
-		.bind(now.saturating_add(hold_seconds()))
-		.execute(&mut *conn)
-		.await?;
+async fn hold(conn: &mut SqliteConnection, slug: &AccountSlug, owner: Option<i64>, volume: Option<&str>, now: i64) -> Result<()> {
+	sqlx::query(
+		"INSERT INTO slug_holds (slug, account_id, volume, expires_at) VALUES (?, ?, ?, ?) \
+		 ON CONFLICT (slug) DO UPDATE SET account_id = excluded.account_id, volume = excluded.volume, expires_at = excluded.expires_at",
+	)
+	.bind(slug.as_str())
+	.bind(owner)
+	.bind(volume)
+	.bind(now.saturating_add(hold_seconds()))
+	.execute(&mut *conn)
+	.await?;
 	Ok(())
 }

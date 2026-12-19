@@ -59,6 +59,9 @@ async fn repeating_a_create_finishes_it_without_a_second_account() {
 	let (_, created) = h.host.create_account(&spec("drew", "starter")).await.unwrap();
 	assert!(!created);
 	assert!(h.runtime.take_calls().is_empty(), "an up-to-date running container is left alone");
+	h.runtime.containers.lock().unwrap().get_mut("acct-drew").unwrap().spec.image = "old-image".to_owned();
+	h.host.create_account(&spec("drew", "starter")).await.unwrap();
+	assert!(h.runtime.take_calls().is_empty(), "a repeated create never restarts a running panel");
 
 	let other_tier = h.host.create_account(&spec("drew", "pro")).await;
 	assert!(matches!(other_tier, Err(HostError::Conflict(_))));
@@ -161,6 +164,7 @@ async fn deleting_keeps_the_volume_unless_asked_and_can_be_repeated() {
 	assert!(h.runtime.volumes.lock().unwrap().contains_key("obsidian-acct-1"));
 	assert!(h.dns.named(RecordType::A, "drew.example.com").is_empty());
 	h.host.delete("drew", true).await.unwrap();
+	assert!(!h.runtime.volumes.lock().unwrap().contains_key("obsidian-acct-1"), "a repeated delete removes the volume the first one kept");
 	assert!(matches!(h.host.create_account(&spec("drew", "starter")).await, Err(HostError::Registry(RegistryError::SlugHeld(..)))));
 
 	h.host.delete("sam", true).await.unwrap();

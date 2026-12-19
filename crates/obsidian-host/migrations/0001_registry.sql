@@ -12,11 +12,13 @@ CREATE TABLE accounts
 );
 
 -- Names freed by a rename or a deletion stay blocked until expires_at. A rename's hold keeps the
--- account's id, so that account alone may take its old name back.
+-- account's id, so that account alone may take its old name back. A deletion that kept the data
+-- volume records it, so a repeated delete can still remove it.
 CREATE TABLE slug_holds
 (
     slug       TEXT PRIMARY KEY,
     account_id INTEGER DEFAULT NULL REFERENCES accounts (id) ON DELETE SET NULL,
+    volume     TEXT    DEFAULT NULL,
     expires_at INTEGER NOT NULL
 );
 

@@ -118,7 +118,8 @@ impl Host {
 					return Err(HostError::Conflict(format!("the account exists on tier \"{}\"; change it through its tier", existing.tier)));
 				}
 				let _account = self.lock(format!("id:{}", existing.id)).await;
-				self.apply(&existing, Some(&spec.admin), Recreate::IfChanged).await?;
+				let existing = self.registry.account_by_id(existing.id).await?;
+				self.apply(&existing, Some(&spec.admin), Recreate::Never).await?;
 				self.publish().await?;
 				return Ok((self.view(&existing).await?, false));
 			}
@@ -224,28 +225,38 @@ impl Host {
 	}
 
 	/// Removes the container, the volume when asked, and the account. Repeating it while the name
-	/// is held after a deletion succeeds.
+	/// is held after a deletion succeeds, and removes a volume the first deletion kept when asked.
 	pub async fn delete(&self, slug: &str, remove_volume: bool) -> HostResult<()> {
 		let account = match self.registry.account(slug).await {
 			Ok(account) => account,
-			Err(RegistryError::NotFound(name)) => {
-				return match self.registry.hold(slug, registry::now()).await? {
-					Some((None, _)) => Ok(()),
-					_ => Err(RegistryError::NotFound(name).into()),
-				};
-			}
+			Err(RegistryError::NotFound(name)) => return self.delete_again(slug, remove_volume, name).await,
 			Err(error) => return Err(error.into()),
 		};
 		let (account, _guard) = self.locked(account.slug.as_str()).await?;
 		let container = container_name(&account.slug);
 		self.runtime.stop(&container, self.settings.config.docker.stop_timeout_secs).await?;
 		self.runtime.remove(&container).await?;
+		let volume = volume_name(account.id);
 		if remove_volume {
-			self.runtime.remove_volume(&volume_name(account.id)).await?;
+			self.runtime.remove_volume(&volume).await?;
 		}
-		self.registry.delete_account(account.id, registry::now()).await?;
+		self.registry.delete_account(account.id, (!remove_volume).then_some(volume.as_str()), registry::now()).await?;
 		self.publish().await?;
 		tracing::info!(account = %account.slug, remove_volume, "account deleted");
+		Ok(())
+	}
+
+	async fn delete_again(&self, slug: &str, remove_volume: bool, missing: String) -> HostResult<()> {
+		let _name = self.lock(format!("slug:{slug}")).await;
+		let now = registry::now();
+		if !matches!(self.registry.hold(slug, now).await?, Some((None, _))) {
+			return Err(RegistryError::NotFound(missing).into());
+		}
+		if remove_volume && let Some(volume) = self.registry.held_volume(slug, now).await? {
+			self.runtime.remove_volume(&volume).await?;
+			self.registry.forget_held_volume(slug).await?;
+			tracing::info!(account = slug, volume, "removed the deleted account's volume");
+		}
 		Ok(())
 	}
 
