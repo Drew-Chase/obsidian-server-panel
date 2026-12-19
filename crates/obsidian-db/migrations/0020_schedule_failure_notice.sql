@@ -1,0 +1,1 @@
+ALTER TABLE schedules ADD COLUMN notify_on_failure INTEGER NOT NULL DEFAULT 1;

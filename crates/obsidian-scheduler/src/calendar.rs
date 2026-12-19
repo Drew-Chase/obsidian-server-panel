@@ -1,13 +1,17 @@
 use chrono::{DateTime, Datelike, Months, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
 use chrono_tz::Tz;
 
-use crate::model::{Action, IntervalUnit, Schedule, Step, Trigger};
+use crate::model::{Action, ChainCondition, IntervalUnit, Schedule, Step, Trigger};
 
 const WEEK_DAYS: u32 = 8;
 const MONTH_SEARCH: u32 = 48;
 
 pub fn describe(schedule: &Schedule) -> String {
-	let when = describe_trigger(&schedule.trigger);
+	describe_following(schedule, None)
+}
+
+pub fn describe_following(schedule: &Schedule, followed: Option<&str>) -> String {
+	let when = describe_trigger(&schedule.trigger, followed);
 	if schedule.steps.is_empty() {
 		return when;
 	}
@@ -49,9 +53,12 @@ pub fn next_after(trigger: &Trigger, tz: Tz, after: DateTime<Utc>) -> Option<Dat
 			.from_local_datetime(at)
 			.earliest()
 			.filter(|run| run.with_timezone(&Utc) > after),
-		Trigger::OnStart | Trigger::OnStop | Trigger::OnCrash | Trigger::EmptyFor { .. } | Trigger::PlayerJoined => {
-			None
-		}
+		Trigger::OnStart
+		| Trigger::OnStop
+		| Trigger::OnCrash
+		| Trigger::EmptyFor { .. }
+		| Trigger::PlayerJoined
+		| Trigger::AfterSchedule { .. } => None,
 	}
 }
 
@@ -94,7 +101,7 @@ fn monthly_next(tz: Tz, after: DateTime<Utc>, day: u32, time: NaiveTime) -> Opti
 	None
 }
 
-fn describe_trigger(trigger: &Trigger) -> String {
+fn describe_trigger(trigger: &Trigger, followed: Option<&str>) -> String {
 	match trigger {
 		Trigger::Interval { every, unit } => {
 			let unit = match unit {
@@ -115,6 +122,15 @@ fn describe_trigger(trigger: &Trigger) -> String {
 			format!("When the server has been empty for {minutes} minute{plural}")
 		}
 		Trigger::PlayerJoined => "When a player joins".into(),
+		Trigger::AfterSchedule { schedule_id, condition } => {
+			let target = followed.map_or_else(|| format!("schedule #{schedule_id}"), |name| format!("\"{name}\""));
+			let outcome = match condition {
+				ChainCondition::Finished => "finishes",
+				ChainCondition::Succeeded => "succeeds",
+				ChainCondition::Failed => "fails",
+			};
+			format!("After {target} {outcome}")
+		}
 	}
 }
 
@@ -138,6 +154,9 @@ pub(crate) fn describe_step(step: &Step) -> String {
 	}
 	if step.only_if_running {
 		text.push_str(" if running");
+	}
+	if step.continue_on_failure {
+		text.push_str(", carrying on if it fails");
 	}
 	text
 }

@@ -10,10 +10,11 @@ use sqlx::SqlitePool;
 use tokio::sync::{Notify, broadcast};
 use tokio::task::JoinHandle;
 
-use crate::ActionExecutor;
-use crate::calendar::{describe_step, next_after};
+use crate::calendar::{describe_following, describe_step, next_after};
+use crate::chain;
 use crate::events::{EventTracker, InstanceEvent};
 use crate::model::{Schedule, Step, Trigger};
+use crate::{ActionExecutor, FailureNotifier};
 use crate::store::{self, RunStatus, ScheduleRecord};
 
 const MAX_IDLE: Duration = Duration::from_secs(60);
@@ -25,6 +26,7 @@ pub struct Scheduler {
 	db: Db,
 	bus: EventBus,
 	executor: Arc<dyn ActionExecutor>,
+	notifier: Arc<dyn FailureNotifier>,
 	tz: RwLock<Tz>,
 	wake: Notify,
 	running: Mutex<HashSet<i64>>,
@@ -42,8 +44,14 @@ impl Drop for RunGuard<'_> {
 }
 
 impl Scheduler {
-	pub fn new(db: Db, bus: EventBus, executor: Arc<dyn ActionExecutor>, tz: Tz) -> Self {
-		Self { db, bus, executor, tz: RwLock::new(tz), wake: Notify::new(), running: Mutex::default() }
+	pub fn new(
+		db: Db,
+		bus: EventBus,
+		executor: Arc<dyn ActionExecutor>,
+		notifier: Arc<dyn FailureNotifier>,
+		tz: Tz,
+	) -> Self {
+		Self { db, bus, executor, notifier, tz: RwLock::new(tz), wake: Notify::new(), running: Mutex::default() }
 	}
 
 	pub fn tz(&self) -> Tz {
@@ -67,15 +75,35 @@ impl Scheduler {
 	}
 
 	pub async fn list(&self, instance: InstanceId) -> Result<Vec<ScheduleRecord>> {
-		store::list(self.pool(), instance).await
+		let mut records = store::list(self.pool(), instance).await?;
+		for record in &mut records {
+			self.label(record).await;
+		}
+		Ok(records)
 	}
 
 	pub async fn get(&self, id: i64) -> Result<ScheduleRecord> {
-		store::get(self.pool(), id).await
+		let mut record = store::get(self.pool(), id).await?;
+		self.label(&mut record).await;
+		Ok(record)
+	}
+
+	pub async fn describe(&self, schedule: &Schedule) -> String {
+		describe_following(schedule, self.followed_name(&schedule.trigger).await.as_deref())
+	}
+
+	pub async fn duplicate(&self, id: i64) -> Result<ScheduleRecord> {
+		let source = store::get(self.pool(), id).await?;
+		let siblings = store::list(self.pool(), source.instance_id).await?;
+		let mut schedule = source.schedule;
+		schedule.name = chain::copy_name(&schedule.name, siblings.iter().map(|sibling| sibling.schedule.name.as_str()));
+		schedule.enabled = false;
+		self.create(source.instance_id, schedule).await
 	}
 
 	pub async fn create(&self, instance: InstanceId, schedule: Schedule) -> Result<ScheduleRecord> {
 		schedule.validate()?;
+		chain::validate(self.pool(), instance, None, &schedule).await?;
 		let next = self.next_timestamp(&schedule, Utc::now());
 		let id = store::insert(self.pool(), instance, &schedule, next).await?;
 		self.wake();
@@ -84,6 +112,8 @@ impl Scheduler {
 
 	pub async fn update(&self, id: i64, schedule: Schedule) -> Result<ScheduleRecord> {
 		schedule.validate()?;
+		let current = store::get(self.pool(), id).await?;
+		chain::validate(self.pool(), current.instance_id, Some(id), &schedule).await?;
 		let next = self.next_timestamp(&schedule, Utc::now());
 		store::update(self.pool(), id, &schedule, next).await?;
 		self.wake();
@@ -91,7 +121,13 @@ impl Scheduler {
 	}
 
 	pub async fn delete(&self, id: i64) -> Result<()> {
+		let record = store::get(self.pool(), id).await?;
 		store::delete(self.pool(), id).await?;
+		for follower in store::enabled_for_instance(self.pool(), record.instance_id).await? {
+			if chain::follows(&follower, id) {
+				store::set_next(self.pool(), follower.id, None, false).await?;
+			}
+		}
 		self.wake();
 		Ok(())
 	}
@@ -250,51 +286,110 @@ impl Scheduler {
 		let scheduler = Arc::clone(self);
 		tokio::spawn(async move {
 			let _guard = RunGuard { scheduler: &scheduler, id: record.id };
-			scheduler.execute(&record).await;
+			let status = scheduler.execute(&record).await;
+			scheduler.start_followers(&record, status).await;
 		});
 	}
 
-	async fn execute(&self, record: &ScheduleRecord) {
+	async fn execute(&self, record: &ScheduleRecord) -> Option<RunStatus> {
 		let run = match store::start_run(self.pool(), record.id, Utc::now()).await {
 			Ok(run) => run,
 			Err(error) => {
 				tracing::error!(%error, schedule = record.id, "failed to record schedule run");
-				return;
+				return None;
 			}
 		};
 		let (status, message) = self.run_steps(record.instance_id, &record.schedule.steps).await;
 		if let Err(error) = store::finish_run(self.pool(), run, status, &message, Utc::now()).await {
 			tracing::error!(%error, schedule = record.id, "failed to finish schedule run");
 		}
+		if status == RunStatus::Failed {
+			self.notify_failure(record, run, &message).await;
+		}
+		Some(status)
+	}
+
+	async fn start_followers(self: &Arc<Self>, record: &ScheduleRecord, status: Option<RunStatus>) {
+		let Some(status) = status else { return };
+		let candidates = match store::enabled_for_instance(self.pool(), record.instance_id).await {
+			Ok(candidates) => candidates,
+			Err(error) => {
+				tracing::error!(%error, schedule = record.id, "failed to load chained schedules");
+				return;
+			}
+		};
+		for follower in candidates {
+			if let Trigger::AfterSchedule { schedule_id, condition } = follower.schedule.trigger
+				&& schedule_id == record.id
+				&& condition.matches(status)
+			{
+				self.spawn_run(follower);
+			}
+		}
+	}
+
+	async fn notify_failure(&self, record: &ScheduleRecord, run: i64, message: &str) {
+		if !record.schedule.notify_on_failure {
+			return;
+		}
+		match store::previous_run_failed(self.pool(), record.id, run).await {
+			Ok(false) => {}
+			Ok(true) => return,
+			Err(error) => tracing::warn!(%error, schedule = record.id, "could not read the previous schedule run"),
+		}
+		let (owner, instance) = match store::instance_owner(self.pool(), record.instance_id).await {
+			Ok(Some(found)) => found,
+			Ok(None) => return,
+			Err(error) => {
+				tracing::warn!(%error, schedule = record.id, "could not find who to notify about a failed schedule");
+				return;
+			}
+		};
+		let title = format!("Schedule \"{}\" failed on {instance}", record.schedule.name);
+		let body = format!("{message}. You are not notified again until it runs successfully.");
+		self.notifier.run_failed(owner, &title, &body).await;
+	}
+
+	async fn label(&self, record: &mut ScheduleRecord) {
+		if let Some(name) = self.followed_name(&record.schedule.trigger).await {
+			record.description = describe_following(&record.schedule, Some(&name));
+		}
+	}
+
+	async fn followed_name(&self, trigger: &Trigger) -> Option<String> {
+		let Trigger::AfterSchedule { schedule_id, .. } = trigger else { return None };
+		store::get(self.pool(), *schedule_id).await.ok().map(|record| record.schedule.name)
 	}
 
 	async fn run_steps(&self, instance: InstanceId, steps: &[Step]) -> (RunStatus, String) {
 		let mut log = Vec::with_capacity(steps.len());
+		let mut failed = false;
 		for step in steps {
 			let label = describe_step(step);
 			if step.delay_secs > 0 {
 				tokio::time::sleep(Duration::from_secs(step.delay_secs)).await;
 			}
-			if step.only_if_running {
-				match self.executor.is_running(instance).await {
-					Ok(true) => {}
-					Ok(false) => {
-						log.push(format!("{label}: skipped, not running"));
-						continue;
-					}
-					Err(error) => {
-						log.push(format!("{label}: {error}"));
-						return (RunStatus::Failed, log.join("; "));
+			match self.run_step(instance, step).await {
+				Ok(true) => log.push(format!("{label}: ok")),
+				Ok(false) => log.push(format!("{label}: skipped, not running")),
+				Err(error) => {
+					log.push(format!("{label}: failed ({error})"));
+					failed = true;
+					if !step.continue_on_failure {
+						break;
 					}
 				}
 			}
-			if let Err(error) = self.executor.execute(instance, step).await {
-				log.push(format!("{label}: failed ({error})"));
-				return (RunStatus::Failed, log.join("; "));
-			}
-			log.push(format!("{label}: ok"));
 		}
-		(RunStatus::Succeeded, log.join("; "))
+		(if failed { RunStatus::Failed } else { RunStatus::Succeeded }, log.join("; "))
+	}
+
+	async fn run_step(&self, instance: InstanceId, step: &Step) -> Result<bool> {
+		if step.only_if_running && !self.executor.is_running(instance).await? {
+			return Ok(false);
+		}
+		self.executor.execute(instance, step).await?;
+		Ok(true)
 	}
 }
 

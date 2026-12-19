@@ -3,14 +3,22 @@ use obsidian_common::{CommonError, Result};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::store::RunStatus;
+
 pub const MAX_NAME_LEN: usize = 64;
 const MAX_COUNTDOWN_SECS: u32 = 3600;
 const MAX_DELAY_SECS: u64 = 86_400;
+
+fn default_true() -> bool {
+	true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Schedule {
 	pub name: String,
 	pub enabled: bool,
+	#[serde(default = "default_true")]
+	pub notify_on_failure: bool,
 	pub trigger: Trigger,
 	pub steps: Vec<Step>,
 }
@@ -20,6 +28,21 @@ pub struct Schedule {
 pub enum IntervalUnit {
 	Minutes,
 	Hours,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChainCondition {
+	#[default]
+	Finished,
+	Succeeded,
+	Failed,
+}
+
+impl ChainCondition {
+	pub fn matches(self, status: RunStatus) -> bool {
+		matches!((self, status), (Self::Finished, _) | (Self::Succeeded, RunStatus::Succeeded) | (Self::Failed, RunStatus::Failed))
+	}
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -55,6 +78,11 @@ pub enum Trigger {
 		minutes: u32,
 	},
 	PlayerJoined,
+	AfterSchedule {
+		schedule_id: i64,
+		#[serde(default)]
+		condition: ChainCondition,
+	},
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -64,6 +92,8 @@ pub struct Step {
 	pub delay_secs: u64,
 	#[serde(default)]
 	pub only_if_running: bool,
+	#[serde(default)]
+	pub continue_on_failure: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

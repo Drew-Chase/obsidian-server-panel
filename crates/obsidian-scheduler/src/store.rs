@@ -60,6 +60,7 @@ struct ScheduleRow {
 	instance_id: InstanceId,
 	name: String,
 	enabled: bool,
+	notify_on_failure: bool,
 	schedule_json: String,
 	actions_json: String,
 	next_run_at: Option<i64>,
@@ -71,7 +72,13 @@ impl ScheduleRow {
 	fn into_record(self) -> Result<ScheduleRecord> {
 		let trigger: Trigger = serde_json::from_str(&self.schedule_json)?;
 		let steps: Vec<Step> = serde_json::from_str(&self.actions_json)?;
-		let schedule = Schedule { name: self.name, enabled: self.enabled, trigger, steps };
+		let schedule = Schedule {
+			name: self.name,
+			enabled: self.enabled,
+			notify_on_failure: self.notify_on_failure,
+			trigger,
+			steps,
+		};
 		Ok(ScheduleRecord {
 			id: self.id,
 			instance_id: self.instance_id,
@@ -114,7 +121,7 @@ fn from_unix(secs: i64) -> DateTime<Utc> {
 macro_rules! select {
 	($filter:literal) => {
 		concat!(
-			"SELECT id, instance_id, name, enabled, schedule_json, actions_json, next_run_at, created_at, updated_at FROM schedules",
+			"SELECT id, instance_id, name, enabled, notify_on_failure, schedule_json, actions_json, next_run_at, created_at, updated_at FROM schedules",
 			" ",
 			$filter
 		)
@@ -166,12 +173,13 @@ pub(crate) async fn insert(
 	next: Option<i64>,
 ) -> Result<i64> {
 	let result = sqlx::query(
-		"INSERT INTO schedules (instance_id, name, enabled, schedule_json, actions_json, next_run_at) \
-		 VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO schedules (instance_id, name, enabled, notify_on_failure, schedule_json, actions_json, next_run_at) \
+		 VALUES (?, ?, ?, ?, ?, ?, ?)",
 	)
 	.bind(instance)
 	.bind(schedule.name.trim())
 	.bind(schedule.enabled)
+	.bind(schedule.notify_on_failure)
 	.bind(serde_json::to_string(&schedule.trigger)?)
 	.bind(serde_json::to_string(&schedule.steps)?)
 	.bind(next)
@@ -182,11 +190,12 @@ pub(crate) async fn insert(
 
 pub(crate) async fn update(pool: &SqlitePool, id: i64, schedule: &Schedule, next: Option<i64>) -> Result<()> {
 	let result = sqlx::query(
-		"UPDATE schedules SET name = ?, enabled = ?, schedule_json = ?, actions_json = ?, next_run_at = ?, \
+		"UPDATE schedules SET name = ?, enabled = ?, notify_on_failure = ?, schedule_json = ?, actions_json = ?, next_run_at = ?, \
 		 updated_at = unixepoch() WHERE id = ?",
 	)
 	.bind(schedule.name.trim())
 	.bind(schedule.enabled)
+	.bind(schedule.notify_on_failure)
 	.bind(serde_json::to_string(&schedule.trigger)?)
 	.bind(serde_json::to_string(&schedule.steps)?)
 	.bind(next)
@@ -265,4 +274,19 @@ pub(crate) async fn runs(pool: &SqlitePool, schedule_id: i64, limit: u32) -> Res
 	.fetch_all(pool)
 	.await?;
 	Ok(rows.into_iter().map(ScheduleRun::from).collect())
+}
+
+pub(crate) async fn previous_run_failed(pool: &SqlitePool, schedule_id: i64, before_run: i64) -> Result<bool> {
+	let status: Option<String> = sqlx::query_scalar(
+		"SELECT status FROM schedule_runs WHERE schedule_id = ? AND id < ? AND status != 'running' ORDER BY id DESC LIMIT 1",
+	)
+	.bind(schedule_id)
+	.bind(before_run)
+	.fetch_optional(pool)
+	.await?;
+	Ok(status.is_some_and(|status| RunStatus::parse(&status) == RunStatus::Failed))
+}
+
+pub(crate) async fn instance_owner(pool: &SqlitePool, instance: InstanceId) -> Result<Option<(i64, String)>> {
+	Ok(sqlx::query_as("SELECT owner_id, name FROM instances WHERE id = ?").bind(instance).fetch_optional(pool).await?)
 }

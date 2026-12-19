@@ -7,15 +7,16 @@ use chrono_tz::{America::New_York, UTC};
 use obsidian_common::{EventBus, InstanceId, Paths, Result};
 use obsidian_db::Db;
 
-use crate::model::{Action, IntervalUnit, Schedule, Step, Trigger};
-use crate::{ActionExecutor, RunStatus, Scheduler, describe, next_runs_after};
+use crate::model::{Action, ChainCondition, IntervalUnit, Schedule, Step, Trigger};
+use crate::{ActionExecutor, FailureNotifier, RunStatus, Scheduler, describe, next_runs_after};
 
 fn schedule(trigger: Trigger) -> Schedule {
 	Schedule {
 		name: "test".into(),
 		enabled: true,
+		notify_on_failure: true,
 		trigger,
-		steps: vec![Step { action: Action::Backup, delay_secs: 0, only_if_running: false }],
+		steps: vec![Step { action: Action::Backup, delay_secs: 0, only_if_running: false, continue_on_failure: false }],
 	}
 }
 
@@ -113,7 +114,7 @@ async fn schedules_persist_and_record_runs() -> Result<()> {
 	.await?;
 
 	let recorder = Arc::new(Recorder::default());
-	let scheduler = Arc::new(Scheduler::new(db, EventBus::new(), recorder.clone(), UTC));
+	let scheduler = Arc::new(Scheduler::new(db, EventBus::new(), recorder.clone(), Arc::new(Notices::default()), UTC));
 	let hourly = schedule(Trigger::Interval { every: 1, unit: IntervalUnit::Hours });
 	let created = scheduler.create(1, hourly).await?;
 	assert!(created.next_run_at.is_some());
@@ -171,4 +172,199 @@ fn tracker_derives_transitions_from_status_and_stats() {
 		tracker.observe(&event("instance.4.status", json!({ "state": "crashed" }))),
 		Some((4, InstanceEvent::Crashed))
 	);
+}
+
+#[derive(Default)]
+struct Notices(Mutex<Vec<(i64, String, String)>>);
+
+#[async_trait]
+impl FailureNotifier for Notices {
+	async fn run_failed(&self, user: i64, title: &str, body: &str) {
+		self.0.lock().expect("notices lock").push((user, title.into(), body.into()));
+	}
+}
+
+#[derive(Default)]
+struct Flaky {
+	ran: Mutex<Vec<String>>,
+	fail: Mutex<bool>,
+}
+
+#[async_trait]
+impl ActionExecutor for Flaky {
+	async fn execute(&self, _instance: InstanceId, step: &Step) -> Result<()> {
+		self.ran.lock().expect("ran lock").push(format!("{:?}", step.action));
+		if matches!(step.action, Action::Stop) && *self.fail.lock().expect("fail lock") {
+			return Err(obsidian_common::CommonError::Other("boom".into()));
+		}
+		Ok(())
+	}
+
+	async fn is_running(&self, _instance: InstanceId) -> Result<bool> {
+		Ok(true)
+	}
+}
+
+struct Harness {
+	scheduler: Arc<Scheduler>,
+	executor: Arc<Flaky>,
+	notices: Arc<Notices>,
+	_dir: tempfile::TempDir,
+}
+
+async fn harness() -> Result<Harness> {
+	let dir = tempfile::tempdir()?;
+	let db = Db::open(&Paths::new(dir.path())?).await?;
+	sqlx::query("INSERT INTO users (username, password_hash) VALUES ('owner', 'hash')").execute(db.pool()).await?;
+	for id in [1, 2] {
+		sqlx::query(
+			"INSERT INTO instances (id, owner_id, name, loader, mc_version, directory) \
+			 VALUES (?, 1, 'survival', 'vanilla', '1.21.4', 'instances/x')",
+		)
+		.bind(id)
+		.execute(db.pool())
+		.await?;
+	}
+	let executor = Arc::new(Flaky::default());
+	let notices = Arc::new(Notices::default());
+	let scheduler = Arc::new(Scheduler::new(db, EventBus::new(), executor.clone(), notices.clone(), UTC));
+	Ok(Harness { scheduler, executor, notices, _dir: dir })
+}
+
+fn step(action: Action, continue_on_failure: bool) -> Step {
+	Step { action, delay_secs: 0, only_if_running: false, continue_on_failure }
+}
+
+async fn finished_runs(scheduler: &Scheduler, id: i64, count: usize) -> Vec<crate::ScheduleRun> {
+	for _ in 0..100 {
+		let runs = scheduler.runs(id, 20).await.expect("runs");
+		if runs.len() >= count && runs.iter().all(|run| run.status != RunStatus::Running) {
+			return runs;
+		}
+		tokio::time::sleep(Duration::from_millis(50)).await;
+	}
+	panic!("schedule {id} did not finish {count} runs");
+}
+
+fn chained(follows: i64, condition: ChainCondition) -> Schedule {
+	schedule(Trigger::AfterSchedule { schedule_id: follows, condition })
+}
+
+#[tokio::test]
+async fn failed_steps_stop_the_run_unless_they_continue() -> Result<()> {
+	let h = harness().await?;
+	*h.executor.fail.lock().expect("fail lock") = true;
+	let mut stopping = schedule(Trigger::OnStart);
+	stopping.steps = vec![step(Action::Stop, false), step(Action::Start, false)];
+	let strict = h.scheduler.create(1, stopping).await?;
+	h.scheduler.run_now(strict.id).await?;
+	let runs = finished_runs(&h.scheduler, strict.id, 1).await;
+	assert_eq!(runs[0].status, RunStatus::Failed);
+	assert_eq!(*h.executor.ran.lock().expect("ran lock"), ["Stop"]);
+
+	h.executor.ran.lock().expect("ran lock").clear();
+	let mut lenient = schedule(Trigger::OnStart);
+	lenient.steps = vec![step(Action::Stop, true), step(Action::Start, false)];
+	let lenient = h.scheduler.create(1, lenient).await?;
+	h.scheduler.run_now(lenient.id).await?;
+	let runs = finished_runs(&h.scheduler, lenient.id, 1).await;
+	assert_eq!(runs[0].status, RunStatus::Failed);
+	assert!(runs[0].message.contains("boom") && runs[0].message.contains("start: ok"));
+	assert_eq!(*h.executor.ran.lock().expect("ran lock"), ["Stop", "Start"]);
+	Ok(())
+}
+
+#[tokio::test]
+async fn a_schedule_starts_the_ones_that_follow_it() -> Result<()> {
+	let h = harness().await?;
+	let first = h.scheduler.create(1, schedule(Trigger::OnStart)).await?;
+	let on_success = h.scheduler.create(1, chained(first.id, ChainCondition::Succeeded)).await?;
+	let on_failure = h.scheduler.create(1, chained(first.id, ChainCondition::Failed)).await?;
+	assert_eq!(on_success.description, "After \"test\" succeeds: back up");
+	assert!(on_success.next_run_at.is_none());
+
+	h.scheduler.run_now(first.id).await?;
+	finished_runs(&h.scheduler, on_success.id, 1).await;
+	assert!(h.scheduler.runs(on_failure.id, 5).await?.is_empty());
+
+	*h.executor.fail.lock().expect("fail lock") = true;
+	let mut failing = schedule(Trigger::OnStop);
+	failing.steps = vec![step(Action::Stop, false)];
+	h.scheduler.update(first.id, failing).await?;
+	h.scheduler.run_now(first.id).await?;
+	finished_runs(&h.scheduler, on_failure.id, 1).await;
+	assert_eq!(h.scheduler.runs(on_success.id, 5).await?.len(), 1);
+	Ok(())
+}
+
+#[tokio::test]
+async fn chains_reject_loops_and_other_servers() -> Result<()> {
+	let h = harness().await?;
+	let first = h.scheduler.create(1, schedule(Trigger::OnStart)).await?;
+	let second = h.scheduler.create(1, chained(first.id, ChainCondition::Finished)).await?;
+	assert!(h.scheduler.update(first.id, chained(second.id, ChainCondition::Finished)).await.is_err());
+	assert!(h.scheduler.update(first.id, chained(first.id, ChainCondition::Finished)).await.is_err());
+	assert!(h.scheduler.create(2, chained(first.id, ChainCondition::Finished)).await.is_err());
+	assert!(h.scheduler.create(1, chained(9_999, ChainCondition::Finished)).await.is_err());
+
+	h.scheduler.delete(first.id).await?;
+	let orphan = h.scheduler.get(second.id).await?;
+	assert!(!orphan.schedule.enabled);
+	Ok(())
+}
+
+#[tokio::test]
+async fn duplicates_are_named_apart_and_start_disabled() -> Result<()> {
+	let h = harness().await?;
+	let original = h.scheduler.create(1, schedule(Trigger::Daily { time: four_am() })).await?;
+	let first = h.scheduler.duplicate(original.id).await?;
+	let second = h.scheduler.duplicate(original.id).await?;
+	assert_eq!(first.schedule.name, "test (copy)");
+	assert_eq!(second.schedule.name, "test (copy 2)");
+	assert!(!first.schedule.enabled && first.next_run_at.is_none());
+	assert_eq!(first.instance_id, 1);
+	Ok(())
+}
+
+#[test]
+fn copy_names_fit_the_name_limit() {
+	let long = "x".repeat(64);
+	let name = crate::chain::copy_name(&long, []);
+	assert_eq!(name.len(), 64);
+	assert!(name.ends_with(" (copy)"));
+}
+
+#[tokio::test]
+async fn failures_notify_the_owner_once_per_streak() -> Result<()> {
+	let h = harness().await?;
+	*h.executor.fail.lock().expect("fail lock") = true;
+	let mut failing = schedule(Trigger::OnStart);
+	failing.steps = vec![step(Action::Stop, false)];
+	let record = h.scheduler.create(1, failing.clone()).await?;
+	h.scheduler.run_now(record.id).await?;
+	finished_runs(&h.scheduler, record.id, 1).await;
+	h.scheduler.run_now(record.id).await?;
+	finished_runs(&h.scheduler, record.id, 2).await;
+	{
+		let notices = h.notices.0.lock().expect("notices lock");
+		assert_eq!(notices.len(), 1);
+		assert_eq!(notices[0].0, 1);
+		assert_eq!(notices[0].1, "Schedule \"test\" failed on survival");
+		assert!(notices[0].2.contains("boom"));
+	}
+
+	*h.executor.fail.lock().expect("fail lock") = false;
+	h.scheduler.run_now(record.id).await?;
+	finished_runs(&h.scheduler, record.id, 3).await;
+	*h.executor.fail.lock().expect("fail lock") = true;
+	h.scheduler.run_now(record.id).await?;
+	finished_runs(&h.scheduler, record.id, 4).await;
+	assert_eq!(h.notices.0.lock().expect("notices lock").len(), 2);
+
+	failing.notify_on_failure = false;
+	let quiet = h.scheduler.create(1, failing).await?;
+	h.scheduler.run_now(quiet.id).await?;
+	finished_runs(&h.scheduler, quiet.id, 1).await;
+	assert_eq!(h.notices.0.lock().expect("notices lock").len(), 2);
+	Ok(())
 }
