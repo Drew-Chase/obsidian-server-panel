@@ -43,6 +43,14 @@
     "unreachableBody": "Obsidian's API did not answer. Check that the server is running, then try again.",
     "sessionErrorTitle": "Could not load your session"
   },
+  "errorPage": {
+    "title": "Something went wrong",
+    "body": "This page failed to load. Reloading usually fixes it.",
+    "staleTitle": "Obsidian was updated",
+    "staleBody": "A newer version of the panel is available. Reloading to pick it up.",
+    "reload": "Reload",
+    "home": "Go to dashboard"
+  },
   "setup": {
     "headline": "Set up Obsidian",
     "subtitle": "Create the administrator account. You can change everything here later in Settings.",

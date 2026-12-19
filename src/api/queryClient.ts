@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError } from "./client";
+import { ApiError, onUnauthorized } from "./client";
+import { currentUserKey } from "./session";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,3 +12,5 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+onUnauthorized(() => void queryClient.invalidateQueries({ queryKey: currentUserKey }));

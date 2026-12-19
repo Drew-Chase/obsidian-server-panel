@@ -43,6 +43,14 @@
     "unreachableBody": "La API de Obsidian no respondió. Comprueba que el servidor esté en marcha e inténtalo de nuevo.",
     "sessionErrorTitle": "No se pudo cargar tu sesión"
   },
+  "errorPage": {
+    "title": "Algo salió mal",
+    "body": "No se pudo cargar esta página. Recargar suele solucionarlo.",
+    "staleTitle": "Obsidian se actualizó",
+    "staleBody": "Hay una versión más reciente del panel. Recargando para usarla.",
+    "reload": "Recargar",
+    "home": "Ir al panel"
+  },
   "setup": {
     "headline": "Configurar Obsidian",
     "subtitle": "Crea la cuenta de administrador. Puedes cambiar todo esto más tarde en Ajustes.",

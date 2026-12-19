@@ -65,7 +65,7 @@ export function AuthGate() {
 
   if (me.isPending) return <Splash />;
   if (me.error instanceof ApiError && me.error.status === 401) {
-    return <Navigate to="/login" replace state={{ from: pathname }} />;
+    return <Navigate to="/login" replace state={{ from: pathname + location.search + location.hash }} />;
   }
   if (me.isError && !me.data) {
     return (

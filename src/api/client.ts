@@ -8,6 +8,12 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | undefined;
+
+export function onUnauthorized(handler: () => void) {
+  unauthorizedHandler = handler;
+}
+
 export const BASE = "/api/v1";
 const CSRF_COOKIE = "obsidian_csrf";
 export const CSRF_HEADER = "X-CSRF-Token";
@@ -43,6 +49,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
+  if (res.status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
   if (!res.ok) throw new ApiError(res.status, messageFrom(text, res.statusText || `HTTP ${res.status}`));
   return parseBody<T>(text);
 }
