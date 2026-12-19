@@ -61,7 +61,7 @@ impl AuthService {
 			return Ok(TokenLookup::Refused);
 		}
 		let address = ip.map(|ip| ip.to_canonical().to_string());
-		if touch && (row.stale || row.last_used_ip != address) {
+		if touch && (row.stale || (address.is_some() && row.last_used_ip != address)) {
 			sqlx::query("UPDATE api_tokens SET last_used_at = unixepoch(), last_used_ip = coalesce(?, last_used_ip) WHERE id = ?")
 				.bind(&address)
 				.bind(row.token_id)
