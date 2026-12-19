@@ -1,4 +1,5 @@
 pub mod crud;
+pub mod history;
 pub mod dto;
 pub mod launch;
 pub mod media;
@@ -24,6 +25,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(power::send_command)
 		.service(power::console)
 		.service(power::stats)
+		.service(history::stats_history)
 		.service(properties::get_properties)
 		.service(properties::set_properties)
 		.service(media::upload_icon)

@@ -19,6 +19,7 @@ use crate::error::ApiResult;
 use crate::routes::auth::support::normalize_public_url;
 use crate::routes::java::TaskStarted;
 use crate::shutdown;
+use crate::routes::metrics::{self, METRICS_ENABLED_KEY};
 use crate::state::AppState;
 
 pub const TIMEZONE_KEY: &str = "timezone";
@@ -72,6 +73,10 @@ pub struct SettingsView {
 	pub two_factor_policy: TwoFactorPolicy,
 	/// `env` when `OBSIDIAN_TWO_FACTOR` or the config file pins it read-only, `panel` when stored in the panel.
 	pub two_factor_policy_source: Option<String>,
+	/// Whether `/api/v1/metrics` answers Prometheus scrapes.
+	pub metrics_enabled: bool,
+	/// `env` when `OBSIDIAN_METRICS_ENABLED` or the config file pins it read-only, `panel` when stored in the panel.
+	pub metrics_enabled_source: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -89,6 +94,8 @@ pub struct SettingsUpdate {
 	pub activity_retention_days: Option<u32>,
 	/// Requiring two-factor needs it on your own account first. Ignored when the environment sets it.
 	pub two_factor_policy: Option<TwoFactorPolicy>,
+	/// Turns the Prometheus endpoint on or off. Ignored when the environment sets it.
+	pub metrics_enabled: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -156,6 +163,9 @@ pub async fn seed_from_config(state: &AppState) -> ApiResult<()> {
 	if let Some(policy) = state.config.two_factor {
 		state.auth.set_two_factor_policy(None, policy).await?;
 	}
+	if let Some(enabled) = state.config.metrics_enabled {
+		state.auth.set_setting(METRICS_ENABLED_KEY, bool_value(enabled)).await?;
+	}
 	Ok(())
 }
 
@@ -221,6 +231,10 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 	let stored_policy = state.auth.setting(obsidian_auth::TWO_FACTOR_POLICY_KEY).await?;
 	let two_factor_policy_source = source(state.config.two_factor.is_some(), stored_policy.is_some());
 	let two_factor_policy = state.auth.two_factor_policy().await?;
+	let metrics_enabled_source = source(
+		state.config.metrics_enabled.is_some(),
+		state.auth.setting(METRICS_ENABLED_KEY).await?.is_some(),
+	);
 	let public_url = state.public_url.get();
 	let public_url_source = match (&state.config.public_url, &public_url) {
 		(Some(_), _) => Some("config".to_owned()),
@@ -247,6 +261,8 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		activity_retention_source,
 		two_factor_policy,
 		two_factor_policy_source,
+		metrics_enabled: metrics::enabled(state).await?,
+		metrics_enabled_source,
 	})
 }
 
@@ -306,6 +322,9 @@ pub async fn update_settings(
 	}
 	if stop_timeout_secs.is_some() {
 		shutdown::warn_if_exceeds_grace(&state.config, effective_stop_timeout_secs(&state).await?);
+	}
+	if let Some(enabled) = body.metrics_enabled.filter(|_| state.config.metrics_enabled.is_none()) {
+		state.auth.set_setting(METRICS_ENABLED_KEY, bool_value(enabled)).await?;
 	}
 	match body.public_url.as_deref().map(str::trim) {
 		Some("") => state.public_url.save(&state.auth, None).await?,

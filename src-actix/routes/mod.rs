@@ -23,6 +23,7 @@ pub mod java;
 pub mod system;
 pub mod loaders;
 pub mod members;
+pub mod metrics;
 pub mod migration;
 pub mod modpacks;
 pub mod serverpack;
@@ -82,6 +83,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(members::configure)
 			.configure(activity::configure)
 			.configure(tasks::configure)
+			.configure(metrics::configure)
 			.configure(optional_routes)
 			.service(crate::ws::socket)
 			.default_service(web::to(not_found)),

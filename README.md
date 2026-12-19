@@ -446,6 +446,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_DATABASE_LIMIT`   | `2`        | How many databases each server may have. Administrators can still set a different limit per server. Overrides the panel setting. |
 | `OBSIDIAN_TWO_FACTOR`        | *unset*    | Who must use an authenticator app: `optional`, `required` (everyone sets one up) or `every_login` (everyone sets one up and enters a code at every sign-in, even from a trusted address). Overrides the panel setting on every boot. |
 | `OBSIDIAN_PORT_RANGES`       | *unset*    | Port ranges per username, for example `alice=30000-30019,bob=30020-30039`. Each user's servers and web maps get ports only from their range, other users stay out of it, and servers outside it are moved in on boot. A range set here can't be changed in the UI; without one, admins set ranges in the user dialog. Allow each range in the host firewall. In `config.toml` use a `[port_ranges]` table such as `alice = "30000-30019"`. |
+| `OBSIDIAN_METRICS_ENABLED`   | *unset*    | `true` or `false`: whether `/api/v1/metrics` answers Prometheus scrapes. Overrides the panel setting on every boot. See [Metrics](#metrics). |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |
@@ -491,6 +492,7 @@ timezone = "Europe/Berlin"
 trusted_proxies = ["127.0.0.1", "10.0.0.0/8"]
 upnp_default = false
 stop_timeout_secs = 30
+metrics_enabled = false
 
 [smtp]
 host = "smtp.example.com"
@@ -566,6 +568,7 @@ sudo ufw deny 25600:25699/tcp
 | `java/`         | Downloaded Java runtimes                                       |
 | `cache/`        | Cached server jars and downloads                               |
 | `runners/`      | Runner pidfiles and IPC endpoints                              |
+| `metrics.db`    | Performance history of every server, kept on disk              |
 | `logs/`         | Panel and runner logs                                          |
 
 The database lives in memory and is written to `obsidian.db` every 30 seconds
@@ -784,6 +787,28 @@ Release binaries are built for Windows and Linux on `x86_64`, Linux on
 
 Create personal API tokens under your account settings. A token can do only
 what its creator can do.
+
+### Metrics
+
+Each server's CPU, memory, players and tick rate are kept for 90 days: every
+minute for 2 days, every 10 minutes for 14 days, then hourly. The Console tab
+shows them under **History**, and `/api/v1/instances/{id}/stats/history`
+returns them.
+
+For Prometheus, turn on the metrics endpoint in **Settings → General** or with
+`OBSIDIAN_METRICS_ENABLED=true`. It serves `/api/v1/metrics` in the
+OpenMetrics format, with the servers the token's owner can read the console
+of:
+
+```yaml
+scrape_configs:
+  - job_name: obsidian
+    metrics_path: /api/v1/metrics
+    authorization:
+      credentials: <api token>
+    static_configs:
+      - targets: ["panel.example.com:1421"]
+```
 
 ## Building from source
 

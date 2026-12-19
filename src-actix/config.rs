@@ -55,6 +55,8 @@ pub struct Config {
 	/// `OBSIDIAN_PORT_RANGES` provides. They win over the ranges set in the panel.
 	#[serde(skip_serializing, deserialize_with = "deserialize_port_ranges")]
 	pub port_ranges: Vec<(String, PortRange)>,
+	/// Environment override for the Prometheus endpoint toggle. `None` defers to the settings table.
+	pub metrics_enabled: Option<bool>,
 }
 
 impl Default for Config {
@@ -79,6 +81,7 @@ impl Default for Config {
 			database_limit: None,
 			two_factor: None,
 			port_ranges: Vec::new(),
+			metrics_enabled: None,
 		}
 	}
 }
@@ -226,6 +229,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_DATABASE_LIMIT", "4");
 			jail.set_env("OBSIDIAN_TWO_FACTOR", "every_login");
 			jail.set_env("OBSIDIAN_PORT_RANGES", "alice=30000-30019,bob=30020");
+			jail.set_env("OBSIDIAN_METRICS_ENABLED", "true");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -246,6 +250,7 @@ mod tests {
 			assert_eq!(config.two_factor, Some(TwoFactorPolicy::EveryLogin));
 			assert_eq!(config.port_ranges.len(), 2);
 			assert_eq!(config.port_ranges[1], ("bob".to_owned(), PortRange { start: 30020, end: 30020 }));
+			assert_eq!(config.metrics_enabled, Some(true));
 			Ok(())
 		});
 	}

@@ -175,8 +175,8 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 			.app_data(data.clone())
 			.app_data(json_config(JSON_BODY_LIMIT))
 			.wrap(middleware::from_fn(csrf::verify_origin))
-			// Map proxy paths carry a one-hour token, so they stay out of the access log.
-			.wrap(middleware::Logger::default().exclude_regex(r"/map/[^/]+/t/"))
+			// Map proxy paths carry a one-hour token, and Prometheus scrapes would flood the log, so both stay out of it.
+			.wrap(middleware::Logger::default().exclude_regex(r"/map/[^/]+/t/").exclude("/api/v1/metrics"))
 			.wrap(middleware::from_fn(security_headers::apply))
 			.configure(routes::configure)
 			.configure(openapi::configure)
