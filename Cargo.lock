@@ -4515,7 +4515,6 @@ dependencies = [
  "dirs 7.0.0",
  "figment",
  "flate2",
- "fs4",
  "futures-util",
  "include_dir",
  "ipnet",

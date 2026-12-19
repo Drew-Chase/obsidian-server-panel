@@ -166,7 +166,6 @@ chrono = { workspace = true }
 clap = { workspace = true }
 color-eyre = { workspace = true }
 figment = { workspace = true }
-fs4 = "1"
 include_dir = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -198,7 +197,6 @@ windows-service = { workspace = true, optional = true }
 
 [dev-dependencies]
 figment = { workspace = true, features = ["test"] }
-fs4 = "1"
 
 [build-dependencies]
 chrono = { workspace = true }
