@@ -39,8 +39,8 @@ pub async fn send_email_verification(state: &AppState, to: &str, code: &str) -> 
 	);
 	send(state, to, &format!("Confirm your {APP_NAME} email address"), &body).await
 }
-pub async fn send_password_reset(state: &AppState, to: &str, link: &str) -> MailResult<()> {
 
+pub async fn send_password_reset(state: &AppState, to: &str, link: &str) -> MailResult<()> {
 	let body = format!(
 		"Use this link to choose a new {APP_NAME} password. It expires in one hour and works once:\n\n{link}\n\n\
 		 If you did not ask for a reset, ignore this email."
