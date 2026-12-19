@@ -11,7 +11,7 @@ use tokio::sync::Mutex;
 use crate::detect::detect;
 use crate::piston;
 use crate::probe::{Probe, probe};
-use crate::runtime::{AvailableJava, JavaRequirement, JavaRow, JavaRuntime, JavaSource};
+use crate::runtime::{AvailableJava, JavaRequirement, JavaRow, JavaRuntime, JavaSource, major_of_version};
 use crate::is_component;
 
 const REQUIREMENT_TTL: Duration = Duration::from_secs(60 * 60);
@@ -62,6 +62,23 @@ impl JavaManager {
 
 	pub async fn requirement(&self, mc_version: &str) -> Result<JavaRequirement> {
 		self.requirement_for_mc(mc_version).await
+	}
+
+	pub async fn major_for(&self, runtime_id: Option<i64>, component: Option<&str>, mc_version: &str) -> Result<u8> {
+		if let Some(id) = runtime_id {
+			let runtime = self.list().await?.into_iter().find(|runtime| runtime.id == id);
+			return runtime
+				.ok_or_else(|| CommonError::NotFound(format!("java runtime {id}")))?
+				.major()
+				.ok_or_else(|| CommonError::Other(format!("java runtime {id} has an unreadable version")));
+		}
+		if let Some(component) = component
+			&& let Ok(available) = self.available().await
+			&& let Some(major) = available.iter().find(|java| java.component == component).and_then(|java| major_of_version(&java.version))
+		{
+			return Ok(major);
+		}
+		Ok(self.requirement_for_mc(mc_version).await?.major_version)
 	}
 
 	pub async fn runtime_for_component(&self, component: &str) -> Result<JavaRuntime> {

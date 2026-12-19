@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use actix_web::{HttpResponse, delete, get, post, web};
 use obsidian_common::CommonError;
-use obsidian_java::{AvailableJava, JavaRequirement, JavaRuntime, is_component};
+use obsidian_java::{AvailableJava, JavaRequirement, JavaRuntime, PresetSuggestion, is_component, startup_presets};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -13,6 +13,14 @@ use crate::state::AppState;
 #[derive(Debug, Deserialize, IntoParams)]
 pub struct RequirementQuery {
 	pub mc_version: String,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct PresetQuery {
+	pub memory_max_mb: u32,
+	pub runtime_id: Option<i64>,
+	pub component: Option<String>,
+	pub mc_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -50,6 +58,31 @@ pub async fn requirement(
 	query: web::Query<RequirementQuery>,
 ) -> ApiResult<HttpResponse> {
 	Ok(HttpResponse::Ok().json(state.java.requirement(&query.mc_version).await?))
+}
+
+#[utoipa::path(
+	get,
+	path = "/api/v1/java/startup-presets",
+	tag = "java",
+	params(PresetQuery),
+	responses(
+		(status = 200, description = "JVM flag presets for the Java version and heap size", body = Vec<PresetSuggestion>),
+		(status = 400, description = "Neither a runtime, a component nor a Minecraft version was given")
+	)
+)]
+#[get("/java/startup-presets")]
+pub async fn startup_preset_list(
+	_user: AuthUser,
+	state: web::Data<AppState>,
+	query: web::Query<PresetQuery>,
+) -> ApiResult<HttpResponse> {
+	let query = query.into_inner();
+	let mc_version = query.mc_version.as_deref().map(str::trim).unwrap_or_default();
+	if query.runtime_id.is_none() && query.component.is_none() && mc_version.is_empty() {
+		return Err(CommonError::Invalid("give a runtime_id, a component or an mc_version".into()).into());
+	}
+	let major = state.java.major_for(query.runtime_id, query.component.as_deref(), mc_version).await?;
+	Ok(HttpResponse::Ok().json(startup_presets(major, query.memory_max_mb)))
 }
 
 #[utoipa::path(
@@ -129,6 +162,7 @@ pub async fn remove_runtime(
 pub fn configure(cfg: &mut web::ServiceConfig) {
 	cfg.service(list_runtimes)
 		.service(requirement)
+		.service(startup_preset_list)
 		.service(available_runtimes)
 		.service(install_runtime)
 		.service(detect_runtimes)

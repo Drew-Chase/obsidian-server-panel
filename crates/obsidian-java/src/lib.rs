@@ -1,12 +1,16 @@
+mod advice;
 mod detect;
 mod manager;
 mod piston;
+mod presets;
 mod probe;
 mod runtime;
 mod temurin;
 
+pub use advice::{AdviceSeverity, MemoryAdvice, MemoryPlan, assess as assess_memory};
 pub use manager::JavaManager;
-pub use runtime::{AvailableJava, JavaRequirement, JavaRuntime, JavaSource};
+pub use presets::{PresetSuggestion, StartupPreset, suggestions as startup_presets};
+pub use runtime::{AvailableJava, JavaRequirement, JavaRuntime, JavaSource, major_of_version};
 
 pub const COMPONENTS: [&str; 7] = [
 	"java-runtime-alpha",

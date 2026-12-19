@@ -82,3 +82,29 @@ pub struct AvailableJava {
 	pub version: String,
 	pub installed: bool,
 }
+
+pub fn major_of_version(version: &str) -> Option<u8> {
+	let mut numbers = version.split(|ch: char| !ch.is_ascii_digit()).filter(|part| !part.is_empty());
+	let first: u8 = numbers.next()?.parse().ok()?;
+	if first == 1 { numbers.next()?.parse().ok() } else { Some(first) }
+}
+
+impl JavaRuntime {
+	pub fn major(&self) -> Option<u8> {
+		major_of_version(&self.version)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::major_of_version;
+
+	#[test]
+	fn reads_the_major_from_both_version_schemes() {
+		assert_eq!(major_of_version("1.8.0_392"), Some(8));
+		assert_eq!(major_of_version("17.0.2"), Some(17));
+		assert_eq!(major_of_version("21"), Some(21));
+		assert_eq!(major_of_version("25-ea"), Some(25));
+		assert_eq!(major_of_version("garbage"), None);
+	}
+}
