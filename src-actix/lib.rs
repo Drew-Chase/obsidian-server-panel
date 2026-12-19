@@ -27,7 +27,7 @@ mod tray;
 mod updater;
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use actix_web::{App, HttpResponse, HttpServer, middleware, web};
@@ -47,6 +47,7 @@ use crate::sftp_supervisor::SftpSupervisor;
 use crate::state::AppState;
 
 pub static DEBUG: bool = cfg!(debug_assertions);
+const EMBEDDED_UI_VAR: &str = "OBSIDIAN_EMBEDDED_UI";
 const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 const JSON_BODY_LIMIT: usize = 2 * 1024 * 1024;
 const LOGS_DIR: &str = "logs";
@@ -123,6 +124,12 @@ fn panel_url(config: &Config) -> String {
 	format!("http://{host}:{}", config.port)
 }
 
+/// Debug builds proxy the page to Vite, unless `OBSIDIAN_EMBEDDED_UI` asks for the built UI, as the browser tests do.
+pub(crate) fn serves_vite() -> bool {
+	static VITE: LazyLock<bool> = LazyLock::new(|| DEBUG && std::env::var_os(EMBEDDED_UI_VAR).is_none());
+	*VITE
+}
+
 fn serve_blocking(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	actix_web::rt::System::new().block_on(serve(config, shutdown))
 }
@@ -182,7 +189,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 		if DEBUG { "development" } else { "production" },
 	);
 	announce_setup(&state).await?;
-	let vite = DEBUG
+	let vite = serves_vite()
 		.then(start_vite_server)
 		.and_then(|started| started.inspect_err(|error| tracing::error!(%error, "failed to start vite")).ok());
 

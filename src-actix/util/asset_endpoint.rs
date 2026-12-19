@@ -5,7 +5,7 @@ use actix_web::{App, Error, HttpRequest, HttpResponse, web};
 use include_dir::{Dir, include_dir};
 use vite_actix::vite_app_factory::ViteAppFactory;
 
-use crate::DEBUG;
+use crate::serves_vite;
 
 static WWWROOT: Dir = include_dir!("target/wwwroot");
 const IMMUTABLE_MAX_AGE: u32 = 31_536_000;
@@ -59,7 +59,7 @@ where
 	T: ServiceFactory<ServiceRequest, Config = (), Error = Error, InitError = ()>,
 {
 	fn configure_frontend_routes(self) -> Self {
-		if DEBUG {
+		if serves_vite() {
 			return self.configure_vite();
 		}
 		self.route("/assets/{file:.*}", web::get().to(asset))
