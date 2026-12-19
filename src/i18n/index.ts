@@ -15,7 +15,7 @@ export const LANGUAGES = [
 
 export const LANGUAGE_PICKER_ENABLED = false;
 
-const RESOURCES: Record<string, { translation: Record<string, unknown> }> = {
+const RESOURCES = {
   en: { translation: en },
   es: { translation: es },
   de: { translation: de },
@@ -28,23 +28,21 @@ i18n.on("languageChanged", (language) => {
   document.documentElement.lang = language;
 });
 
-void i18n
-  .use(LanguageDetector)
-  .use(initReactI18next)
-  .init({
-    resources: Object.fromEntries(
-      ENABLED_LANGUAGES.map(({ code }) => [code, RESOURCES[code]]),
-    ),
-    supportedLngs: ENABLED_LANGUAGES.map((language) => language.code),
-    lng: LANGUAGE_PICKER_ENABLED ? undefined : ENABLED_LANGUAGES[0].code,
-    fallbackLng: "en",
-    load: "languageOnly",
-    interpolation: { escapeValue: false },
-    detection: {
-      order: ["localStorage", "navigator"],
-      lookupLocalStorage: "obsidian.language",
-      caches: ["localStorage"],
-    },
-  });
+// Without the picker the detector stays off, so a saved choice in localStorage is neither applied nor overwritten.
+if (LANGUAGE_PICKER_ENABLED) i18n.use(LanguageDetector);
+
+void i18n.use(initReactI18next).init({
+  resources: Object.fromEntries(ENABLED_LANGUAGES.map(({ code }) => [code, RESOURCES[code]])),
+  supportedLngs: ENABLED_LANGUAGES.map((language) => language.code),
+  lng: LANGUAGE_PICKER_ENABLED ? undefined : "en",
+  fallbackLng: "en",
+  load: "languageOnly",
+  interpolation: { escapeValue: false },
+  detection: {
+    order: ["localStorage", "navigator"],
+    lookupLocalStorage: "obsidian.language",
+    caches: ["localStorage"],
+  },
+});
 
 export default i18n;
