@@ -1,9 +1,10 @@
 import { Radio, RadioGroup, cn } from "@heroui/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useSettings, useUpdateSettings, type SettingsView } from "../../api/settings";
-import { useCurrentUser } from "../../api/session";
+import { currentUserKey, useCurrentUser } from "../../api/session";
 import type { TwoFactorPolicy } from "../../api/types";
 import { Panel } from "../../components/ui/Panel";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
@@ -40,6 +41,7 @@ export function SecuritySettings() {
 
 function SecurityForm({ settings }: { settings: SettingsView }) {
   const update = useUpdateSettings();
+  const queryClient = useQueryClient();
   const me = useCurrentUser();
   const [policy, setPolicy] = useState(settings.two_factor_policy);
   const [saved, setSaved] = useState(false);
@@ -54,7 +56,10 @@ function SecurityForm({ settings }: { settings: SettingsView }) {
     update.mutate(
       { two_factor_policy: policy },
       {
-        onSuccess: () => setSaved(true),
+        onSuccess: () => {
+          setSaved(true);
+          void queryClient.invalidateQueries({ queryKey: currentUserKey });
+        },
         onError: (err) => setError(errorMessage(err)),
       },
     );
