@@ -3,7 +3,7 @@
 ignore = [
 	# cookie 0.16 comes with actix-web 4. Only private (encrypted) cookies are affected, and the panel sets plain ones.
 	"RUSTSEC-2026-0594",
-	# h2 0.3 comes with actix-web 4. The panel listens with HTTP/1.1 only, so its HTTP/2 code never runs.
+	# h2 0.3 comes with actix-http 3, whose newest release (3.23) still uses it, and only 0.4.16 is patched. Plain HTTP and hosted panels (the host agent proxies with HTTP/1.1) never run HTTP/2. Built-in HTTPS does, because Actix always offers h2 over TLS; the flaw lets a client grow memory with empty DATA frames, a low-severity denial of service.
 	"RUSTSEC-2026-0258",
 	# curve25519-dalek 4 is only an optional entry in the lockfile. The version that is compiled is fixed.
 	"RUSTSEC-2026-0620",
