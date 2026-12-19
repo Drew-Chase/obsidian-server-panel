@@ -7,7 +7,7 @@ use obsidian_common::{CommonError, InstanceId, UserId};
 use super::access::{Access, load};
 use super::model::{AddMemberRequest, MemberView, UpdateMemberRequest};
 use super::store::{self, MemberRow};
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, refuse_limited_token};
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -215,7 +215,9 @@ pub async fn remove_member(
 	let access = load(&state, &user, instance).await?;
 	reject_owner(&access, target)?;
 	let leaving = target == user.id;
-	if !leaving {
+	if leaving {
+		refuse_limited_token(&user, "leave a server")?;
+	} else {
 		access.require(Permission::MEMBERS_MANAGE)?;
 	}
 	let current = store::member(pool, instance, target)

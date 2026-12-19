@@ -501,7 +501,8 @@ Examples of what to record:
   - `src-actix/auth/scope.rs` refuses a limited token on every route except
     `/api/v1/instances/{…}`, `/api/v1/schedules/{…}` and a few GET lists,
     so new routes are closed to it by default. Owner-only actions with no
-    permission bit (delete, transfer) call `refuse_limited_token`.
+    permission bit (delete, transfer, leaving a server) call
+    `refuse_limited_token`.
   - IP limits are checked on every request (`Credential::ApiToken` carries the
     client IP) and at SFTP login. Any new path that turns a token into a user
     must go through `lookup_api_token`, or limits and address checks are lost.
