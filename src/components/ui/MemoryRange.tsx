@@ -23,8 +23,9 @@ function formatGb(mb: number): string {
 
 export function MemoryRange({ limits, min, max, onChange, isDisabled, step = 256 }: MemoryRangeProps) {
   const total = limits.total_mb;
+  const ceiling = limits.heap_limit_mb !== null && limits.heap_limit_mb < limits.usable_mb ? limits.heap_limit_mb : null;
   const greenEnd = pct(limits.recommended_mb, total);
-  const yellowEnd = pct(limits.usable_mb, total);
+  const yellowEnd = pct(ceiling ?? limits.usable_mb, total);
   const zones = `linear-gradient(90deg,
     var(--success) 0%, var(--success) ${greenEnd}%,
     var(--warning) ${greenEnd}%, var(--warning) ${yellowEnd}%,
@@ -63,11 +64,16 @@ export function MemoryRange({ limits, min, max, onChange, isDisabled, step = 256
         <span className="flex flex-wrap items-center gap-3">
           <Legend className="bg-success" label={`Recommended ≤ ${formatGb(limits.recommended_mb)}`} />
           <Legend className="bg-warning" label="Above recommended" />
-          <Legend className="bg-danger" label={`Above usable ${formatGb(limits.usable_mb)}`} />
+          <Legend
+            className="bg-danger"
+            label={ceiling === null ? `Above usable ${formatGb(limits.usable_mb)}` : `Above your limit of ${formatGb(ceiling)}`}
+          />
         </span>
       </div>
       <p className="text-xs text-ink-4">
         Host has {formatGb(total)}; {formatGb(total - limits.usable_mb)} is kept for the OS and the panel.
+        {limits.heap_limit_mb !== null &&
+          ` Your memory limit is ${formatGb(limits.heap_limit_mb)}: no server may have more, and running servers share it.`}
       </p>
     </div>
   );

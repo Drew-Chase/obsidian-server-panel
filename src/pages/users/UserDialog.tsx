@@ -13,8 +13,12 @@ import { errorMessage } from "../account/errorMessage";
 import { formatRange, parseRange, sameRange, useSetPortRange, useUserPorts, type PortMove } from "../../api/ports";
 import { PortMoves, PortRangeField } from "./PortRangeField";
 import { SuspendAccount } from "./SuspendAccount";
+import { useSetUserLimits, useUserLimits, useVisibility, type ResourceLimits } from "../../api/hosting";
+import { parseResourceLimits, sameLimits, toResourceDraft } from "../../components/hosting/limits";
+import { ResourceLimitFields } from "../../components/hosting/ResourceLimitFields";
 
 const UNLIMITED: BackupLimits = { max_count: null, max_bytes: null };
+const NO_LIMITS: ResourceLimits = { memory_limit_mb: null, disk_limit_gb: null };
 
 interface UserDialogProps {
   state: UseOverlayStateReturn;
@@ -42,19 +46,21 @@ export function UserDialog({ state, user }: UserDialogProps) {
 
 function UserFormLoader({ user, onClose }: { user: UserProfile | null; onClose: () => void }) {
   const quota = useUserBackupQuota(user?.id);
-  if (!user) return <UserForm user={null} backupLimits={UNLIMITED} onClose={onClose} />;
-  if (!quota.data) {
+  const limits = useUserLimits(user?.id);
+  if (!user) return <UserForm user={null} backupLimits={UNLIMITED} resourceLimits={NO_LIMITS} onClose={onClose} />;
+  if (!quota.data || !limits.data) {
+    const failure = quota.error ?? limits.error;
     return (
       <Modal.Body>
-        {quota.isError ? (
-          <p className="text-sm text-rose">{quota.error.message}</p>
+        {failure ? (
+          <p className="text-sm text-rose">{failure.message}</p>
         ) : (
           <div className="h-40 animate-shimmer rounded-control bg-raised" />
         )}
       </Modal.Body>
     );
   }
-  return <UserForm user={user} backupLimits={quota.data.limits} onClose={onClose} />;
+  return <UserForm user={user} backupLimits={quota.data.limits} resourceLimits={limits.data} onClose={onClose} />;
 }
 
 function parseLimit(value: string): number | undefined | null {
@@ -67,29 +73,33 @@ function parseLimit(value: string): number | undefined | null {
 interface UserFormProps {
   user: UserProfile | null;
   backupLimits: BackupLimits;
+  resourceLimits: ResourceLimits;
   onClose: () => void;
 }
 
-function UserForm({ user, backupLimits, onClose }: UserFormProps) {
+function UserForm({ user, backupLimits, resourceLimits, onClose }: UserFormProps) {
+  const { portRanges } = useVisibility();
   const create = useCreateUser();
   const update = useUpdateUser();
   const remove = useDeleteUser();
   const setUserPassword = useSetUserPassword();
   const setPortRange = useSetPortRange();
-  const ports = useUserPorts(user?.id ?? null);
+  const ports = useUserPorts(portRanges ? (user?.id ?? null) : null);
   const saveBackupLimits = useSaveUserBackupLimits();
+  const saveResourceLimits = useSetUserLimits();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(user?.is_admin ?? false);
   const [limit, setLimit] = useState(user ? String(user.instance_limit) : "");
   const [backups, setBackups] = useState(() => toLimitsDraft(backupLimits));
+  const [resources, setResources] = useState(() => toResourceDraft(resourceLimits));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [rangeText, setRangeText] = useState<string | null>(null);
   const [moved, setMoved] = useState<PortMove[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const saving =
-    create.isPending || update.isPending || setUserPassword.isPending || setPortRange.isPending || saveBackupLimits.isPending;
+    create.isPending || update.isPending || setUserPassword.isPending || setPortRange.isPending || saveBackupLimits.isPending || saveResourceLimits.isPending;
   const currentRange = ports.data?.range ?? null;
   const rangeValue = rangeText ?? (currentRange ? formatRange(currentRange).replace("–", "-") : "");
   const parsedRange = parseRange(rangeValue);
@@ -113,6 +123,12 @@ function UserForm({ user, backupLimits, onClose }: UserFormProps) {
       return;
     }
     const limitsChanged = JSON.stringify(limits) !== JSON.stringify(backupLimits);
+    const resourceLimitsDraft = parseResourceLimits(resources);
+    if (typeof resourceLimitsDraft === "string") {
+      setError(resourceLimitsDraft);
+      return;
+    }
+    const resourcesChanged = !sameLimits(resourceLimitsDraft, resourceLimits);
     setError(null);
     try {
       if (user) {
@@ -122,7 +138,8 @@ function UserForm({ user, backupLimits, onClose }: UserFormProps) {
         });
         if (password) await setUserPassword.mutateAsync({ id: user.id, password });
         if (limitsChanged) await saveBackupLimits.mutateAsync({ userId: user.id, limits });
-        if (!ports.data?.pinned && !sameRange(range, currentRange)) {
+        if (resourcesChanged) await saveResourceLimits.mutateAsync({ userId: user.id, limits: resourceLimitsDraft });
+        if (portRanges && !ports.data?.pinned && !sameRange(range, currentRange)) {
           const change = await setPortRange.mutateAsync({ id: user.id, range });
           if (change.moved.length > 0) {
             setMoved(change.moved);
@@ -137,8 +154,9 @@ function UserForm({ user, backupLimits, onClose }: UserFormProps) {
           is_admin: isAdmin,
           instance_limit: instanceLimit,
         });
-        if (range) await setPortRange.mutateAsync({ id: created.id, range });
+        if (portRanges && range) await setPortRange.mutateAsync({ id: created.id, range });
         if (limitsChanged) await saveBackupLimits.mutateAsync({ userId: created.id, limits });
+        if (resourcesChanged) await saveResourceLimits.mutateAsync({ userId: created.id, limits: resourceLimitsDraft });
       }
       onClose();
     } catch (err) {
@@ -212,13 +230,24 @@ function UserForm({ user, backupLimits, onClose }: UserFormProps) {
             sizeDescription="Space on disk after deduplication. Blank for no limit."
           />
         </div>
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-ink-2">Resource limits</p>
+          <ResourceLimitFields
+            draft={resources}
+            onChange={setResources}
+            memoryDescription="The most memory one of their servers may use, and all of their running servers together. Blank for no limit."
+            diskDescription="What their server folders and backups may hold together. Blank for no limit."
+          />
+        </div>
         <SwitchRow
           label="Administrator"
           description="Administrators manage users, settings and every instance."
           isSelected={isAdmin}
           onChange={setIsAdmin}
         />
-        <PortRangeField value={rangeValue} onChange={setRangeText} parsed={parsedRange} overview={user ? ports.data : undefined} />
+        {portRanges && (
+          <PortRangeField value={rangeValue} onChange={setRangeText} parsed={parsedRange} overview={user ? ports.data : undefined} />
+        )}
         {user && !user.is_admin && <SuspendAccount user={user} />}
         {error && (
           <p role="alert" className="text-sm text-rose">

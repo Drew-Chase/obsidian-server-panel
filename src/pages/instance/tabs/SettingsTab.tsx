@@ -16,12 +16,15 @@ import { SleepPanel } from "../../../components/instance/settings/SleepPanel";
 import { UpnpPanel } from "../../../components/instance/settings/UpnpPanel";
 import { WorldMapSettingsCard } from "../../../components/instance/settings/WorldMapSettingsCard";
 import { WebhooksPanel } from "../../../components/instance/settings/webhooks/WebhooksPanel";
+import { ServerLimitsPanel } from "../../../components/instance/settings/ServerLimitsPanel";
+import { useVisibility } from "../../../api/hosting";
 import { MembersSection } from "./MembersTab";
 
 export function SettingsTab() {
   const id = useInstanceId();
   const instance = useInstance(id);
   const maps = useMaps(id);
+  const { upnp } = useVisibility();
 
   if (instance.isError) return <p className="px-4 sm:px-8 text-sm text-rose">{instance.error.message}</p>;
   if (!instance.data) return <p className="px-4 sm:px-8 text-sm text-ink-3">Loading settings…</p>;
@@ -34,7 +37,7 @@ export function SettingsTab() {
     <div className="space-y-5 px-4 sm:px-8 pb-8">
       <IsolationNotice />
       <GeneralSettings view={view} />
-      <UpnpPanel view={view} />
+      {upnp && <UpnpPanel view={view} />}
       {!bedrock && <SleepPanel view={view} />}
       {!bedrock && <GeyserPanel view={view} />}
       <ExtraPortsPanel view={view} />
@@ -53,6 +56,7 @@ export function SettingsTab() {
         {hasPermission(view, "members.manage") && <MembersSection instanceId={id} />}
         <IconPanel view={view} />
         <BannerPanel view={view} />
+        <ServerLimitsPanel view={view} />
         <DangerZone view={view} />
       </div>
     </div>
