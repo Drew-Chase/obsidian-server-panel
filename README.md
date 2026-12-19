@@ -97,6 +97,8 @@ services:
     environment:
       OBSIDIAN_TIMEZONE: "America/New_York"
       # OBSIDIAN_PUBLIC_URL: "https://panel.example.com"
+      # Keep in step with stop_grace_period below (default 90) so the panel can warn about a long stop timeout.
+      # OBSIDIAN_STOP_GRACE_SECS: "90"
 
       # Optional: create the first admin without the setup wizard.
       # OBSIDIAN_ADMIN_USERNAME: "admin"
@@ -110,7 +112,7 @@ services:
       # OBSIDIAN_SMTP_PASSWORD: "secret"
       # OBSIDIAN_SMTP_FROM: "Obsidian <panel@example.com>"
       # OBSIDIAN_SMTP_TLS: "starttls"
-    stop_grace_period: 90s
+    stop_grace_period: 90s # must exceed OBSIDIAN_STOP_TIMEOUT_SECS (30 by default) by at least 5 seconds
 
 volumes:
   obsidian-data:
@@ -138,6 +140,8 @@ services:
       # OBSIDIAN_BIND: "0.0.0.0"
       # OBSIDIAN_UPNP_DEFAULT: "true"
       # OBSIDIAN_PUBLIC_URL: "https://panel.example.com"
+      # Keep in step with stop_grace_period below (default 90) so the panel can warn about a long stop timeout.
+      # OBSIDIAN_STOP_GRACE_SECS: "90"
 
       # Optional: create the first admin without the setup wizard.
       # OBSIDIAN_ADMIN_USERNAME: "admin"
@@ -151,7 +155,7 @@ services:
       # OBSIDIAN_SMTP_PASSWORD: "secret"
       # OBSIDIAN_SMTP_FROM: "Obsidian <panel@example.com>"
       # OBSIDIAN_SMTP_TLS: "starttls"
-    stop_grace_period: 90s
+    stop_grace_period: 90s # must exceed OBSIDIAN_STOP_TIMEOUT_SECS (30 by default) by at least 5 seconds
 
 volumes:
   obsidian-data:
@@ -169,10 +173,15 @@ Start the stack:
 docker compose up -d
 ```
 
-When the container stops, the panel sends `stop` to every running server and
-waits for them to save. `stop_grace_period` gives it time to do that before
-Docker kills the container. Keep it above the panel's stop timeout, which is 30
-seconds by default.
+When the container stops, the panel saves its database, then sends `stop` to
+every running server at once and waits for them to save. `stop_grace_period`
+gives it time to do that before Docker kills the container, so keep it at least
+5 seconds above the panel's stop timeout (30 seconds by default, up to 600). The
+examples use 90 seconds, which fits a stop timeout up to 85. If you raise the
+stop timeout, raise `stop_grace_period` (or `--stop-timeout` with `docker run`)
+with it, and set `OBSIDIAN_STOP_GRACE_SECS` to the same number. The panel logs
+a warning at boot and shows one in Settings whenever the stop timeout does not
+fit the grace period. Without the variable it assumes 90 seconds.
 
 ### docker run
 
@@ -432,6 +441,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_UPNP_DEFAULT`      | *unset*    | `true` or `false`: whether new instances have UPnP port forwarding on. Overrides the panel setting on every boot. |
 | `OBSIDIAN_STOP_TIMEOUT_SECS` | `30`       | Seconds to wait after sending `stop` before killing a server, from 5 to 600. Overrides the panel setting on every boot. |
 | `OBSIDIAN_ACTIVITY_RETENTION_DAYS` | `90` | Days each server's activity log is kept, from 1 to 3650. Overrides the panel setting on every boot. |
+| `OBSIDIAN_STOP_GRACE_SECS`   | `90` in Docker, otherwise unchecked | Seconds the host lets the panel run after its stop signal. The panel warns when the stop timeout plus 5 seconds does not fit. Set it to the same value as Docker's `stop_grace_period`; `0` turns the warning off. |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |

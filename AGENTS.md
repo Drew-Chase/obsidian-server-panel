@@ -335,6 +335,7 @@ Examples of what to record:
     one. Explicit version switches and migration plans ignore pins.
   - Migrations discard staged changes first, and `ContentRecord` carries the
     pin, staged and previous columns so a rollback restores them.
+- **Docker shutdown:** `src-actix/shutdown.rs` runs the stop sequence once (`Shutdown::run`): database flush first, then `stop_all`, which stops every server in parallel. In the Docker build a SIGTERM/SIGINT listener starts it at once, without waiting for actix to drain; `serve` awaits the same run before the final flush. The grace period is `OBSIDIAN_STOP_GRACE_SECS` (default 90 in Docker, matching the documented `stop_grace_period`). The warning for a longer stop timeout is a boot log line, a log line on settings save, and `stop_timeout_exceeds_grace` in `SettingsView`.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
