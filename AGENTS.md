@@ -224,7 +224,7 @@ Examples of what to record:
   any new route that carries a secret in its path the same way.
 - **Unique accounts:**
   - Usernames and emails are unique regardless of case through `COLLATE NOCASE`
-    indexes (migration 0020). Look them up with `= ? COLLATE NOCASE`, or the
+    indexes (migration 0023). Look them up with `= ? COLLATE NOCASE`, or the
     index is skipped and case variants miss.
   - With SMTP set up, a new address waits in `email_verifications` until its
     emailed code is confirmed (`obsidian-auth/src/service/email.rs`). Password
