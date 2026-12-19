@@ -37,6 +37,7 @@ mod transfer;
 pub use install::is_installed;
 pub use hooks::{CrashHook, CrashOutcome, DeleteHook, PreStartHook};
 pub use live::{ConsoleFilter, ConsoleLine};
+pub use roster::{PlayerChange, player_change};
 pub use manager::InstanceManager;
 pub use memory_commitment::MemoryCommitment;
 pub use operation::{Operation, OperationLock};

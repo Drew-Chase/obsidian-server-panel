@@ -1,6 +1,5 @@
 mod calendar;
 mod chain;
-mod events;
 mod executor;
 mod model;
 mod notifier;

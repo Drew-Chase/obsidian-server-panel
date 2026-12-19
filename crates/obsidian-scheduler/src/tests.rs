@@ -138,43 +138,6 @@ async fn schedules_persist_and_record_runs() -> Result<()> {
 	Ok(())
 }
 
-fn event(topic: &str, data: serde_json::Value) -> obsidian_common::Event {
-	obsidian_common::Event { topic: topic.into(), data, user: None }
-}
-
-#[test]
-fn tracker_derives_transitions_from_status_and_stats() {
-	use crate::events::{EventTracker, InstanceEvent};
-	use serde_json::json;
-
-	let mut tracker = EventTracker::default();
-	assert_eq!(tracker.observe(&event("instance.4.status", json!({ "state": "running" }))), None);
-	assert_eq!(tracker.observe(&event("instance.4.console", json!({ "line": "running" }))), None);
-	tracker.observe(&event("instance.4.status", json!({ "state": "stopping" })));
-	assert_eq!(
-		tracker.observe(&event("instance.4.status", json!({ "state": "stopped" }))),
-		Some((4, InstanceEvent::Stopped))
-	);
-	tracker.observe(&event("instance.4.status", json!({ "state": "starting" })));
-	assert_eq!(
-		tracker.observe(&event("instance.4.status", json!({ "state": "running" }))),
-		Some((4, InstanceEvent::Started))
-	);
-	assert_eq!(
-		tracker.observe(&event("instance.4.stats", json!({ "players_online": 0 }))),
-		Some((4, InstanceEvent::Empty))
-	);
-	assert_eq!(tracker.observe(&event("instance.4.stats", json!({ "players_online": 0 }))), None);
-	assert_eq!(
-		tracker.observe(&event("instance.4.stats", json!({ "players_online": 2 }))),
-		Some((4, InstanceEvent::PlayerJoined))
-	);
-	assert_eq!(
-		tracker.observe(&event("instance.4.status", json!({ "state": "crashed" }))),
-		Some((4, InstanceEvent::Crashed))
-	);
-}
-
 #[derive(Default)]
 struct Notices(Mutex<Vec<(i64, String, String)>>);
 

@@ -118,10 +118,12 @@ pub async fn backup_now(
 			task.finish(serde_json::to_value(info).unwrap_or_default());
 		}
 		Err(error) => {
-			if !matches!(error, CommonError::Cancelled) {
+			let cancelled = matches!(error, CommonError::Cancelled);
+			if !cancelled {
 				tracing::error!(%error, instance = instance_id, "backup failed");
 			}
-			bus.publish(backups_topic(instance_id), json!({ "instance_id": instance_id, "status": "failed", "error": error.to_string() }));
+			let failure = json!({ "instance_id": instance_id, "status": "failed", "error": error.to_string(), "cancelled": cancelled });
+			bus.publish(backups_topic(instance_id), failure);
 			task.fail(error);
 		}
 	}

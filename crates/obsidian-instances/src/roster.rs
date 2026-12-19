@@ -23,6 +23,20 @@ enum Event {
 	Listed(Vec<String>),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerChange {
+	Joined(String),
+	Left(String),
+}
+
+pub fn player_change(line: &str) -> Option<PlayerChange> {
+	match parse(line)? {
+		Event::Joined(name) => Some(PlayerChange::Joined(name)),
+		Event::Left(name) => Some(PlayerChange::Left(name)),
+		Event::Listed(_) => None,
+	}
+}
+
 #[derive(Debug, Default)]
 pub struct Roster(BTreeMap<String, String>);
 
@@ -68,7 +82,7 @@ fn parse(line: &str) -> Option<Event> {
 
 #[cfg(test)]
 mod tests {
-	use super::{Event, Roster, parse};
+	use super::{Event, PlayerChange, Roster, parse, player_change};
 
 	#[test]
 	fn parses_join_and_leave_lines() {
@@ -90,6 +104,13 @@ mod tests {
 	fn ignores_chat_that_imitates_joins() {
 		assert_eq!(parse("[Server thread/INFO]: <Bob> Steve joined the game"), None);
 		assert_eq!(parse("[Server thread/INFO]: [Bob] x]: Steve joined the game"), None);
+	}
+
+	#[test]
+	fn reports_joins_and_leaves_but_not_lists() {
+		assert_eq!(player_change("[Server thread/INFO]: Steve joined the game"), Some(PlayerChange::Joined("Steve".into())));
+		assert_eq!(player_change("[Server thread/INFO]: Steve left the game"), Some(PlayerChange::Left("Steve".into())));
+		assert_eq!(player_change("[Server thread/INFO]: There are 0 of a max of 20 players online: "), None);
 	}
 
 	#[test]

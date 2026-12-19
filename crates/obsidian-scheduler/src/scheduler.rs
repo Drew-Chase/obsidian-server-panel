@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use chrono_tz::Tz;
-use obsidian_common::{CommonError, Event, EventBus, InstanceId, Result};
+use obsidian_common::{CommonError, Event, EventBus, EventTracker, InstanceEvent, InstanceId, Result};
 use obsidian_db::Db;
 use sqlx::SqlitePool;
 use tokio::sync::{Notify, broadcast};
@@ -12,7 +12,6 @@ use tokio::task::JoinHandle;
 
 use crate::calendar::{describe_following, describe_step, next_after};
 use crate::chain;
-use crate::events::{EventTracker, InstanceEvent};
 use crate::model::{MissedPolicy, Schedule, Step, Trigger};
 use crate::{ActionExecutor, FailureNotifier};
 use crate::store::{self, RunStatus, ScheduleRecord};
