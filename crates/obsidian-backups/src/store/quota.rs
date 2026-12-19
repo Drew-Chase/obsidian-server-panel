@@ -13,12 +13,14 @@ impl BackupStore {
 	pub async fn quota(&self, instance: InstanceId) -> Result<BackupQuota> {
 		let pool = self.db.pool();
 		let owner_id = quota::owner_of(pool, instance).await?;
+		let owner = quota::user_limits(pool, owner_id).await?;
+		let owner_usage = if owner.is_unlimited() { None } else { Some(self.user_usage(owner_id, None).await?) };
 		Ok(BackupQuota {
 			server: quota::server_limits(pool, instance).await?,
 			server_usage: self.usage(instance).await?,
 			owner_id,
-			owner: quota::user_limits(pool, owner_id).await?,
-			owner_usage: self.user_usage(owner_id, None).await?,
+			owner,
+			owner_usage,
 		})
 	}
 

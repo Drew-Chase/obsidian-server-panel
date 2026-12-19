@@ -129,7 +129,8 @@ pub struct BackupQuota {
 	pub owner_id: UserId,
 	/// Applies to all the servers the owner has, together.
 	pub owner: BackupLimits,
-	pub owner_usage: BackupUsage,
+	/// Only measured when the owner has a limit, because it walks the backups of every server they own.
+	pub owner_usage: Option<BackupUsage>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]

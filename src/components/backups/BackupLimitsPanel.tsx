@@ -24,7 +24,7 @@ export function BackupLimitsPanel({ instanceId }: BackupLimitsPanelProps) {
     <Panel title="Backup limits">
       <div className="space-y-4">
         <UsageLine title="This server" usage={server_usage} limits={server} />
-        {!isUnlimited(owner) && <UsageLine title="All of the owner's servers" usage={owner_usage} limits={owner} />}
+        {owner_usage && !isUnlimited(owner) && <UsageLine title="All of the owner's servers" usage={owner_usage} limits={owner} />}
         <p className="text-xs text-ink-3">
           When a limit is reached, scheduled backups remove the oldest unlocked backup of this server to make room, and
           other backups are refused. Locked backups are never removed. Backups taken before a restore do not count

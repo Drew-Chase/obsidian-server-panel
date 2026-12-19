@@ -17,7 +17,7 @@ export interface BackupQuota {
   server_usage: BackupUsage;
   owner_id: number;
   owner: BackupLimits;
-  owner_usage: BackupUsage;
+  owner_usage: BackupUsage | null;
 }
 
 export interface UserBackupQuota {
