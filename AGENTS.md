@@ -494,6 +494,17 @@ Examples of what to record:
     short filter list, refuses `~`, `+`, `*`, `**` and every tag but `if`,
     `for` and `raw`, and caps the output. Add a value to `notice::Context`
     and to `WebhookEvent::variables` together.
+- **API token limits:**
+  - `obsidian-auth` `scope.rs` and `service/token_auth.rs`. A token limited by
+    permission or server resolves to an `AuthUser` with `scope: Some` and
+    `is_admin: false`, and `instance_permission` narrows by that scope.
+  - `src-actix/auth/scope.rs` refuses a limited token on every route except
+    `/api/v1/instances/{…}`, `/api/v1/schedules/{…}` and a few GET lists,
+    so new routes are closed to it by default. Owner-only actions with no
+    permission bit (delete, transfer) call `refuse_limited_token`.
+  - IP limits are checked on every request (`Credential::ApiToken` carries the
+    client IP) and at SFTP login. Any new path that turns a token into a user
+    must go through `lookup_api_token`, or limits and address checks are lost.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
 - **Archives and large downloads:**
   - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
@@ -579,7 +590,8 @@ structure. The previous attempts were abandoned because of:
   same container.
 - **Open API:** REST under `/api/v1`, an OpenAPI 3.1 spec generated with
   `utoipa`, and docs served at `/api/docs` (Scalar). Personal API tokens are
-  limited to the permissions of the user who created them.
+  limited to the permissions of the user who created them, and can be narrowed
+  further to some permissions, servers, IP ranges and an expiry date.
 - **piston-mc** (Drew's crate) handles all Mojang downloads:
   - `manifest_v2::ManifestV2::fetch()` → `.version(id)` → `VersionManifest::download_server(..)` for vanilla jars.
   - `java::JavaManifest::fetch()` → per-platform `Runtimes` → `JavaRuntime::install(..)` for Java.
