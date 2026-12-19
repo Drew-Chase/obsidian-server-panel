@@ -43,9 +43,6 @@ pub(crate) async fn backfill(pool: &SqlitePool) -> Result<()> {
 	let mut tx = pool.begin().await?;
 	sqlx::query("DELETE FROM instance_slug_aliases WHERE expires_at <= unixepoch()").execute(&mut *tx).await?;
 	let missing: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM instances WHERE slug IS NULL ORDER BY id").fetch_all(&mut *tx).await?;
-	if missing.is_empty() {
-		return Ok(());
-	}
 	for (id, name) in missing {
 		let slug = free_slug(&mut tx, &name, Some(id)).await?;
 		sqlx::query("UPDATE instances SET slug = ? WHERE id = ?").bind(slug.as_str()).bind(id).execute(&mut *tx).await?;
