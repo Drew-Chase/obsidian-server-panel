@@ -37,7 +37,6 @@ const ACTIVE_STATES = new Set(["starting", "running", "stopping"]);
 
 const GROUPS: { label: string; kinds: ContentKind[] }[] = [
   { label: "Mods & plugins", kinds: ["mod", "plugin"] },
-  { label: "Data packs", kinds: ["datapack"] },
 ];
 
 function groupItems(items: InstalledContent[]) {
@@ -85,8 +84,9 @@ export function InstalledContentPanel() {
   const [updatesOn, setUpdatesOn] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const items = installed.data ?? [];
-  const updateList = updates.data ?? [];
+  const items = (installed.data ?? []).filter((item) => item.kind !== "datapack");
+  const listed = new Set(items.map((item) => item.id));
+  const updateList = (updates.data ?? []).filter((entry) => listed.has(entry.mod_id));
   const updateByMod = new Map(updateList.map((entry) => [entry.mod_id, entry]));
   const enabledCount = items.filter((item) => item.enabled).length;
   const disabledCount = items.length - enabledCount;
@@ -251,7 +251,7 @@ export function InstalledContentPanel() {
         <EmptyState
           icon="lucide:puzzle"
           title="No content installed"
-          description="Mods, plugins and data packs installed on this instance appear here."
+          description="Mods and plugins installed on this instance appear here. Data packs are managed per world above."
           action={
             <PrimaryButton onPress={browse}>
               <Icon icon="lucide:search" width={15} height={15} />

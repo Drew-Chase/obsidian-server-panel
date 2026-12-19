@@ -3,6 +3,7 @@ import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import type { ContentKind, Project, ProjectVersion } from "../../api/content";
 import { useInstallContent, useInstallWorld } from "../../api/content";
+import { useInstallDataPack, useWorlds } from "../../api/datapacks";
 import { useAddResourcePack } from "../../api/resourcePacks";
 import { useInstances } from "../../api/instances";
 import { LOADER_META } from "../runtime/loaderMeta";
@@ -17,7 +18,7 @@ export interface InstallAction {
 }
 
 const KIND_NOTES: Partial<Record<ContentKind, string>> = {
-  datapack: "Installs into the world the server currently loads.",
+  datapack: "Installed into the datapacks folder of the chosen world. It is enabled the next time the server loads that world.",
   resourcepack: "Adds this pack to the top of the server's resource pack list. Players receive the combined pack when they join.",
   world: "The server must be stopped. The world is extracted into a new folder and selected as level-name; the current world is kept.",
 };
@@ -58,7 +59,18 @@ function InstallForm({ action, defaultInstanceId, onClose }: InstallFormProps) {
   const installFile = useInstallContent(instanceId);
   const setPack = useAddResourcePack(instanceId);
   const installWorld = useInstallWorld(instanceId);
-  const install = action.kind === "world" ? installWorld : action.kind === "resourcepack" ? setPack : installFile;
+  const isDataPack = action.kind === "datapack";
+  const worlds = useWorlds(instanceId, isDataPack && selected !== null);
+  const [pickedWorld, setPickedWorld] = useState<string | null>(null);
+  const world = pickedWorld ?? worlds.data?.find((entry) => entry.current)?.name ?? null;
+  const installDataPack = useInstallDataPack(instanceId, world ?? "");
+  const install = isDataPack
+    ? installDataPack
+    : action.kind === "world"
+      ? installWorld
+      : action.kind === "resourcepack"
+        ? setPack
+        : installFile;
   const note = KIND_NOTES[action.kind];
   const installedTo = instances?.find((entry) => entry.id === instanceId);
 
@@ -69,10 +81,16 @@ function InstallForm({ action, defaultInstanceId, onClose }: InstallFormProps) {
 
   const submit = () => {
     const ref = { platform: action.project.platform, projectId: action.project.id, versionId: action.version.id };
-    if (action.kind === "world") installWorld.mutate(ref);
+    if (isDataPack) installDataPack.mutate(ref);
+    else if (action.kind === "world") installWorld.mutate(ref);
     else if (action.kind === "resourcepack") setPack.mutate(ref);
     else installFile.mutate({ ...ref, kind: action.kind });
   };
+
+  const worldOptions = (worlds.data ?? []).map((entry) => ({
+    id: entry.name,
+    label: entry.current ? `${entry.name} (loaded by the server)` : entry.name,
+  }));
 
   return (
     <>
@@ -96,9 +114,21 @@ function InstallForm({ action, defaultInstanceId, onClose }: InstallFormProps) {
             label="Install to instance"
             options={options}
             value={selected}
-            onChange={setSelected}
+            onChange={(next) => {
+              setSelected(next);
+              setPickedWorld(null);
+            }}
             placeholder={isLoading ? "Loading instances…" : isError ? "Instances could not be loaded" : "Choose an instance"}
             isDisabled={isLoading || isError || options.length === 0 || install.isPending}
+          />
+        )}
+        {isDataPack && !install.isSuccess && worldOptions.length > 1 && (
+          <OptionSelect
+            label="World"
+            options={worldOptions}
+            value={world}
+            onChange={setPickedWorld}
+            isDisabled={install.isPending}
           />
         )}
         {note && !install.isSuccess && (
@@ -114,7 +144,7 @@ function InstallForm({ action, defaultInstanceId, onClose }: InstallFormProps) {
           {install.isSuccess ? "Done" : "Cancel"}
         </GhostButton>
         {!install.isSuccess && (
-          <PrimaryButton isDisabled={selected === null || install.isPending} onPress={submit}>
+          <PrimaryButton isDisabled={selected === null || install.isPending || (isDataPack && world === null)} onPress={submit}>
             {install.isPending ? "Installing…" : "Install"}
           </PrimaryButton>
         )}
