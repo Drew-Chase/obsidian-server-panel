@@ -109,5 +109,18 @@
     "subtitle": "Crea tu cuenta para empezar a gestionar servidores.",
     "emailHint": "Opcional. Para códigos de acceso y, cuando lo confirmes en Ajustes, Cuenta, para restablecer contraseñas.",
     "create": "Crear cuenta"
+  },
+  "twoFactorSetup": {
+    "headline": "Protege tu <accent>cuenta</accent>",
+    "subtitle": "Un administrador exige una app de autenticación en todas las cuentas. Configura una para continuar.",
+    "start": "Configurar app de autenticación",
+    "scan": "Escanea el código con tu app de autenticación o introduce la clave a mano.",
+    "code": "Código de la app",
+    "confirm": "Activar la verificación en dos pasos",
+    "codesTitle": "Guarda tus códigos de recuperación",
+    "codesBody": "Cada código sirve una vez si pierdes la app. No se volverán a mostrar.",
+    "copyAll": "Copiar todos",
+    "done": "Ya los he guardado",
+    "signOut": "Cerrar sesión"
   }
 }

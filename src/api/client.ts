@@ -2,6 +2,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -32,9 +33,17 @@ export function messageFrom(text: string, fallback: string): string {
   }
 }
 
+function codeFrom(text: string): string | undefined {
+  try {
+    return (JSON.parse(text) as { code?: string } | null)?.code;
+  } catch {
+    return undefined;
+  }
+}
+
 export function responseError(path: string, status: number, text: string, statusText: string): ApiError {
   if (status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
-  return new ApiError(status, messageFrom(text, statusText || `HTTP ${status}`));
+  return new ApiError(status, messageFrom(text, statusText || `HTTP ${status}`), codeFrom(text));
 }
 
 function parseBody<T>(text: string): T {

@@ -26,5 +26,18 @@
     "emailCode": "Code reçu par e-mail",
     "authCodePlaceholder": "123456 ou code de récupération",
     "emailCodePlaceholder": "123456"
+  },
+  "twoFactorSetup": {
+    "headline": "Sécurisez votre <accent>compte</accent>",
+    "subtitle": "Un administrateur exige une application d'authentification pour chaque compte. Configurez-en une pour continuer.",
+    "start": "Configurer l'application d'authentification",
+    "scan": "Scannez le code avec votre application d'authentification, ou saisissez la clé à la main.",
+    "code": "Code de l'application",
+    "confirm": "Activer la double authentification",
+    "codesTitle": "Enregistrez vos codes de récupération",
+    "codesBody": "Chaque code fonctionne une fois si vous perdez votre application. Ils ne seront plus affichés.",
+    "copyAll": "Tout copier",
+    "done": "Je les ai enregistrés",
+    "signOut": "Se déconnecter"
   }
 }

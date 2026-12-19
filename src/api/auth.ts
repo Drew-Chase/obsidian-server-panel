@@ -63,8 +63,19 @@ export interface TrustedIp {
   last_seen: string;
 }
 
+export interface SessionInfo {
+  id: number;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  current: boolean;
+}
+
 const tokensKey = ["account", "tokens"] as const;
 const trustedIpsKey = ["account", "trusted-ips"] as const;
+const sessionsKey = ["account", "sessions"] as const;
 
 export function useLogin() {
   const queryClient = useQueryClient();
@@ -156,11 +167,20 @@ export function useTotpSetup() {
   return useMutation({ mutationFn: () => api.post<TotpSetup>("/account/totp/setup") });
 }
 
-export function useTotpConfirm() {
+/** `refreshUser: false` keeps the cached account as it is, so an enrolment screen can show the recovery codes first. */
+export function useTotpConfirm(refreshUser = true) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (code: string) => api.post<RecoveryCodes>("/account/totp/confirm", { code }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: currentUserKey }),
+    onSuccess: () => (refreshUser ? queryClient.invalidateQueries({ queryKey: currentUserKey }) : undefined),
+  });
+}
+
+export function useTotpEveryLogin() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => api.put<UserProfile>("/account/totp/every-login", { enabled }),
+    onSuccess: (user) => queryClient.setQueryData(currentUserKey, user),
   });
 }
 
@@ -208,6 +228,26 @@ export function useRevokeTrustedIp() {
   return useMutation({
     mutationFn: (id: number) => api.delete(`/account/trusted-ips/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: trustedIpsKey }),
+  });
+}
+
+export function useSessions() {
+  return useQuery({ queryKey: sessionsKey, queryFn: () => api.get<SessionInfo[]>("/account/sessions") });
+}
+
+export function useRevokeSession() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/account/sessions/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionsKey }),
+  });
+}
+
+export function useRevokeOtherSessions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.delete<{ signed_out: number }>("/account/sessions"),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionsKey }),
   });
 }
 

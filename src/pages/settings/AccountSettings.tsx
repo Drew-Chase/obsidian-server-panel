@@ -10,6 +10,7 @@ import { SshKeysPanel } from "../account/SshKeysPanel";
 import { EmailPanel } from "../account/EmailPanel";
 import { PasswordPanel } from "../account/PasswordPanel";
 import { SecurityEventsPanel } from "../account/SecurityEventsPanel";
+import { SessionsPanel } from "../account/SessionsPanel";
 import { TotpPanel } from "../account/TotpPanel";
 import { TrustedIpsPanel } from "../account/TrustedIpsPanel";
 
@@ -46,10 +47,13 @@ export function AccountSettings() {
           <PasswordPanel />
         </Panel>
         <Panel title="Two-factor authentication">
-          <TotpPanel enabled={user.totp_enabled} />
+          <TotpPanel user={user} />
         </Panel>
         <Panel title="Trusted addresses">
           <TrustedIpsPanel />
+        </Panel>
+        <Panel title="Signed-in sessions" className="md:col-span-2">
+          <SessionsPanel />
         </Panel>
         <Panel title="API tokens" className="md:col-span-2">
           <ApiTokensPanel />

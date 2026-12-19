@@ -109,5 +109,18 @@
     "subtitle": "Erstelle dein Konto, um Server zu verwalten.",
     "emailHint": "Optional. Für Anmeldecodes und, sobald du sie unter Einstellungen, Konto bestätigt hast, für Passwort-Resets.",
     "create": "Konto erstellen"
+  },
+  "twoFactorSetup": {
+    "headline": "Konto <accent>absichern</accent>",
+    "subtitle": "Ein Administrator verlangt für jedes Konto eine Authenticator-App. Richte eine ein, um fortzufahren.",
+    "start": "Authenticator-App einrichten",
+    "scan": "Scanne den Code mit deiner Authenticator-App oder gib den Schlüssel von Hand ein.",
+    "code": "Code aus der App",
+    "confirm": "Zwei-Faktor einschalten",
+    "codesTitle": "Wiederherstellungscodes speichern",
+    "codesBody": "Jeder Code funktioniert einmal, falls du deine App verlierst. Sie werden nicht erneut angezeigt.",
+    "copyAll": "Alle kopieren",
+    "done": "Ich habe sie gespeichert",
+    "signOut": "Abmelden"
   }
 }

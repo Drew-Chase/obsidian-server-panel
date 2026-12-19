@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { currentUserKey } from "./session";
 import type { WsClientMessage, WsServerMessage } from "./types";
 
 type TopicHandler = (payload: unknown) => void;
@@ -73,6 +74,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       socket.onclose = () => {
         if (closedByCleanup) return;
         setStatus("closed");
+        void queryClient.invalidateQueries({ queryKey: currentUserKey });
         const delay = Math.min(1000 * 2 ** attempts, MAX_RETRY_DELAY_MS);
         attempts += 1;
         retryTimer = setTimeout(connect, delay);

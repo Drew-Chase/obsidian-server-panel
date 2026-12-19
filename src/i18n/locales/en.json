@@ -109,5 +109,18 @@
     "subtitle": "Create your account to start managing servers.",
     "emailHint": "Optional. Used for sign-in codes, and for password resets once you confirm it under Settings, Account.",
     "create": "Create account"
+  },
+  "twoFactorSetup": {
+    "headline": "Secure your <accent>account</accent>",
+    "subtitle": "An administrator requires an authenticator app for every account. Set one up to continue.",
+    "start": "Set up authenticator app",
+    "scan": "Scan the code with your authenticator app, or enter the secret by hand.",
+    "code": "Code from your app",
+    "confirm": "Turn on two-factor",
+    "codesTitle": "Save your recovery codes",
+    "codesBody": "Each code works once if you lose your app. They will not be shown again.",
+    "copyAll": "Copy all",
+    "done": "I have saved them",
+    "signOut": "Sign out"
   }
 }

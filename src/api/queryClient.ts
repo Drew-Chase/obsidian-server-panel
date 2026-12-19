@@ -1,8 +1,16 @@
-import { QueryClient } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiError, onUnauthorized } from "./client";
-import { currentUserKey } from "./session";
+import { currentUserKey, TWO_FACTOR_SETUP_REQUIRED } from "./session";
+
+function recheckEnrolment(error: Error) {
+  if (error instanceof ApiError && error.code === TWO_FACTOR_SETUP_REQUIRED) {
+    void queryClient.invalidateQueries({ queryKey: currentUserKey });
+  }
+}
 
 export const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: recheckEnrolment }),
+  mutationCache: new MutationCache({ onError: recheckEnrolment }),
   defaultOptions: {
     queries: {
       staleTime: 15_000,

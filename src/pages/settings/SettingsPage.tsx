@@ -12,6 +12,7 @@ import { DatabaseSettings } from "./DatabaseSettings";
 import { DatabaseHostsSettings } from "./DatabaseHostsSettings";
 import { GeneralSettings } from "./GeneralSettings";
 import { JavaSettings } from "./JavaSettings";
+import { SecuritySettings } from "./SecuritySettings";
 import { SmtpSettings } from "./SmtpSettings";
 import { UpdateSettings } from "./UpdateSettings";
 import { UsersSettings } from "./UsersSettings";
@@ -34,9 +35,10 @@ const BACKUPS_SECTION: Section = { label: "Backups", component: BackupSettings }
 const DATABASE_HOSTS_SECTION: Section = { label: "Database hosts", component: DatabaseHostsSettings };
 const USERS_SECTION: Section = { label: "Users", component: UsersSettings };
 const ACTIVITY_SECTION: Section = { label: "Activity", component: ActivitySettings };
+const SECURITY_SECTION: Section = { label: "Security", component: SecuritySettings };
 const ACCOUNT_SECTION: Section = { label: "Account", component: AccountSettings };
 
-const ADMIN_ONLY_KEYS = ["updates", "users", "activity", "backups", "database", "database-hosts"];
+const ADMIN_ONLY_KEYS = ["updates", "users", "security", "activity", "backups", "database", "database-hosts"];
 const DEFAULT_SECTION = "general";
 
 export function SettingsPage() {
@@ -55,6 +57,7 @@ export function SettingsPage() {
       ...(isAdmin
         ? {
             users: USERS_SECTION,
+            security: SECURITY_SECTION,
             activity: ACTIVITY_SECTION,
             backups: BACKUPS_SECTION,
             database: DATABASE_SECTION,

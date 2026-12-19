@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@heroui/react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { ApiError } from "../../api/client";
-import { useCurrentUser, useHealth } from "../../api/session";
+import { needsTwoFactorSetup, useCurrentUser, useHealth } from "../../api/session";
+import { TwoFactorSetupPage } from "../../pages/login/TwoFactorSetupPage";
 import { AuroraBackground } from "../ui/AuroraBackground";
 import { EmptyState } from "../ui/EmptyState";
 import { Logo } from "../ui/Logo";
@@ -85,6 +86,8 @@ export function AuthGate() {
       </AuroraBackground>
     );
   }
+
+  if (me.data && needsTwoFactorSetup(me.data)) return <TwoFactorSetupPage />;
 
   return <Outlet />;
 }

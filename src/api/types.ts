@@ -11,6 +11,8 @@ export interface Health {
   started_at: string;
 }
 
+export type TwoFactorPolicy = "optional" | "required" | "every_login";
+
 export interface CurrentUser {
   id: number;
   username: string;
@@ -20,6 +22,8 @@ export interface CurrentUser {
   pending_email: string | null;
   is_admin: boolean;
   totp_enabled: boolean;
+  totp_every_login: boolean;
+  two_factor_policy: TwoFactorPolicy;
 }
 
 export interface WsServerMessage {

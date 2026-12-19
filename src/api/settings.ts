@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import type { TwoFactorPolicy } from "./types";
 
 export type SmtpTlsMode = "none" | "starttls" | "tls";
 
@@ -30,6 +31,8 @@ export interface SettingsView {
   backups_dir_source: "env" | "panel" | null;
   activity_retention_days: number;
   activity_retention_source: "env" | "panel" | null;
+  two_factor_policy: TwoFactorPolicy;
+  two_factor_policy_source: "env" | "panel" | null;
 }
 
 export interface SmtpInput {
@@ -48,6 +51,7 @@ export interface SettingsUpdateInput {
   public_url?: string;
   smtp?: SmtpInput;
   activity_retention_days?: number;
+  two_factor_policy?: TwoFactorPolicy;
 }
 
 export const settingsKey = ["settings"] as const;

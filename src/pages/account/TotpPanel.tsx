@@ -1,22 +1,27 @@
 import { useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { useRegenerateRecoveryCodes, useTotpConfirm, useTotpDisable, useTotpSetup, type TotpSetup } from "../../api/auth";
+import {
+  useRegenerateRecoveryCodes,
+  useTotpConfirm,
+  useTotpDisable,
+  useTotpEveryLogin,
+  useTotpSetup,
+  type TotpSetup,
+} from "../../api/auth";
+import type { CurrentUser } from "../../api/types";
 import { Chip } from "../../components/ui/Chip";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
 import { CopyButton } from "../../components/ui/CopyButton";
+import { SwitchRow } from "../../components/ui/SwitchRow";
 import { FormField } from "./FormField";
 import { errorMessage } from "./errorMessage";
 import { Feedback } from "./Feedback";
 
-interface TotpPanelProps {
-  enabled: boolean;
-}
-
-export function TotpPanel({ enabled }: TotpPanelProps) {
+export function TotpPanel({ user }: { user: CurrentUser }) {
   const [codes, setCodes] = useState<string[] | null>(null);
 
   if (codes) return <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />;
-  return enabled ? <TotpManage onCodes={setCodes} /> : <TotpEnroll onCodes={setCodes} />;
+  return user.totp_enabled ? <TotpManage user={user} onCodes={setCodes} /> : <TotpEnroll onCodes={setCodes} />;
 }
 
 function TotpEnroll({ onCodes }: { onCodes: (codes: string[]) => void }) {
@@ -85,14 +90,50 @@ function TotpEnroll({ onCodes }: { onCodes: (codes: string[]) => void }) {
   );
 }
 
-function TotpManage({ onCodes }: { onCodes: (codes: string[]) => void }) {
+function TotpManage({ user, onCodes }: { user: CurrentUser; onCodes: (codes: string[]) => void }) {
+  const required = user.two_factor_policy !== "optional";
   return (
     <div className="space-y-6">
       <Chip tone="green" pulse>
         Enabled
       </Chip>
+      <EveryLogin user={user} />
       <RegenerateCodes onCodes={onCodes} />
-      <DisableTotp />
+      {required ? (
+        <p className="border-t border-line pt-5 text-sm text-ink-3">
+          An administrator requires two-factor for every account, so it cannot be turned off.
+        </p>
+      ) : (
+        <DisableTotp />
+      )}
+    </div>
+  );
+}
+
+function EveryLogin({ user }: { user: CurrentUser }) {
+  const toggle = useTotpEveryLogin();
+  const [error, setError] = useState<string | null>(null);
+  const enforced = user.two_factor_policy === "every_login";
+
+  const change = (enabled: boolean) => {
+    setError(null);
+    toggle.mutate(enabled, { onError: (err) => setError(errorMessage(err)) });
+  };
+
+  return (
+    <div className="space-y-2">
+      <SwitchRow
+        label="Ask for a code at every sign-in"
+        description={
+          enforced
+            ? "Required by an administrator for every account."
+            : "Trusted addresses normally skip the code. Turn this on to be asked every time."
+        }
+        isSelected={enforced || user.totp_every_login}
+        onChange={change}
+        isDisabled={enforced || toggle.isPending}
+      />
+      <Feedback error={error} saved={null} />
     </div>
   );
 }
