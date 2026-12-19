@@ -1,19 +1,19 @@
-use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+mod lease;
+mod nat;
+mod router;
 
-use igd_next::aio::Gateway;
-use igd_next::aio::tokio::{Tokio, search_gateway};
-use igd_next::{PortMappingProtocol, SearchOptions};
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use igd_next::{PortMappingProtocol, RemovePortError};
 use obsidian_common::{CommonError, Result};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex as AsyncMutex;
-use tokio::task::JoinHandle;
 use utoipa::ToSchema;
 
-const LEASE_SECS: u32 = 7200;
-const RENEW_EVERY: Duration = Duration::from_secs(3600);
+use lease::{Lease, LeaseState, Target};
+pub use nat::NatKind;
+use router::Router;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -57,20 +57,37 @@ pub struct UpnpStatus {
 	#[schema(value_type = Option<String>)]
 	pub external_ip: Option<IpAddr>,
 	pub external_port: Option<u16>,
+	/// The router only accepted a permanent lease, so the mapping stays on it until the panel removes it.
+	pub permanent_lease: bool,
+	/// Why the mapping is not active. The panel keeps retrying while this is set.
+	pub error: Option<String>,
 }
 
-struct Lease {
-	renewal: JoinHandle<()>,
+impl UpnpStatus {
+	pub fn unmapped() -> Self {
+		Self { mapped: false, external_ip: None, external_port: None, permanent_lease: false, error: None }
+	}
+}
+
+/// What the panel could learn about the router in front of the host.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct UpnpNetwork {
+	pub router_found: bool,
+	/// The address the router reports for its own internet side.
+	#[schema(value_type = Option<String>)]
+	pub external_ip: Option<IpAddr>,
+	pub nat: NatKind,
+	pub error: Option<String>,
+}
+
+pub(crate) fn other(error: impl std::fmt::Display) -> CommonError {
+	CommonError::Other(format!("upnp: {error}"))
 }
 
 #[derive(Default)]
 pub struct UpnpManager {
-	gateway: AsyncMutex<Option<Arc<Gateway<Tokio>>>>,
+	router: Arc<Router>,
 	leases: Mutex<HashMap<(u16, Protocol), Lease>>,
-}
-
-fn other(error: impl std::fmt::Display) -> CommonError {
-	CommonError::Other(format!("upnp: {error}"))
 }
 
 impl UpnpManager {
@@ -78,19 +95,18 @@ impl UpnpManager {
 		Self::default()
 	}
 
+	/// Keeps a port forwarded. Only a refused port is an error: when the router cannot be reached or says no,
+	/// the mapping is retried in the background, with a new search for the router, until [`Self::unmap`].
 	pub async fn map(&self, port: u16, protocol: Protocol, description: &str) -> Result<()> {
 		if obsidian_rcon::RCON_PORTS.contains(&port) {
 			return Err(CommonError::Invalid(format!("port {port} is reserved for RCON and is never forwarded")));
 		}
-		let gateway = self.gateway().await?;
-		let local = SocketAddr::new(local_ip_address::local_ip().map_err(other)?, port);
-		gateway
-			.add_port(protocol.into(), port, local, LEASE_SECS, description)
-			.await
-			.map_err(other)?;
-		let renewal = tokio::spawn(renew(Arc::clone(&gateway), protocol, port, local, description.to_owned()));
-		if let Some(previous) = self.leases().insert((port, protocol), Lease { renewal }) {
-			previous.renewal.abort();
+		let target = Target { port, protocol, description: description.to_owned() };
+		let state = Arc::new(Mutex::new(LeaseState::default()));
+		let healthy = lease::attempt(&self.router, &target, &state).await;
+		let task = tokio::spawn(lease::maintain(Arc::clone(&self.router), target, Arc::clone(&state), healthy));
+		if let Some(previous) = self.leases().insert((port, protocol), Lease { task, state }) {
+			previous.task.abort();
 		}
 		Ok(())
 	}
@@ -99,43 +115,55 @@ impl UpnpManager {
 		let Some(lease) = self.leases().remove(&(port, protocol)) else {
 			return Ok(());
 		};
-		lease.renewal.abort();
-		self.gateway().await?.remove_port(protocol.into(), port).await.map_err(other)
+		lease.task.abort();
+		let active = lease.state.lock().unwrap_or_else(PoisonError::into_inner).active;
+		if !active {
+			return Ok(());
+		}
+		self.router
+			.run(|found| async move {
+				match found.gateway.remove_port(protocol.into(), port).await {
+					Err(RemovePortError::NoSuchPortMapping) => Ok(()),
+					result => result,
+				}
+			})
+			.await
 	}
 
 	pub async fn external_ip(&self) -> Result<IpAddr> {
-		self.gateway().await?.get_external_ip().await.map_err(other)
+		self.router.run(|found| async move { found.external_ip().await }).await
 	}
 
 	pub async fn status(&self, port: u16, protocol: Protocol) -> Result<UpnpStatus> {
-		let mapped = self.leases().contains_key(&(port, protocol));
-		let external_ip = if mapped { self.external_ip().await.ok() } else { None };
-		Ok(UpnpStatus { mapped, external_ip, external_port: mapped.then_some(port) })
+		let state = self.leases().get(&(port, protocol)).map(|lease| lease.state.lock().unwrap_or_else(PoisonError::into_inner).clone());
+		let Some(state) = state else {
+			return Ok(UpnpStatus::unmapped());
+		};
+		let external_ip = if state.active { self.external_ip().await.ok() } else { None };
+		Ok(UpnpStatus {
+			mapped: state.active,
+			external_ip,
+			external_port: state.active.then_some(port),
+			permanent_lease: state.active && state.permanent,
+			error: state.error,
+		})
 	}
 
-	async fn gateway(&self) -> Result<Arc<Gateway<Tokio>>> {
-		let mut slot = self.gateway.lock().await;
-		if let Some(gateway) = slot.as_ref() {
-			return Ok(Arc::clone(gateway));
+	/// Asks the router for its own internet address, which tells whether another NAT sits in front of it.
+	pub async fn network(&self) -> UpnpNetwork {
+		match self.external_ip().await {
+			Ok(ip) => UpnpNetwork { router_found: true, external_ip: Some(ip), nat: nat::classify(ip), error: None },
+			Err(error) => UpnpNetwork {
+				router_found: self.router.known().await.is_some(),
+				external_ip: None,
+				nat: NatKind::Unknown,
+				error: Some(error.to_string()),
+			},
 		}
-		let gateway = Arc::new(search_gateway(SearchOptions::default()).await.map_err(other)?);
-		*slot = Some(Arc::clone(&gateway));
-		Ok(gateway)
 	}
 
 	fn leases(&self) -> MutexGuard<'_, HashMap<(u16, Protocol), Lease>> {
 		self.leases.lock().unwrap_or_else(PoisonError::into_inner)
-	}
-}
-
-async fn renew(gateway: Arc<Gateway<Tokio>>, protocol: Protocol, port: u16, local: SocketAddr, description: String) {
-	let mut ticker = tokio::time::interval(RENEW_EVERY);
-	ticker.tick().await;
-	loop {
-		ticker.tick().await;
-		if let Err(error) = gateway.add_port(protocol.into(), port, local, LEASE_SECS, &description).await {
-			tracing::warn!(%error, port, protocol = protocol.as_str(), "failed to renew UPnP mapping");
-		}
 	}
 }
 
@@ -149,5 +177,11 @@ mod tests {
 			let error = UpnpManager::new().map(port, Protocol::Tcp, "test").await.expect_err("RCON ports are refused");
 			assert!(error.to_string().contains("reserved for RCON"), "{error}");
 		}
+	}
+
+	#[tokio::test]
+	async fn a_port_that_was_never_mapped_has_no_status() {
+		let status = UpnpManager::new().status(25565, Protocol::Tcp).await.expect("status");
+		assert!(!status.mapped && status.error.is_none() && !status.permanent_lease);
 	}
 }

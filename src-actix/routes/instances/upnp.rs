@@ -1,6 +1,7 @@
 use actix_web::{HttpResponse, get, web};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
+use obsidian_net::UpnpNetwork;
 
 use super::dto::{MapUpnpInfo, UpnpInfo};
 use crate::auth::{AuthUser, require_instance_perm};
@@ -33,4 +34,17 @@ pub async fn upnp_status(state: web::Data<AppState>, user: AuthUser, path: web::
 		map_enabled,
 		maps,
 	}))
+}
+
+#[utoipa::path(
+	get,
+	path = "/api/v1/instances/{id}/upnp/network",
+	tag = "instances",
+	responses((status = 200, description = "The router's own internet address and whether another NAT sits in front of it", body = UpnpNetwork))
+)]
+#[get("/instances/{id}/upnp/network")]
+pub async fn upnp_network(state: web::Data<AppState>, user: AuthUser, path: web::Path<InstanceId>) -> ApiResult<HttpResponse> {
+	let id = path.into_inner();
+	require_instance_perm(&state, &user, id, Permission::CONSOLE_READ).await?;
+	Ok(HttpResponse::Ok().json(state.instances.upnp_network().await))
 }

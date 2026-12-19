@@ -35,6 +35,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(media::upload_banner)
 		.service(media::delete_banner)
 		.service(upnp::upnp_status)
+		.service(upnp::upnp_network)
 		.service(extra_ports::list_extra_ports)
 		.service(extra_ports::add_extra_port)
 		.service(extra_ports::update_extra_port)

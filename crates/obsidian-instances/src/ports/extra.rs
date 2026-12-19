@@ -310,7 +310,7 @@ impl InstanceManager {
 	pub(crate) async fn extra_upnp_status(&self, id: InstanceId, port: u16, protocol: Protocol) -> Result<UpnpStatus> {
 		let mapped = self.live().get(&id).is_some_and(|live| live.extra_upnp.iter().any(|lease| lease.0 == port && lease.1 == protocol));
 		if !mapped {
-			return Ok(UpnpStatus { mapped: false, external_ip: None, external_port: None });
+			return Ok(UpnpStatus::unmapped());
 		}
 		self.upnp.status(port, protocol).await
 	}

@@ -5,7 +5,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use obsidian_common::{CommonError, InstanceId, Result};
 use obsidian_java::JavaRuntime;
-use obsidian_net::{Protocol, UpnpStatus};
+use obsidian_net::{Protocol, UpnpNetwork, UpnpStatus};
 use obsidian_runner::{ClientMsg, RunState, RunnerClient, RunnerConfig, RunnerMsg};
 use serde_json::json;
 use tokio::time::Instant;
@@ -279,8 +279,12 @@ impl InstanceManager {
 		let port = self.live().get(&id).and_then(|live| live.upnp_port);
 		match port {
 			Some(port) => self.upnp.status(port, Protocol::Tcp).await,
-			None => Ok(UpnpStatus { mapped: false, external_ip: None, external_port: None }),
+			None => Ok(UpnpStatus::unmapped()),
 		}
+	}
+
+	pub async fn upnp_network(&self) -> UpnpNetwork {
+		self.upnp.network().await
 	}
 
 	fn reserve(&self, id: InstanceId, port: u16, ping_readiness: bool) -> Result<()> {
