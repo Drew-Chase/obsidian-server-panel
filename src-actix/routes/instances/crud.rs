@@ -47,7 +47,7 @@ async fn view_with(
 ) -> ApiResult<InstanceView> {
 	let status = state.instances.status(instance.id).await?;
 	let join_address = state.instances.join_address(&instance, host).await?;
-	let route = state.instances.route_state(&instance.slug);
+	let route = (!instance.loader.is_bedrock()).then(|| state.instances.route_state(&instance.slug)).flatten();
 	Ok(InstanceView { instance, status, permissions: permissions.names(), suspension, join_address, route })
 }
 

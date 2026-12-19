@@ -15,7 +15,8 @@ pub struct InstanceView {
 	/// What players type to join: `{slug}.{account}.{domain}` on a hosted panel, else the panel's host name with the port
 	/// unless it is 25565. `null` for a server linked behind a proxy, which players join through the proxy.
 	pub join_address: Option<String>,
-	/// How the host agent routes the address, on a hosted panel once the agent has answered.
+	/// How the host agent routes the address, on a hosted panel once the agent has answered. `null` for Bedrock,
+	/// which players reach on a published port instead.
 	pub route: Option<RouteState>,
 }
 
