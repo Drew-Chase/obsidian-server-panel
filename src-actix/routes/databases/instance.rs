@@ -129,15 +129,7 @@ pub async fn import_dump(
 ) -> ApiResult<HttpResponse> {
 	let (instance, database) = path.into_inner();
 	require(&state, &user, instance).await?;
-	let name = state
-		.databases
-		.overview(instance)
-		.await?
-		.databases
-		.into_iter()
-		.find(|row| row.id == database)
-		.ok_or_else(|| CommonError::NotFound(format!("database {database}")))?
-		.name;
+	let name = state.databases.name_of(instance, database).await?;
 	let task = state.tasks.create("database_import", format!("Import the dump of {name}"), Some(user.id));
 	let task_id = task.id();
 	let databases = state.databases.clone();

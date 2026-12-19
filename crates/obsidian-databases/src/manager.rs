@@ -39,6 +39,14 @@ impl DatabaseManager {
 		self.db.pool()
 	}
 
+	/// Writes the panel database to disk at once, because a password the host already uses must not be lost to a crash
+	/// before the next periodic save.
+	pub(crate) async fn save_now(&self) {
+		if let Err(error) = self.db.flush().await {
+			tracing::warn!(%error, "could not save new database credentials to disk");
+		}
+	}
+
 	pub(crate) fn seal(&self, secret: &str) -> Result<String> {
 		self.secrets.seal(secret.as_bytes())
 	}

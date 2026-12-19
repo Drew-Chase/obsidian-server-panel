@@ -38,6 +38,10 @@ impl DatabaseManager {
 		})
 	}
 
+	pub async fn name_of(&self, instance: InstanceId, id: i64) -> Result<String> {
+		Ok(store::database(self.pool(), instance, id).await?.name)
+	}
+
 	pub async fn create(&self, instance: InstanceId, request: NewDatabase) -> Result<InstanceDatabase> {
 		let name = names::database_name(instance, &request.name)?;
 		let remote = names::remote(request.remote.as_deref())?;
@@ -77,6 +81,7 @@ impl DatabaseManager {
 				return Err(error);
 			}
 		};
+		self.save_now().await;
 		let row = store::database(self.pool(), instance, row.id).await?;
 		self.view(&row, &host)
 	}
@@ -89,6 +94,7 @@ impl DatabaseManager {
 		let admin = self.unseal(&host.password)?;
 		Self::target(&host, &admin).set_password(&row.account(), &password).await?;
 		store::set_password(self.pool(), row.id, &self.seal(&password)?).await?;
+		self.save_now().await;
 		let row = store::database(self.pool(), instance, id).await?;
 		self.view(&row, &host)
 	}
