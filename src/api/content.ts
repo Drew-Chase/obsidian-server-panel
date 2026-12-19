@@ -367,8 +367,10 @@ export function useContentRelations(instanceId: number, contentId: number | null
 
 function useInvalidateInstalled(instanceId: number, includeUpdates: boolean) {
   const queryClient = useQueryClient();
-  return () =>
-    queryClient.invalidateQueries({ queryKey: contentKeys.installed(instanceId), exact: !includeUpdates });
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ["instances", instanceId, "worlds"] });
+    return queryClient.invalidateQueries({ queryKey: contentKeys.installed(instanceId), exact: !includeUpdates });
+  };
 }
 
 export function useInstallContent(instanceId: number) {
