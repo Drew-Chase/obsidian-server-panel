@@ -469,6 +469,12 @@ Examples of what to record:
     unknown-command replies end the 30 s wait too.
   - Tests that start a runner use a short temp dir, because Unix socket paths
     are capped at about 108 bytes and worktree target dirs exceed that.
+
+- **Provisioning and suspension:** `src-actix/routes/provisioning/` (its own `ProvisioningApi`, merged in `openapi.rs`).
+  - `Provisioner` (`src-actix/auth/provisioner.rs`) accepts an administrator or a service token (`service_tokens`, prefix `obs_svc_`, or `OBSIDIAN_SERVICE_TOKEN`). Service tokens never resolve as user API tokens, so `AdminUser` and `AuthUser` routes refuse them. Use `Provisioner` on any admin route a billing system needs (port ranges, plan limits).
+  - Accounts are keyed by `users.external_id`; `PUT /provisioning/accounts/{external_id}` creates or updates and replaces the password only when it differs, so retries keep sessions. `DELETE` suspends first, halts and deletes the servers, then the account, and answers 204 when it is already gone.
+  - Suspension lives in `users.suspended_at` and `instances.suspended_at`. `AuthService::instance_permission` masks non-admins to `Permission::SUSPENDED` when the server, its owner or the caller is suspended, which also hides the server from SFTP within 5 s. `InstanceManager::start` refuses suspended servers (checked again after `reserve`), auto-start skips them, `ensure_quota` refuses suspended owners, and the scheduler records their runs as missed through `ActionExecutor::is_suspended`. Administrators can't be suspended, because they could lift it.
+  - There is no DNS service yet; when one exists, suspension must remove the server's records.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
