@@ -11,12 +11,12 @@ use crate::openapi::DOCS_PATH;
 use crate::routes::auth::support::is_https;
 use crate::state::AppState;
 
-/// Icons come from the Iconify API, which the icon component reaches through these hosts. Fonts come from Google Fonts.
+/// Fonts come from Google Fonts. Icons ship in the bundle, so the panel contacts no other service.
 const PANEL_POLICY: &str = concat!(
 	"default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; ",
 	"frame-src 'self'; worker-src 'self' blob:; img-src 'self' https: data: blob:; ",
 	"font-src 'self' data: https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; ",
-	"connect-src 'self' https://api.iconify.design https://api.simplesvg.com https://api.unisvg.com"
+	"connect-src 'self'"
 );
 const DEV_SOURCES: &str = " ws://localhost:3000; script-src 'self' 'unsafe-inline'";
 const DOCS_POLICY: &str = concat!(

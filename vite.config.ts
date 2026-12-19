@@ -4,6 +4,7 @@ import {fileURLToPath} from "node:url";
 import {type Plugin, defineConfig, normalizePath} from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import {bundledIcons} from "./vite-icons";
 
 const meshDir = normalizePath(fileURLToPath(new URL("./src/components/worldmap/structure/", import.meta.url)));
 const cellMesherFile = `${meshDir}cell-mesher.ts`;
@@ -55,7 +56,7 @@ function meshVersion(): Plugin {
 }
 
 export default defineConfig({
-    plugins: [react(), tailwindcss(), meshVersion()],
+    plugins: [react(), tailwindcss(), meshVersion(), bundledIcons()],
     clearScreen: false,
     optimizeDeps: {
         entries: ["index.html"]

@@ -11,7 +11,7 @@ export const PLATFORM_NAMES: Record<PlatformId, string> = {
 export const PLATFORM_ICONS: Record<PlatformId, string> = {
   0: "simple-icons:curseforge",
   1: "simple-icons:modrinth",
-  2: "lucide:paper-plane",
+  2: "lucide:send",
   3: "lucide:plug",
 };
 
