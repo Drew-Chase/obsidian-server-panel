@@ -1,4 +1,5 @@
 pub mod email;
+pub mod passkeys;
 pub mod ssh_keys;
 pub mod sessions;
 pub mod tokens;
@@ -19,7 +20,7 @@ use crate::state::AppState;
 pub struct PasswordChangeRequest {
 	pub current_password: String,
 	pub new_password: String,
-	/// API tokens and SSH keys are removed unless this is true.
+	/// API tokens, SSH keys and passkeys are removed unless this is true.
 	#[serde(default)]
 	pub keep_api_tokens: bool,
 }
@@ -85,6 +86,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 	.service(web::resource("/account/password").route(web::post().to(change_password)))
 	.service(web::resource("/account/security-events").route(web::get().to(security_events)))
 	.configure(email::configure)
+	.configure(passkeys::configure)
 	.configure(ssh_keys::configure)
 	.configure(sessions::configure)
 	.configure(tokens::configure)

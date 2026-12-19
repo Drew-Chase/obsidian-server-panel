@@ -1,4 +1,5 @@
 pub mod login;
+pub mod passkey;
 pub mod recovery;
 pub mod support;
 
@@ -14,6 +15,8 @@ use crate::auth::bucket;
 
 const RECOVERY_SECS_PER_REQUEST: u64 = 60;
 const RECOVERY_BURST: u32 = 5;
+const PASSKEY_PROMPT_SECS_PER_REQUEST: u64 = 2;
+const PASSKEY_PROMPT_BURST: u32 = 10;
 
 /// Per-client-IP limiter for endpoints that accept unauthenticated guesses. Honours trusted reverse proxies.
 pub fn rate_limit(seconds_per_request: u64, burst: u32) -> Governor<ClientIpKeyExtractor, NoOpMiddleware> {
@@ -44,6 +47,12 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 	cfg.service(web::resource("/auth/login").route(web::post().to(login::login)))
 	.service(web::resource("/auth/logout").route(web::post().to(login::logout)))
 	.service(web::resource("/auth/me").route(web::get().to(login::me)))
+	.service(
+		web::resource("/auth/passkey/options")
+			.wrap(rate_limit(PASSKEY_PROMPT_SECS_PER_REQUEST, PASSKEY_PROMPT_BURST))
+			.route(web::post().to(passkey::sign_in_options)),
+	)
+	.service(web::resource("/auth/passkey").route(web::post().to(passkey::sign_in)))
 	.service(
 		web::resource("/auth/forgot-password")
 			.wrap(rate_limit(RECOVERY_SECS_PER_REQUEST, RECOVERY_BURST))

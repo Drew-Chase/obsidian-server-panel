@@ -89,7 +89,7 @@ pub async fn delete_user(state: web::Data<AppState>, admin: AdminUser, id: web::
 	tag = "users",
 	params(("id" = i64, Path, description = "User id")),
 	request_body = SetPasswordRequest,
-	responses((status = 204, description = "Password replaced; the user was signed out and their API tokens and trusted addresses were revoked"))
+	responses((status = 204, description = "Password replaced; the user was signed out and their API tokens, SSH keys, passkeys and trusted addresses were revoked"))
 )]
 pub async fn set_password(
 	state: web::Data<AppState>,

@@ -17,6 +17,8 @@ pub struct HealthResponse {
 	pub build: &'static str,
 	pub setup_required: bool,
 	pub smtp_enabled: bool,
+	/// The page origin passkeys work on, or `None` when the public URL is not HTTPS on a domain name.
+	pub passkey_origin: Option<String>,
 	pub running_instances: usize,
 	pub sftp_port: Option<u16>,
 	pub sftp_running: bool,
@@ -39,6 +41,7 @@ pub async fn health(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
 		build: env!("BUILD"),
 		setup_required: state.auth.setup_required().await?,
 		smtp_enabled: crate::email::effective_smtp(&state).await?.is_some(),
+		passkey_origin: crate::routes::auth::passkey::relying_party(&state).ok().map(|rp| rp.origin().to_owned()),
 		running_instances: state.instances.running_count(),
 		sftp_port: (state.config.sftp_port != 0).then_some(state.config.sftp_port),
 		sftp_running: crate::sftp_supervisor::is_running(),

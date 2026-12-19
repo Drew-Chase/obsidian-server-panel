@@ -73,7 +73,7 @@ pub async fn login(
 	Ok(HttpResponse::Ok().json(response))
 }
 
-fn signed_in(state: &AppState, req: &HttpRequest, session_token: String, user: UserProfile) -> HttpResponse {
+pub(super) fn signed_in(state: &AppState, req: &HttpRequest, session_token: String, user: UserProfile) -> HttpResponse {
 	HttpResponse::Ok()
 		.cookie(session_cookie(state, req, session_token))
 		.json(LoginResponse {
