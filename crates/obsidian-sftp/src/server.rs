@@ -50,6 +50,10 @@ impl SftpServer {
 		self.addr
 	}
 
+	pub fn is_finished(&self) -> bool {
+		self.task.is_finished()
+	}
+
 	pub fn stop(&self) {
 		self.task.abort();
 	}

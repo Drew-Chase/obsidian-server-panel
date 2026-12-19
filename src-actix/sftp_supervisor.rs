@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use obsidian_sftp::SftpServer;
@@ -36,7 +36,7 @@ impl SftpSupervisor {
 
 	pub fn stop(&self) {
 		self.task.abort();
-		if let Some(server) = self.server.lock().unwrap_or_else(|e| e.into_inner()).take() {
+		if let Some(server) = lock(&self.server).take() {
 			server.stop();
 		}
 		RUNNING.store(false, Ordering::Relaxed);
@@ -51,17 +51,23 @@ async fn supervise(state: AppState, addr: SocketAddr, slot: Arc<Mutex<Option<Sft
 		match SftpServer::start(addr, &host_key, auth).await {
 			Ok(server) => {
 				info!("SFTP server listening on {}", server.addr());
-				*slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(server);
+				*lock(&slot) = Some(server);
 				RUNNING.store(true, Ordering::Relaxed);
-				if reported {
+				if std::mem::take(&mut reported) {
 					let body = format!("The SFTP server is now listening on {addr}.");
 					notify(&state, "The SFTP server is running", &body).await;
 				}
-				return;
+				while lock(&slot).as_ref().is_some_and(|server| !server.is_finished()) {
+					tokio::time::sleep(RETRY_INTERVAL).await;
+				}
+				lock(&slot).take();
+				RUNNING.store(false, Ordering::Relaxed);
+				warn!(%addr, "SFTP server stopped unexpectedly, restarting");
+				continue;
 			}
 			Err(error) => {
 				warn!(%error, %addr, "SFTP server could not start, retrying");
-				if !reported {
+				if !reported && has_admin(&state).await {
 					reported = true;
 					let body = format!(
 						"The SFTP server could not start on {addr}: {error}. The panel keeps running and tries again every {} seconds. \
@@ -74,6 +80,14 @@ async fn supervise(state: AppState, addr: SocketAddr, slot: Arc<Mutex<Option<Sft
 		}
 		tokio::time::sleep(RETRY_INTERVAL).await;
 	}
+}
+
+fn lock(slot: &Mutex<Option<SftpServer>>) -> MutexGuard<'_, Option<SftpServer>> {
+	slot.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+async fn has_admin(state: &AppState) -> bool {
+	state.auth.setup_required().await.is_ok_and(|required| !required)
 }
 
 async fn notify(state: &AppState, title: &str, body: &str) {
