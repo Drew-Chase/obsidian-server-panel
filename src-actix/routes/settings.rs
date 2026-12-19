@@ -273,7 +273,7 @@ pub async fn remove_smtp(state: web::Data<AppState>, _admin: AdminUser) -> ApiRe
 	tag = "settings",
 	responses(
 		(status = 204, description = "Test email sent to the administrator's address"),
-		(status = 400, description = "SMTP is not configured or the account has no email address")
+		(status = 400, description = "SMTP is not configured, the account has no email address, or the mail server refused the message; the message carries the server's reason")
 	)
 )]
 pub async fn test_smtp(state: web::Data<AppState>, admin: AdminUser) -> ApiResult<HttpResponse> {
