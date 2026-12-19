@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 pub use settings::{
 	ConfigEntry, EntryKind, MapSettings, MapSettingsUpdate, accept_download, apply_settings, port_path, read_download_accepted, read_settings,
-	scalar_entries, set_scalar_entry,
+	scalar_entries, set_scalar_entry, yaml_scalar,
 };
 
 const BLUEMAP_CORE_CONFIG: &str = "core.conf";

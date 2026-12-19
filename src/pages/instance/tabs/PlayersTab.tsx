@@ -99,7 +99,8 @@ export function PlayersPanels() {
             />
             <p className="mt-4 text-xs text-ink-3">
               Names are checked against Mojang, so players who never joined can be added while the server is stopped. A server
-              with online-mode off uses offline UUIDs, which depend on the exact capitalisation.
+              with online-mode off uses offline UUIDs, which depend on the exact capitalisation, unless it sits behind an
+              online-mode BungeeCord or Velocity proxy, which forwards Mojang UUIDs.
             </p>
           </Panel>
           <IpBansPanel

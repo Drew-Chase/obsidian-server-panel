@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::bans::{Prepared, Target, prepare};
 use crate::entries::{self, BANNED_PLAYERS, OPS, USERCACHE, WHITELIST, remove_player, upsert_player};
-use crate::identity::{offline_uuid, online_mode, resolve, validate_name};
+use crate::identity::{offline_uuid, online_uuids, resolve, validate_name};
 use crate::manager::InstanceManager;
 use crate::model::{BanOptions, Player, PlayerAction, PlayerLookup};
 
@@ -75,7 +75,7 @@ impl InstanceManager {
 					player.uuid = entries::text(&entry, "uuid").map(str::to_owned);
 				}
 			}
-			if !online_mode(dir).await? {
+			if !online_uuids(dir).await? {
 				for player in players.values_mut().filter(|player| player.uuid.is_none()) {
 					player.uuid = Some(offline_uuid(&player.name));
 				}

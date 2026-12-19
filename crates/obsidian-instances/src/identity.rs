@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use md5::{Digest, Md5};
 use obsidian_common::{CommonError, Result};
@@ -31,9 +31,36 @@ pub(crate) fn offline_uuid(name: &str) -> String {
 	format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }
 
-pub(crate) async fn online_mode(dir: &Path) -> Result<bool> {
+async fn read_optional(path: PathBuf) -> Option<String> {
+	tokio::fs::read_to_string(path).await.ok()
+}
+
+fn flag(text: Option<&str>, path: &[&str]) -> Option<bool> {
+	obsidian_maps::yaml_scalar(text?, path).ok()??.trim().parse().ok()
+}
+
+/// A backend behind an online-mode BungeeCord or Velocity proxy runs with `online-mode=false`, yet its players
+/// carry their Mojang UUIDs, which the proxy forwards.
+async fn behind_online_proxy(dir: &Path) -> bool {
+	let spigot = read_optional(dir.join("spigot.yml")).await;
+	let global = read_optional(dir.join("config").join("paper-global.yml")).await;
+	let legacy = read_optional(dir.join("paper.yml")).await;
+	let (global, legacy) = (global.as_deref(), legacy.as_deref());
+	let forwarded = |enabled: Option<bool>, online: Option<bool>| enabled == Some(true) && online != Some(false);
+	let bungee_online =
+		flag(global, &["proxies", "bungee-cord", "online-mode"]).or_else(|| flag(legacy, &["settings", "bungee-online-mode"]));
+	forwarded(flag(spigot.as_deref(), &["settings", "bungeecord"]), bungee_online)
+		|| forwarded(flag(global, &["proxies", "velocity", "enabled"]), flag(global, &["proxies", "velocity", "online-mode"]))
+		|| forwarded(
+			flag(legacy, &["settings", "velocity-support", "enabled"]),
+			flag(legacy, &["settings", "velocity-support", "online-mode"]),
+		)
+}
+
+pub(crate) async fn online_uuids(dir: &Path) -> Result<bool> {
 	let properties = properties::read(dir).await?;
-	Ok(properties.get("online-mode").is_none_or(|value| !value.trim().eq_ignore_ascii_case("false")))
+	let online = properties.get("online-mode").is_none_or(|value| !value.trim().eq_ignore_ascii_case("false"));
+	Ok(online || behind_online_proxy(dir).await)
 }
 
 async fn cached(dir: &Path, name: &str) -> Result<Option<PlayerLookup>> {
@@ -51,7 +78,7 @@ pub(crate) async fn resolve(dir: &Path, mojang: &Mojang, name: &str) -> Result<P
 	if let Some(known) = cached(dir, name).await? {
 		return Ok(known);
 	}
-	if !online_mode(dir).await? {
+	if !online_uuids(dir).await? {
 		return Ok(PlayerLookup { name: name.to_owned(), uuid: offline_uuid(name), source: UuidSource::Offline });
 	}
 	let profile = mojang.lookup(name).await?;
@@ -103,5 +130,20 @@ mod tests {
 		let dir = tempfile::tempdir().unwrap();
 		let error = resolve(dir.path(), &Mojang::with_base("http://127.0.0.1:1"), "Notch").await.unwrap_err();
 		assert!(matches!(error, CommonError::Conflict(_)), "{error}");
+	}
+
+	#[tokio::test]
+	async fn proxied_backends_keep_mojang_uuids() {
+		let dir = tempfile::tempdir().unwrap();
+		let global = dir.path().join("config").join("paper-global.yml");
+		std::fs::write(dir.path().join("server.properties"), "online-mode=false\n").unwrap();
+		assert!(!online_uuids(dir.path()).await.unwrap());
+		std::fs::create_dir(dir.path().join("config")).unwrap();
+		std::fs::write(&global, "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n").unwrap();
+		assert!(online_uuids(dir.path()).await.unwrap());
+		std::fs::write(&global, "proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n").unwrap();
+		assert!(!online_uuids(dir.path()).await.unwrap());
+		std::fs::write(dir.path().join("spigot.yml"), "settings:\n  bungeecord: true\n").unwrap();
+		assert!(online_uuids(dir.path()).await.unwrap());
 	}
 }

@@ -270,7 +270,8 @@ Examples of what to record:
   never installs Java. `quotes.ts` mirrors the quote check in the browser.
 - **Players and bans:**
   - `obsidian-instances/src/identity.rs` resolves a name for a stopped server: `usercache.json` first, then a
-    derived offline UUID when `online-mode=false`, otherwise Mojang through `mojang.rs` (cached, and limited to 30
+    derived offline UUID when `online-mode=false` and no online-mode BungeeCord or Velocity forwarding is set in `spigot.yml`,
+    `config/paper-global.yml` or `paper.yml`, otherwise Mojang through `mojang.rs` (cached, and limited to 30
     lookups a minute so the host IP stays under Mojang's limit). Offline UUIDs depend on the exact capitalisation.
   - Vanilla has no timed bans and rewrites its ban lists from memory, so temporary bans live in the
     `temporary_bans` table and a 30 s sweeper (`bans::spawn_sweeper`, started with the monitor) pardons them. A
