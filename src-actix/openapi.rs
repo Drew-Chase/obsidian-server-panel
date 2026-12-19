@@ -348,7 +348,6 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			crate::routes::logs::ShareRequest,
 			crate::routes::files::archive::ArchiveRequest,
 			crate::routes::files::archive::ExtractRequest,
-			crate::routes::files::archive::ArchiveResult,
 			crate::routes::files::archive::ArchiveStarted,
 			crate::routes::files::uploads::CreateUploadRequest,
 			crate::routes::files::uploads::UploadStatus,

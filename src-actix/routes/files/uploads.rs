@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use futures_util::StreamExt;
 use obsidian_auth::{Permission, generate_token};
-use obsidian_common::{CommonError, InstanceId};
+use obsidian_common::{CommonError, InstanceId, Unfinished};
 use serde::{Deserialize, Serialize};
 use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
@@ -191,6 +191,7 @@ pub async fn cancel_upload(
 }
 
 pub(crate) async fn begin_upload(state: &AppState, meta: UploadMeta) -> ApiResult<UploadStatus> {
+	obsidian_common::disk::ensure_space(&state.paths.uploads_dir, meta.size)?;
 	tokio::spawn(sweep_stale(state.paths.uploads_dir.clone()));
 	let upload_id = generate_token();
 	fs::write(part_path(state, &upload_id), b"").await.map_err(io_err)?;
@@ -246,11 +247,24 @@ pub(crate) async fn place_upload(
 	}
 	let part = part_path(state, &upload_id);
 	if fs::rename(&part, target).await.is_err() {
-		fs::copy(&part, target).await.map_err(io_err)?;
-		let _ = fs::remove_file(&part).await;
+		copy_across(&part, target, received).await?;
 	}
 	let _ = fs::remove_file(meta_path(state, &upload_id)).await;
 	Ok(status(upload_id, meta, received))
+}
+
+/// For an uploads folder on another disk. The copy lands beside the target first, so a full disk never
+/// leaves a cut-off file under the real name.
+async fn copy_across(part: &Path, target: &Path, size: u64) -> ApiResult<()> {
+	let parent = target.parent().unwrap_or(target);
+	obsidian_common::disk::ensure_space(parent, size)?;
+	let mut name = target.file_name().unwrap_or_default().to_os_string();
+	name.push(".uploading");
+	let staged = Unfinished::new(target.with_file_name(name));
+	fs::copy(part, staged.path()).await.map_err(io_err)?;
+	staged.commit(target).await.map_err(io_err)?;
+	let _ = fs::remove_file(part).await;
+	Ok(())
 }
 
 pub(crate) async fn discard_upload(state: &AppState, upload_id: &str) -> ApiResult<()> {

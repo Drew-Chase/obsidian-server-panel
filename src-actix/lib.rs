@@ -156,7 +156,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let server = HttpServer::new(move || {
 		App::new()
 			.app_data(data.clone())
-			.app_data(json_config())
+			.app_data(json_config(JSON_BODY_LIMIT))
 			.wrap(middleware::from_fn(csrf::verify_origin))
 			// Map proxy paths carry a one-hour token, so they stay out of the access log.
 			.wrap(middleware::Logger::default().exclude_regex(r"/map/[^/]+/t/"))
@@ -248,8 +248,8 @@ async fn announce_setup(state: &AppState) -> Result<()> {
 	Ok(())
 }
 
-fn json_config() -> web::JsonConfig {
-	web::JsonConfig::default().limit(JSON_BODY_LIMIT).error_handler(|err, _req| {
+pub(crate) fn json_config(limit: usize) -> web::JsonConfig {
+	web::JsonConfig::default().limit(limit).error_handler(|err, _req| {
 		let body = json!({ "error": err.to_string() });
 		actix_web::error::InternalError::from_response(err, HttpResponse::BadRequest().json(body)).into()
 	})

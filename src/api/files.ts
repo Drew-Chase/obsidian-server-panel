@@ -11,6 +11,9 @@ export interface FileEntry {
   modified: number;
 }
 
+/** The largest text file the editor opens and saves, matching the server. */
+export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+
 export interface TextFile {
   path: string;
   content: string;
@@ -26,11 +29,6 @@ export interface UploadStatus {
 
 export interface ArchiveStarted {
   task_id: number;
-}
-
-export interface ArchiveResult {
-  path: string;
-  entries: number;
 }
 
 export const filesKey = (id: number) => ["instances", id, "files"] as const;
@@ -64,7 +62,7 @@ export const archiveEntries = (id: number, paths: string[], dest: string) =>
   api.post<ArchiveStarted>(`${filesPath(id)}/archive`, { paths, dest });
 
 export const extractArchive = (id: number, path: string) =>
-  api.post<ArchiveResult>(`${filesPath(id)}/extract`, { path });
+  api.post<ArchiveStarted>(`${filesPath(id)}/extract`, { path });
 
 export const downloadUrl = (id: number, path: string) => `${BASE}${filesPath(id)}/download?${query({ path })}`;
 
