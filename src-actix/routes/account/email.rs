@@ -109,8 +109,7 @@ pub async fn verify(
 pub fn configure(cfg: &mut web::ServiceConfig) {
 	cfg.service(
 		web::resource("/account/email/verification")
-			.wrap(rate_limit(SEND_SECS_PER_REQUEST, SEND_BURST))
-			.route(web::post().to(send_verification))
+			.route(web::post().to(send_verification).wrap(rate_limit(SEND_SECS_PER_REQUEST, SEND_BURST)))
 			.route(web::delete().to(cancel_verification)),
 	)
 	.service(web::resource("/account/email/verify").route(web::post().to(verify)));

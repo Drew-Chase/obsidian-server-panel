@@ -22,7 +22,7 @@ impl AuthService {
 		let Some(user) = self.user_for_api_token(token).await? else {
 			return Ok(None);
 		};
-		if user.username != username {
+		if !user.username.eq_ignore_ascii_case(username) {
 			self.record_event(Some(user.id), "sftp_login_failed", Some(&client.ip), None).await?;
 			return Err(CommonError::Unauthorized("the API token belongs to another user".into()));
 		}
