@@ -41,8 +41,8 @@ pub async fn stats_history(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONSOLE_READ).await?;
 	let to = query.to.unwrap_or_else(|| Utc::now().timestamp());
-	let from = query.from.unwrap_or(to - DEFAULT_RANGE_SECS);
-	if from >= to || to - from > LONGEST {
+	let from = query.from.unwrap_or(to.saturating_sub(DEFAULT_RANGE_SECS));
+	if from >= to || to.checked_sub(from).is_none_or(|span| span > LONGEST) {
 		return Err(CommonError::Invalid(format!("the range must be between 1 second and {} days", LONGEST / 86_400)).into());
 	}
 	Ok(HttpResponse::Ok().json(state.instances.history(id, from, to).await?))
