@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use obsidian_common::{CommonError, InstanceId, Result, TaskHandle};
 use walkdir::WalkDir;
 
+use crate::archive::DELETED_DIR;
 use crate::chunks::dir_size;
 
 const REPORT_STEP: f32 = 0.005;
@@ -28,15 +29,30 @@ pub(crate) fn prepare(current: &Path, target: &Path, move_existing: bool) -> Res
 	tempfile::tempfile_in(&target)
 		.map_err(|error| CommonError::Invalid(format!("the panel cannot write to {}: {error}", target.display())))?;
 	if move_existing
-		&& let Some(clash) = instance_dirs(&current)?.into_iter().find(|dir| target.join(name(dir)).exists())
+		&& let Some(clash) = movable_dirs(&current)?.into_iter().find(|dir| target.join(dir).exists())
 	{
 		return Err(CommonError::Conflict(format!(
-			"{} already holds backups for server {}",
+			"{} already holds backups named {}",
 			target.display(),
-			name(&clash).to_string_lossy()
+			clash.display()
 		)));
 	}
 	Ok(target)
+}
+
+/// The folders a move carries over, relative to `root`: each server's backups and each kept set of a deleted server.
+fn movable_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+	let mut dirs: Vec<PathBuf> = instance_dirs(root)?.iter().map(|dir| PathBuf::from(name(dir))).collect();
+	let deleted = root.join(DELETED_DIR);
+	if deleted.is_dir() {
+		for entry in fs::read_dir(&deleted)? {
+			let entry = entry?;
+			if entry.file_type()?.is_dir() {
+				dirs.push(Path::new(DELETED_DIR).join(entry.file_name()));
+			}
+		}
+	}
+	Ok(dirs)
 }
 
 pub(crate) fn instance_dirs(root: &Path) -> Result<Vec<PathBuf>> {
@@ -59,11 +75,17 @@ enum Moved {
 /// Moves every server's backups from `from` to `to`. Nothing is deleted from `from` until all of them have arrived,
 /// and a failure puts back what was already moved.
 pub(crate) fn move_all(from: &Path, to: &Path, task: &TaskHandle) -> Result<()> {
-	let dirs = instance_dirs(from)?;
-	let mut progress = Progress::new(task, dirs.iter().map(|dir| dir_size(dir)).sum());
+	let dirs = movable_dirs(from)?;
+	let mut progress = Progress::new(task, dirs.iter().map(|dir| dir_size(&from.join(dir))).sum());
 	let mut moved: Vec<(PathBuf, PathBuf, Moved)> = Vec::with_capacity(dirs.len());
-	for source in dirs {
-		let dest = to.join(name(&source));
+	for relative in dirs {
+		let (source, dest) = (from.join(&relative), to.join(&relative));
+		if let Some(parent) = dest.parent()
+			&& let Err(error) = fs::create_dir_all(parent)
+		{
+			roll_back(&moved);
+			return Err(error.into());
+		}
 		match transfer(&source, &dest, &mut progress) {
 			Ok(how) => moved.push((source, dest, how)),
 			Err(error) => {
@@ -79,6 +101,7 @@ pub(crate) fn move_all(from: &Path, to: &Path, task: &TaskHandle) -> Result<()> 
 			tracing::warn!(%error, path = %source.display(), "could not remove the old copy of moved backups");
 		}
 	}
+	let _ = fs::remove_dir(from.join(DELETED_DIR));
 	let _ = fs::remove_dir(from);
 	Ok(())
 }

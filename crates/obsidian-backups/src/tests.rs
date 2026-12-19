@@ -6,7 +6,7 @@ use obsidian_db::Db;
 
 use crate::chunks::ChunkStore;
 use crate::manifest;
-use crate::model::{BackupPolicy, RetentionPolicy, SnapshotInfo};
+use crate::model::{BackupPolicy, RetentionPolicy, ServerRecord, SnapshotInfo};
 use crate::store::BackupStore;
 use crate::{restore, retention, snapshot};
 
@@ -181,5 +181,56 @@ async fn relocation_moves_or_leaves_snapshots() -> Result<()> {
 	assert!(store.list(1).await?.is_empty(), "snapshots left behind drop out of the panel");
 	store.relocate(elsewhere, false, true, &task).await?;
 	assert_eq!(store.list(1).await?.len(), 2, "pointing back at the old folder brings them back");
+	Ok(())
+}
+
+#[tokio::test]
+async fn deleted_servers_keep_or_drop_their_backups() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let paths = Paths::new(dir.path().join("data"))?;
+	let db = Db::open(&paths).await?;
+	sqlx::query("INSERT INTO users (username, password_hash) VALUES ('owner', 'hash')").execute(db.pool()).await?;
+	for id in [1, 2, 3] {
+		sqlx::query(
+			"INSERT INTO instances (id, owner_id, name, loader, mc_version, directory) VALUES (?, 1, 'test', 'vanilla', '1.21.4', '')",
+		)
+		.bind(id)
+		.execute(db.pool())
+		.await?;
+	}
+	let source = dir.path().join("server");
+	fs::create_dir_all(&source)?;
+	fs::write(source.join("level.dat"), vec![5u8; 3000])?;
+	let task = TaskRegistry::new(EventBus::new()).create("test", "test", None);
+	let store = BackupStore::open(&paths.backups_dir, db.clone()).await?;
+	let kept = store.snapshot(1, source.clone(), "manual", &task).await?;
+	store.snapshot(2, source.clone(), "manual", &task).await?;
+	store.snapshot(3, source.clone(), "manual", &task).await?;
+
+	sqlx::query("DELETE FROM instances WHERE id IN (1, 2, 3)").execute(db.pool()).await?;
+	let record = ServerRecord { name: "Survival".into(), owner_id: Some(1), ..ServerRecord::default() };
+	let key = store.keep_deleted(1, &record).await?.expect("server 1 had backups");
+	store.discard_deleted(2).await?;
+	assert!(!paths.backups_dir.join("2").exists());
+	assert!(store.keep_deleted(2, &record).await?.is_none(), "nothing is left to keep");
+
+	BackupStore::open(&paths.backups_dir, db.clone()).await?;
+	let listed = store.deleted_servers().await?;
+	assert_eq!(listed.len(), 2, "server 3 was deleted without the panel, so its backups are found at boot");
+	let survival = store.deleted_server(&key).await?;
+	assert_eq!(survival.server.expect("record").name, "Survival");
+	assert_eq!(survival.snapshots[0].id, kept.id);
+
+	let target = dir.path().join("recovered");
+	store.restore_deleted(&key, &kept.id, target.clone(), &task).await?;
+	assert_eq!(fs::read(target.join("level.dat"))?, vec![5u8; 3000]);
+
+	let elsewhere = dir.path().join("elsewhere");
+	store.relocate(elsewhere.clone(), true, true, &task).await?;
+	assert_eq!(store.deleted_servers().await?.len(), 2, "kept backups move with the folder");
+	assert!(!paths.backups_dir.exists());
+	store.remove_deleted(&key).await?;
+	assert_eq!(store.deleted_servers().await?.len(), 1);
+	assert!(store.deleted_server("1-../../x").await.is_err());
 	Ok(())
 }
