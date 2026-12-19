@@ -1,4 +1,5 @@
 import { cn } from "@heroui/react";
+import { Icon } from "@iconify-icon/react";
 import type { SnapshotInfo } from "../../api/backups";
 import { snapshotDownloadUrl } from "../../api/backups";
 import { Chip } from "../ui/Chip";
@@ -14,9 +15,10 @@ interface SnapshotListProps {
   onBrowse: (snapshot: string) => void;
   onRestore: (snapshot: string) => void;
   onDelete: (snapshot: string) => void;
+  onLock: (snapshot: string, locked: boolean) => void;
 }
 
-export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrowse, onRestore, onDelete }: SnapshotListProps) {
+export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrowse, onRestore, onDelete, onLock }: SnapshotListProps) {
   return (
     <ul className="divide-y divide-line">
       {snapshots.map((snapshot) => (
@@ -28,6 +30,12 @@ export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrow
             <div className="flex items-center gap-2">
               <span className="truncate font-mono text-xs text-ink-1">{snapshot.id.slice(0, 16)}</span>
               <Chip tone={snapshot.damaged ? "rose" : labelTone(snapshot.label)}>{snapshot.label}</Chip>
+              {snapshot.locked && (
+                <Chip tone="amber">
+                  <Icon icon="lucide:lock" width={11} height={11} aria-hidden />
+                  Locked
+                </Chip>
+              )}
             </div>
             <p className="font-mono text-[11px] text-ink-3">
               {formatDateTime(snapshot.created_at)}{" "}
@@ -55,13 +63,20 @@ export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrow
                   isDisabled={disabled}
                   onConfirm={() => onRestore(snapshot.id)}
                 />
+                <GhostButton
+                  size="sm"
+                  isDisabled={disabled}
+                  onPress={() => onLock(snapshot.id, !snapshot.locked)}
+                >
+                  {snapshot.locked ? "Unlock" : "Lock"}
+                </GhostButton>
               </>
             )}
             <ConfirmButton
               label="Delete"
               confirmLabel="Confirm delete"
               danger
-              isDisabled={disabled}
+              isDisabled={disabled || snapshot.locked}
               onConfirm={() => onDelete(snapshot.id)}
             />
           </div>

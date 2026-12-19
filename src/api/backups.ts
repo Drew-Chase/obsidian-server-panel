@@ -10,6 +10,7 @@ export interface SnapshotInfo {
   size_bytes: number;
   created_at: string;
   damaged: boolean;
+  locked: boolean;
 }
 
 export interface TreeEntry {
@@ -21,6 +22,7 @@ export interface TreeEntry {
 
 export interface StoreStats {
   snapshots: number;
+  locked: number;
   total_bytes: number;
   stored_bytes: number;
   dedup_ratio: number;
@@ -97,6 +99,15 @@ export function useRestoreBackup(instanceId: number) {
         `/instances/${instanceId}/backups/${encodeURIComponent(snapshot)}/restore`,
         path === undefined ? undefined : { path },
       ),
+  });
+}
+
+export function useLockBackup(instanceId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ snapshot, locked }: { snapshot: string; locked: boolean }) =>
+      api.put<SnapshotInfo>(`/instances/${instanceId}/backups/${encodeURIComponent(snapshot)}/lock`, { locked }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: backupsKey(instanceId) }),
   });
 }
 

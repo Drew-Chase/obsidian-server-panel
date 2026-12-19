@@ -6,11 +6,13 @@ import {
   useBackupStats,
   useCreateBackup,
   useDeleteBackup,
+  useLockBackup,
   useRestoreBackup,
   useSnapshots,
   type BackupStarted,
 } from "../../../api/backups";
 import { useTasks, type TaskView } from "../../../api/tasks";
+import { BackupLimitsPanel } from "../../../components/backups/BackupLimitsPanel";
 import { BackupLocation } from "../../../components/backups/BackupLocation";
 import { BackupPolicyEditor } from "../../../components/backups/BackupPolicyEditor";
 import { SnapshotBrowser } from "../../../components/backups/SnapshotBrowser";
@@ -32,15 +34,16 @@ export function BackupsTab() {
   const create = useCreateBackup(instanceId);
   const restore = useRestoreBackup(instanceId);
   const remove = useDeleteBackup(instanceId);
+  const lock = useLockBackup(instanceId);
   const tasks = useTasks();
 
   const [browsing, setBrowsing] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
 
   const task = tasks.data?.find((item) => item.id === taskId);
-  const busy = create.isPending || restore.isPending || remove.isPending;
+  const busy = create.isPending || restore.isPending || remove.isPending || lock.isPending;
   const browsed = snapshots.data?.find((snapshot) => snapshot.id === browsing);
-  const failure = create.error ?? restore.error ?? remove.error;
+  const failure = create.error ?? restore.error ?? remove.error ?? lock.error;
 
   const trackTask = (started: BackupStarted) => setTaskId(started.task_id);
   const restoreSnapshot = (snapshot: string, path?: string) => restore.mutate({ snapshot, path }, { onSuccess: trackTask });
@@ -91,6 +94,7 @@ export function BackupsTab() {
             onBrowse={setBrowsing}
             onRestore={(snapshot) => restoreSnapshot(snapshot)}
             onDelete={deleteSnapshot}
+            onLock={(snapshot, locked) => lock.mutate({ snapshot, locked })}
           />
         )}
       </Panel>
@@ -105,6 +109,8 @@ export function BackupsTab() {
           onRestore={(path) => restoreSnapshot(browsed.id, path)}
         />
       )}
+
+      <BackupLimitsPanel instanceId={instanceId} />
 
       <Panel title="Retention and excludes">
         {policy.data && (
