@@ -42,8 +42,8 @@ async fn eventually(what: &str, mut check: impl AsyncFnMut() -> bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
-	// A short path, because Unix socket paths are limited to about 100 bytes.
-	let temp = tempfile::tempdir().expect("temp dir");
+	// macOS caps Unix socket paths at 104 bytes and its temp folder is already long, so /tmp keeps the path short.
+	let temp = if cfg!(unix) { tempfile::tempdir_in("/tmp") } else { tempfile::tempdir() }.expect("temp dir");
 	let dir = temp.path().to_path_buf();
 	let paths = Paths::new(&dir).expect("paths");
 	let db = Db::open(&paths).await.expect("db");
@@ -65,7 +65,13 @@ async fn reattaching_turns_saving_back_on_after_an_interrupted_backup() {
 	config.save(&paths, INSTANCE).await.expect("save config");
 	// SAFETY: this is the only async test in the binary and it is set before any other thread reads the variable.
 	unsafe { std::env::set_var(DATA_DIR_ENV, &dir) };
-	let runner = tokio::spawn(obsidian_runner::run(INSTANCE, "test-build"));
+	let runner = tokio::spawn(async {
+		let outcome = obsidian_runner::run(INSTANCE, "test-build").await;
+		if let Err(error) = &outcome {
+			eprintln!("the runner stopped: {error}");
+		}
+		outcome
+	});
 	eventually("the runner", async || RunnerClient::connect(&paths, INSTANCE).await.is_ok()).await;
 
 	let marker = paths.runners_dir.join(format!("{INSTANCE}.saves-paused"));
