@@ -17,7 +17,8 @@ pub struct AccountSpec {
 	/// An empty string removes the address; omitted keeps it.
 	#[serde(default)]
 	pub email: Option<String>,
-	/// Required to create the account. Later calls replace it only when it differs, which signs the user out.
+	/// Required to create the account unless single sign-on is on, in which case the user can sign in only through the provider
+	/// until they set a password. Later calls replace it only when it differs, which signs the user out.
 	#[serde(default)]
 	pub password: Option<String>,
 	/// How many servers the account may own. Omitted: the panel default when created, unchanged afterwards.
@@ -62,12 +63,18 @@ impl AuthService {
 	}
 
 	async fn create_provisioned(&self, external_id: &str, spec: &AccountSpec, by: &str) -> Result<UserProfile> {
-		let password = spec
-			.password
-			.as_deref()
-			.ok_or_else(|| CommonError::Invalid("a password is required to create the account".into()))?;
-		validate::password(password)?;
-		let hash = offload_hash(password.to_owned()).await?;
+		let hash = match spec.password.as_deref() {
+			Some(password) => {
+				validate::password(password)?;
+				offload_hash(password.to_owned()).await?
+			}
+			None if self.sso_button().await?.is_some() => String::new(),
+			None => {
+				return Err(CommonError::Invalid(
+					"a password is required to create the account while single sign-on is off".into(),
+				));
+			}
+		};
 		let user = NewUser {
 			username: spec.username.trim().to_owned(),
 			email: spec.email.clone().filter(|email| !email.trim().is_empty()),

@@ -50,6 +50,8 @@ pub struct UserProfile {
 	#[schema(value_type = Option<String>)]
 	pub suspended_at: Option<i64>,
 	pub suspension_reason: Option<String>,
+	/// False for an account created by single sign-on until its user sets a password.
+	pub has_password: bool,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
@@ -237,6 +239,21 @@ pub struct PasskeyInfo {
 	pub name: String,
 	/// The domain the passkey was created for. It signs in only while the public URL uses this domain.
 	pub rp_id: String,
+	#[serde(serialize_with = "serialize_timestamp")]
+	#[schema(value_type = String)]
+	pub created_at: i64,
+	#[serde(serialize_with = "serialize_optional_timestamp")]
+	#[schema(value_type = Option<String>)]
+	pub last_used_at: Option<i64>,
+}
+
+/// A single sign-on account connected to a panel account.
+#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
+pub struct SsoIdentityInfo {
+	pub id: i64,
+	pub issuer: String,
+	/// The address the provider reported at the last sign-in.
+	pub email: Option<String>,
 	#[serde(serialize_with = "serialize_timestamp")]
 	#[schema(value_type = String)]
 	pub created_at: i64,

@@ -13,6 +13,8 @@ mod service_tokens;
 mod settings;
 mod sessions;
 mod sftp;
+mod sso;
+mod sso_accounts;
 mod ssh_keys;
 mod suspension;
 mod token_auth;
@@ -43,6 +45,7 @@ pub use provisioning::{AccountSpec, Provisioned};
 pub use recovery::PasswordResetRequest;
 pub use service_tokens::{ENVIRONMENT_TOKEN_NAME, NewServiceToken, SERVICE_TOKEN_PREFIX, ServiceClient, ServiceTokenInfo};
 pub use sftp::{SftpCredential, SftpLogin};
+pub use sso::{SsoError, SsoFailure, SsoIntent, SsoOutcome, SsoStart};
 pub use suspension::suspension_reason;
 
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
@@ -56,6 +59,7 @@ macro_rules! profile_select {
 			"(SELECT v.email FROM email_verifications v WHERE v.user_id = users.id AND v.used_at IS NULL ",
 			"ORDER BY v.id DESC LIMIT 1) AS pending_email, ",
 			"is_admin, instance_limit, totp_enabled, totp_every_login, created_at, external_id, suspended_at, suspension_reason, ",
+			"password_hash <> '' AS has_password, ",
 			crate::policy::policy_sql!(),
 			" AS two_factor_policy FROM users ",
 			$tail
@@ -71,11 +75,12 @@ pub struct AuthService {
 	secrets: SecretBox,
 	environment_token: Arc<RwLock<Option<blake3::Hash>>>,
 	ceremonies: Ceremonies,
+	sso: sso::SsoState,
 }
 
 impl AuthService {
 	pub fn new(db: Db, bus: EventBus, secrets: SecretBox) -> Self {
-		Self { db, bus, secrets, environment_token: Arc::default(), ceremonies: Ceremonies::default() }
+		Self { db, bus, secrets, environment_token: Arc::default(), ceremonies: Ceremonies::default(), sso: sso::SsoState::default() }
 	}
 
 	fn pool(&self) -> &SqlitePool {

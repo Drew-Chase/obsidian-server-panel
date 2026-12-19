@@ -25,11 +25,14 @@ tokio = { workspace = true }
 totp-rs = { workspace = true }
 webauthn-rs = { workspace = true }
 webauthn-rs-proto = { workspace = true }
+openidconnect = { workspace = true }
+reqwest = { workspace = true }
 moka = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true }
 
 [dev-dependencies]
+actix-web = { workspace = true }
 tempfile = "3"
 base64 = "0.22"
 p256 = "0.14"
