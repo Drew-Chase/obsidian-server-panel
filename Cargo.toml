@@ -57,6 +57,7 @@ obsidian-worldmap = { path = "crates/obsidian-worldmap" }
 obsidian-worldmap-service = { path = "crates/obsidian-worldmap-service" }
 obsidian-databases = { path = "crates/obsidian-databases" }
 obsidian-metrics = { path = "crates/obsidian-metrics" }
+obsidian-templates = { path = "crates/obsidian-templates" }
 
 actix-web = "4.20"
 actix-files = "0.7"
@@ -167,6 +168,7 @@ obsidian-activity = { workspace = true }
 obsidian-databases = { workspace = true }
 obsidian-worlds = { workspace = true }
 obsidian-webhooks = { workspace = true }
+obsidian-templates = { workspace = true }
 actix-web = { workspace = true }
 actix-files = { workspace = true }
 actix-governor = { workspace = true }

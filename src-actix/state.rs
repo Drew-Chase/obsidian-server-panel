@@ -17,6 +17,7 @@ use obsidian_migration::MigrationManager;
 use obsidian_net::UpnpManager;
 use obsidian_scheduler::Scheduler;
 use obsidian_webhooks::WebhookService;
+use obsidian_templates::TemplateManager;
 use obsidian_worldmap_service::WorldMapService;
 use obsidian_worlds::WorldManager;
 
@@ -48,6 +49,7 @@ pub struct AppState {
 	pub worldmap: Arc<WorldMapService>,
 	pub worlds: Arc<WorldManager>,
 	pub dir_sizes: DirSizes,
+	pub templates: Arc<TemplateManager>,
 	pub demand: TopicDemand,
 	pub public_url: PublicUrl,
 	pub webhooks: Arc<WebhookService>,
@@ -104,6 +106,13 @@ impl AppState {
 		));
 		migrations.recover().await?;
 		let worlds = Arc::new(WorldManager::new(Arc::clone(&instances), Arc::clone(&backups), tasks.clone(), bus.clone()));
+		let templates = Arc::new(TemplateManager::new(
+			db.clone(),
+			Arc::clone(&instances),
+			Arc::clone(&content),
+			Arc::clone(&backups),
+			tasks.clone(),
+		));
 		if let (Some(username), Some(password)) = (&config.admin.username, &config.admin.password) {
 			auth.bootstrap_admin(username, config.admin.email.as_deref(), password).await?;
 		}
@@ -138,6 +147,7 @@ impl AppState {
 			worldmap,
 			worlds,
 			dir_sizes: DirSizes::default(),
+			templates,
 			demand,
 			public_url,
 			webhooks,

@@ -35,6 +35,7 @@ pub mod settings;
 pub mod setup;
 pub mod sftp;
 pub mod tasks;
+pub mod templates;
 pub mod users;
 pub mod webhooks;
 pub mod worldmap;
@@ -79,6 +80,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(backup_limits::configure)
 			.configure(deleted_backups::configure)
 			.configure(worlds::configure)
+			.configure(templates::configure)
 			.configure(migration::configure)
 			.configure(schedules::configure)
 			.configure(members::configure)

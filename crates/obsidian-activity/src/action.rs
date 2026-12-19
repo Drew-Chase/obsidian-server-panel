@@ -22,6 +22,12 @@ pub enum Action {
 	#[serde(rename = "instance.banner")]
 	#[strum(serialize = "instance.banner")]
 	InstanceBanner,
+	#[serde(rename = "instance.clone")]
+	#[strum(serialize = "instance.clone")]
+	InstanceClone,
+	#[serde(rename = "instance.template")]
+	#[strum(serialize = "instance.template")]
+	InstanceTemplate,
 	#[serde(rename = "power.start")]
 	#[strum(serialize = "power.start")]
 	PowerStart,

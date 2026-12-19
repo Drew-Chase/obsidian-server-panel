@@ -1,0 +1,28 @@
+[package]
+name = "obsidian-templates"
+version = "0.0.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[dependencies]
+chrono = { workspace = true }
+ignore = "0.4"
+obsidian-backups = { workspace = true }
+obsidian-common = { workspace = true }
+obsidian-content = { workspace = true }
+obsidian-db = { workspace = true }
+obsidian-instances = { workspace = true }
+obsidian-worlds = { workspace = true }
+reflink-copy = "0.1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+obsidian-java = { workspace = true }
+obsidian-net = { workspace = true }
