@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, upload } from "./client";
 import { REFRESH_MS } from "./polling";
+import { portsKey } from "./ports";
 import type { LoaderKind } from "./loaders";
 
 export type RunState = "starting" | "running" | "stopping" | "stopped" | "crashed";
@@ -286,7 +287,10 @@ export function useUpdateInstance(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (patch: UpdateInstanceInput) => api.patch<InstanceView>(`/instances/${id}`, patch),
-    onSuccess: (view) => putInstance(queryClient, view),
+    onSuccess: (view) => {
+      putInstance(queryClient, view);
+      void queryClient.invalidateQueries({ queryKey: portsKey });
+    },
   });
 }
 

@@ -7,6 +7,8 @@ import { GhostButton } from "../../components/ui/GhostButton";
 import { FormField } from "../account/FormField";
 import { SwitchRow } from "../../components/ui/SwitchRow";
 import { errorMessage } from "../account/errorMessage";
+import { formatRange, parseRange, sameRange, useSetPortRange, useUserPorts, type PortMove } from "../../api/ports";
+import { PortMoves, PortRangeField } from "./PortRangeField";
 
 interface UserDialogProps {
   state: UseOverlayStateReturn;
@@ -44,14 +46,21 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
   const update = useUpdateUser();
   const remove = useDeleteUser();
   const setUserPassword = useSetUserPassword();
+  const setPortRange = useSetPortRange();
+  const ports = useUserPorts(user?.id ?? null);
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
   const [isAdmin, setIsAdmin] = useState(user?.is_admin ?? false);
   const [limit, setLimit] = useState(user ? String(user.instance_limit) : "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [rangeText, setRangeText] = useState<string | null>(null);
+  const [moved, setMoved] = useState<PortMove[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const saving = create.isPending || update.isPending || setUserPassword.isPending;
+  const saving = create.isPending || update.isPending || setUserPassword.isPending || setPortRange.isPending;
+  const currentRange = ports.data?.range ?? null;
+  const rangeValue = rangeText ?? (currentRange ? formatRange(currentRange).replace("–", "-") : "");
+  const parsedRange = parseRange(rangeValue);
   const pending = saving || remove.isPending;
 
   const submit = async (event: FormEvent) => {
@@ -61,6 +70,11 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
       setError("The instance limit must be a whole number.");
       return;
     }
+    if (parsedRange === null) {
+      setError("The port range must look like 30000-30019.");
+      return;
+    }
+    const range = parsedRange === "none" ? null : parsedRange;
     setError(null);
     try {
       if (user) {
@@ -69,14 +83,22 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
           body: { email: email.trim(), is_admin: isAdmin, instance_limit: instanceLimit },
         });
         if (password) await setUserPassword.mutateAsync({ id: user.id, password });
+        if (!ports.data?.pinned && !sameRange(range, currentRange)) {
+          const change = await setPortRange.mutateAsync({ id: user.id, range });
+          if (change.moved.length > 0) {
+            setMoved(change.moved);
+            return;
+          }
+        }
       } else {
-        await create.mutateAsync({
+        const created = await create.mutateAsync({
           username: username.trim(),
           email: email.trim() || undefined,
           password,
           is_admin: isAdmin,
           instance_limit: instanceLimit,
         });
+        if (range) await setPortRange.mutateAsync({ id: created.id, range });
       }
       onClose();
     } catch (err) {
@@ -92,6 +114,19 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
     }
     remove.mutate(user.id, { onSuccess: onClose, onError: (err) => setError(errorMessage(err)) });
   };
+
+  if (moved) {
+    return (
+      <div className="flex flex-col">
+        <Modal.Body>
+          <PortMoves moved={moved} />
+        </Modal.Body>
+        <Modal.Footer className="flex justify-end">
+          <PrimaryButton onPress={onClose}>Done</PrimaryButton>
+        </Modal.Footer>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={submit} className="flex flex-col">
@@ -134,6 +169,7 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
           isSelected={isAdmin}
           onChange={setIsAdmin}
         />
+        <PortRangeField value={rangeValue} onChange={setRangeText} parsed={parsedRange} overview={user ? ports.data : undefined} />
         {error && (
           <p role="alert" className="text-sm text-rose">
             {error}

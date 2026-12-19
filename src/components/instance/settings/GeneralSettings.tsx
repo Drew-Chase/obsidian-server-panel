@@ -13,6 +13,8 @@ import { LaunchPreview } from "./LaunchPreview";
 import { quotesError } from "./quotes";
 import { StartupPresetSelect } from "../startup/StartupPresetSelect";
 import { MemoryAdviceList } from "../startup/MemoryAdviceList";
+import { rangeError, useInstancePorts } from "../../../api/ports";
+import { PortUsage } from "../../ports/PortUsage";
 
 interface Form {
   name: string;
@@ -79,10 +81,12 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
   const dirty = Object.keys(patch).length > 0;
   const memoryOk = memoryValid(form);
   const portOk = form.port !== "" && isPortValid(form.port);
+  const ports = useInstancePorts(view.id);
+  const outside = portOk ? rangeError(Number(form.port), ports.data) : null;
   const jvmArgsError = quotesError(form.jvmArgs);
   const minecraftArgsError = quotesError(form.minecraftArgs);
   const argsError = jvmArgsError ?? minecraftArgsError;
-  const valid = form.name.trim().length > 0 && portOk && memoryOk && !argsError;
+  const valid = form.name.trim().length > 0 && portOk && !(outside && patch.port !== undefined) && memoryOk && !argsError;
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
   const memory = useMemoryLimits();
   const memoryMin = Number(form.memoryMinMb);
@@ -110,6 +114,7 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
             type="number"
             value={form.port}
             onChange={(value) => set("port", value)}
+            error={outside}
             hint={portOk ? "Applies the next time the server starts." : "Enter a port between 1 and 65535."}
           />
           <JavaSelect
@@ -119,6 +124,9 @@ export function GeneralSettings({ view }: { view: InstanceView }) {
             mcVersion={view.mc_version}
             isDisabled={update.isPending}
           />
+          {ports.data?.range && (
+            <PortUsage overview={ports.data} onPick={(port) => set("port", String(port))} showUsed className="md:col-span-2" />
+          )}
           <div className="space-y-2 md:col-span-2">
             <p className="text-sm font-medium text-ink-2">Memory</p>
             {memory.data ? (

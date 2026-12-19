@@ -1,5 +1,7 @@
 import { FormField } from "../FormField";
 import { useMemoryLimits, useNextPort } from "../../../api/system";
+import { rangeError, useMyPorts } from "../../../api/ports";
+import { PortUsage } from "../../ports/PortUsage";
 import { MemoryRange } from "../../ui/MemoryRange";
 import { JavaSelect } from "../../runtime/JavaSelect";
 import { LoaderPicker } from "../../runtime/LoaderPicker";
@@ -82,8 +84,10 @@ export function VersionSection({ draft, patch }: SectionProps) {
 export function DetailsSection({ draft, patch }: SectionProps) {
   const memoryOk = isMemoryRange(draft.memoryMinMb, draft.memoryMaxMb);
   const nextPort = useNextPort(true);
+  const ports = useMyPorts();
   const memory = useMemoryLimits();
   const suggested = nextPort.data?.port;
+  const outside = draft.port === "" ? null : rangeError(Number(draft.port), ports.data);
   return (
     <FormSection index={3} title="Details">
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -101,8 +105,12 @@ export function DetailsSection({ draft, patch }: SectionProps) {
           value={draft.port}
           onChange={(port) => patch({ port })}
           placeholder={suggested ? String(suggested) : "Loading…"}
+          error={outside}
           hint={isPortValid(draft.port) ? (draft.port === "" && suggested ? `Empty uses port ${suggested}, the next free port.` : "Leave empty to use the next free port.") : "Enter a port between 1 and 65535."}
         />
+        {ports.data?.range && (
+          <PortUsage overview={ports.data} onPick={(port) => patch({ port: String(port) })} className="md:col-span-2" />
+        )}
         <div className="space-y-2 md:col-span-3">
           <p className="text-sm font-medium text-ink-2">
             Memory <span className="text-rose">*</span>
