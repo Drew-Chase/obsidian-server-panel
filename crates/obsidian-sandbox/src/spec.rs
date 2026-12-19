@@ -42,7 +42,7 @@ impl SandboxSpec {
 		read_write.extend(DEVICES.iter().map(PathBuf::from));
 		let mut read_only: Vec<PathBuf> = SYSTEM_READ_ONLY.iter().map(PathBuf::from).collect();
 		if let Some(java) = server.java {
-			read_only.push(java_home(java)?);
+			read_only.push(java_home(java, &[server.server_dir, server.tmp_dir])?);
 		}
 		for config in LINKED_CONFIG {
 			if let Ok(target) = std::fs::canonicalize(config)
@@ -77,17 +77,30 @@ fn flag(name: &str, value: &std::ffi::OsStr) -> OsString {
 	flag
 }
 
-/// `<home>/bin/java`, after following the links distributions put in `/usr/bin`. A runtime is never given `/`, which
-/// would open the whole disk: one too close to the root gets only its own folder, or only the executable.
-fn java_home(java: &Path) -> io::Result<PathBuf> {
+/// Files only a Java runtime image has at its top: `release` (every JDK and Mojang runtime), `lib/modules` (Java 9 and
+/// later) or `rt.jar` (Java 8).
+const JAVA_HOME_MARKERS: &[&str] = &["release", "lib/modules", "lib/rt.jar", "jre/lib/rt.jar"];
+
+/// The runtime folder of `<home>/bin/java`, after following the links distributions put in `/usr/bin`. Anything that
+/// does not look like a runtime, such as a wrapper script in `~/.local/bin`, gets only the executable: its
+/// grandparent could be a home folder holding the panel's data. So does a runtime folder that holds the server's own
+/// folders, which would open every other server's.
+fn java_home(java: &Path, own: &[&Path]) -> io::Result<PathBuf> {
 	let real = std::fs::canonicalize(java).or_else(|_| std::path::absolute(java))?;
-	let home = real.ancestors().skip(1).take(2).filter(|dir| dir.parent().is_some()).last().unwrap_or(&real);
-	Ok(home.to_path_buf())
+	let own: Vec<PathBuf> = own.iter().map(|dir| std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())).collect();
+	let home = real
+		.parent()
+		.filter(|bin| bin.file_name().is_some_and(|name| name == "bin"))
+		.and_then(Path::parent)
+		.filter(|home| home.parent().is_some())
+		.filter(|home| JAVA_HOME_MARKERS.iter().any(|marker| home.join(marker).is_file()))
+		.filter(|home| !own.iter().any(|dir| dir.starts_with(home)));
+	Ok(home.unwrap_or(&real).to_path_buf())
 }
 
 #[cfg(test)]
 mod tests {
-	use std::path::PathBuf;
+	use std::path::{Path, PathBuf};
 
 	use clap::Parser;
 
@@ -128,11 +141,10 @@ mod tests {
 		let data = tempfile::tempdir().unwrap();
 		let server = data.path().join("instances").join("7");
 		let tmp = data.path().join("runners").join("7.tmp");
-		let java = data.path().join("java").join("runtime").join("bin").join("java");
-		for dir in [&server, &tmp, &java.parent().unwrap().to_path_buf()] {
+		let java = runtime(&data.path().join("java").join("runtime"));
+		for dir in [&server, &tmp] {
 			std::fs::create_dir_all(dir).unwrap();
 		}
-		std::fs::write(&java, b"").unwrap();
 		let spec = SandboxSpec::for_server(ServerConfinement {
 			launcher: PathBuf::from("/opt/obsidian/obsidian"),
 			server_dir: &server,
@@ -149,12 +161,37 @@ mod tests {
 	}
 
 	#[test]
-	fn a_runtime_at_the_root_does_not_open_the_whole_disk() {
+	fn only_the_executable_when_its_folder_is_not_a_runtime() {
 		let root = tempfile::tempdir().unwrap();
-		let java = root.path().join("java");
+		let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+
+		let loose = root.path().join("java");
+		std::fs::write(&loose, b"").unwrap();
+		assert_eq!(java_home(&loose, &[]).unwrap(), real(&loose));
+
+		let home_folder = root.path().join("home");
+		let wrapper = home_folder.join(".local").join("bin").join("java");
+		std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
+		std::fs::create_dir_all(home_folder.join(".local").join("lib")).unwrap();
+		std::fs::write(&wrapper, b"#!/bin/sh").unwrap();
+		assert_eq!(java_home(&wrapper, &[]).unwrap(), real(&wrapper));
+
+		let runtime_home = root.path().join("data");
+		let inside = runtime(&runtime_home);
+		let server = runtime_home.join("instances").join("1");
+		std::fs::create_dir_all(&server).unwrap();
+		assert_eq!(java_home(&inside, &[]).unwrap(), real(&runtime_home));
+		assert_eq!(java_home(&inside, &[&server]).unwrap(), real(&inside));
+
+		assert_eq!(java_home(Path::new("/obsidian-missing/bin/java"), &[]).unwrap(), Path::new("/obsidian-missing/bin/java"));
+		assert_eq!(java_home(Path::new("/obsidian-missing-java"), &[]).unwrap(), Path::new("/obsidian-missing-java"));
+	}
+
+	fn runtime(home: &Path) -> PathBuf {
+		let java = home.join("bin").join("java");
+		std::fs::create_dir_all(java.parent().unwrap()).unwrap();
 		std::fs::write(&java, b"").unwrap();
-		assert_eq!(java_home(&java).unwrap(), std::fs::canonicalize(root.path()).unwrap().parent().unwrap());
-		assert_eq!(java_home(&PathBuf::from("/obsidian-missing/java")).unwrap(), PathBuf::from("/obsidian-missing"));
-		assert_eq!(java_home(&PathBuf::from("/obsidian-missing-java")).unwrap(), PathBuf::from("/obsidian-missing-java"));
+		std::fs::write(home.join("release"), b"JAVA_VERSION=\"21\"").unwrap();
+		java
 	}
 }
