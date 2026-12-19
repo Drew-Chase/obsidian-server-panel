@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -140,7 +140,7 @@ fn copy_tree(source: &Path, dest: &Path, progress: &mut Progress) -> Result<()> 
 		} else if entry.file_type().is_file() {
 			progress.task.check_cancelled()?;
 			let bytes = fs::copy(entry.path(), &target)?;
-			File::open(&target)?.sync_all()?;
+			OpenOptions::new().write(true).open(&target)?.sync_all()?;
 			progress.advance(bytes);
 		}
 	}

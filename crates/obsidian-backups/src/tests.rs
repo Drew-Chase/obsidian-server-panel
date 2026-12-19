@@ -169,8 +169,8 @@ async fn relocation_moves_or_leaves_snapshots() -> Result<()> {
 	assert!(store.check_location(paths.backups_dir.join("inner"), true).await.is_err(), "nested folders are refused");
 	assert!(store.check_location("relative".into(), true).await.is_err(), "relative folders are refused");
 	store.relocate(elsewhere.clone(), true, true, &task).await?;
-	assert_eq!(store.location(), fs::canonicalize(&elsewhere)?);
-	assert_eq!(BackupStore::saved_location(&db).await?, Some(fs::canonicalize(&elsewhere)?));
+	assert_eq!(store.location(), dunce::canonicalize(&elsewhere)?);
+	assert_eq!(BackupStore::saved_location(&db).await?, Some(dunce::canonicalize(&elsewhere)?));
 	assert!(!paths.backups_dir.join("1").exists());
 	assert_eq!(store.list(1).await?.len(), 1);
 	let restored = dir.path().join("restored");
