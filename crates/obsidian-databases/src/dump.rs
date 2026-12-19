@@ -113,9 +113,34 @@ impl DatabaseManager {
 /// Passwords reach the tools in a private file, never on the command line where other users could read them.
 fn defaults_file(host: &HostRow, user: &str, password: &str) -> Result<TempPath> {
 	let mut file = tempfile::Builder::new().prefix("obsidian-db-").suffix(".cnf").tempfile()?;
-	write!(file, "[client]\nprotocol=tcp\nhost={}\nport={}\nuser={user}\npassword={password}\n", host.host, host.port())?;
+	write!(
+		file,
+		"[client]\nprotocol=tcp\nhost={}\nport={}\nuser={}\npassword={}\n",
+		option_value(&host.host),
+		host.port(),
+		option_value(user),
+		option_value(password)
+	)?;
 	file.flush()?;
 	Ok(file.into_temp_path())
+}
+
+/// Quoted, because an option file reads an unquoted `#` as the start of a comment and a line break as a new option.
+fn option_value(value: &str) -> String {
+	let mut quoted = String::with_capacity(value.len() + 2);
+	quoted.push('"');
+	for character in value.chars() {
+		match character {
+			'\\' => quoted.push_str("\\\\"),
+			'"' => quoted.push_str("\\\""),
+			'\n' => quoted.push_str("\\n"),
+			'\r' => quoted.push_str("\\r"),
+			'\t' => quoted.push_str("\\t"),
+			other => quoted.push(other),
+		}
+	}
+	quoted.push('"');
+	quoted
 }
 
 /// Creates `.obsidian/databases` as real directories, refusing links that would send dumps elsewhere.
@@ -178,6 +203,13 @@ mod tests {
 		let dir = dump_dir(Path::new("/srv/1"));
 		assert_eq!(dir, Path::new("/srv/1").join(".obsidian").join("databases"));
 		assert_eq!(dump_file(&dir, "s1_x"), dir.join("s1_x.sql"));
+	}
+
+	#[test]
+	fn option_values_keep_comment_and_quote_characters() {
+		assert_eq!(option_value("pa#ss"), r#""pa#ss""#);
+		assert_eq!(option_value(r#"a"b\c"#), r#""a\"b\\c""#);
+		assert_eq!(option_value("x\n[client]"), r#""x\n[client]""#);
 	}
 
 	fn row(name: &str) -> DatabaseRow {
