@@ -54,7 +54,7 @@ export function TemplateEditor({ instanceId, events, catalog, templates, onChang
         value={template}
         onChange={setTemplate}
         placeholder={info?.default_template}
-        hint="Leave it empty to use the default shown here. Discord, Mattermost and Teams understand Markdown."
+        hint="Leave it empty to use the default shown here. Use values, if and for tags, and filters such as upper, default or join. Discord, Mattermost and Teams understand Markdown."
       />
       {info && (
         <div className="flex flex-wrap items-center gap-1.5">
