@@ -8,6 +8,7 @@ const INSTANCE_PREFIX: &str = "instance";
 const CONSOLE_CHANNEL: &str = "console";
 const BACKUPS_CHANNEL: &str = "backups";
 const PLAYERS_CHANNEL: &str = "players";
+const ACTIVITY_CHANNEL: &str = "activity";
 const GLOBAL_TOPICS: [&str; 2] = ["tasks", "notifications"];
 
 pub async fn authorize(state: &AppState, user: &AuthUser, topic: &str) -> ApiResult<()> {
@@ -25,6 +26,7 @@ pub async fn authorize(state: &AppState, user: &AuthUser, topic: &str) -> ApiRes
 				CONSOLE_CHANNEL => granted.contains(Permission::CONSOLE_READ),
 				BACKUPS_CHANNEL => granted.contains(Permission::BACKUPS_DOWNLOAD),
 				PLAYERS_CHANNEL => granted.contains(Permission::MAP_PLAYERS),
+				ACTIVITY_CHANNEL => granted.contains(Permission::ACTIVITY_READ),
 				_ => !granted.is_empty(),
 			};
 			if allowed {

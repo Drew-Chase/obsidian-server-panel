@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use actix_multipart::Multipart;
 use actix_web::{HttpResponse, delete, get, put, web};
 use futures_util::TryStreamExt;
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 
@@ -51,6 +52,7 @@ pub async fn upload_icon(
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	let bytes = image_field(&mut payload, "icon").await?;
 	state.instances.set_icon(id, bytes).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceIcon).details("Uploaded a new icon"));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -72,6 +74,7 @@ pub async fn upload_banner(
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	let bytes = image_field(&mut payload, "banner").await?;
 	state.instances.set_banner(id, bytes).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceBanner).details("Uploaded a new banner"));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -86,6 +89,7 @@ pub async fn delete_banner(state: web::Data<AppState>, user: AuthUser, path: web
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	state.instances.clear_banner(id).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceBanner).details("Removed the banner"));
 	Ok(HttpResponse::NoContent().finish())
 }
 

@@ -1,5 +1,6 @@
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use chrono::{DateTime, Utc};
+use obsidian_activity::{Action as Activity, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
 use obsidian_scheduler::{Action, MissedPolicy, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, describe, next_runs_after};
@@ -121,6 +122,7 @@ pub async fn create_schedule(
 	let schedule = body.into_inner();
 	require_instance_perm(&state, &user, instance, required_permissions(&schedule.steps)).await?;
 	let record = state.scheduler.create(instance, schedule).await?;
+	record_schedule(&state, &user, Activity::SchedulesCreate, &record);
 	Ok(HttpResponse::Created().json(record))
 }
 
@@ -175,7 +177,9 @@ pub async fn update_schedule(
 	let mut schedule = current.schedule;
 	body.into_inner().apply(&mut schedule);
 	require_instance_perm(&state, &user, current.instance_id, required_permissions(&schedule.steps)).await?;
-	Ok(web::Json(state.scheduler.update(id, schedule).await?))
+	let record = state.scheduler.update(id, schedule).await?;
+	record_schedule(&state, &user, Activity::SchedulesUpdate, &record);
+	Ok(web::Json(record))
 }
 
 #[utoipa::path(
@@ -195,6 +199,7 @@ pub async fn delete_schedule(state: web::Data<AppState>, user: AuthUser, path: w
 	let current = state.scheduler.get(id).await?;
 	require_instance_perm(&state, &user, current.instance_id, Permission::SCHEDULES_MANAGE).await?;
 	state.scheduler.delete(id).await?;
+	record_schedule(&state, &user, Activity::SchedulesDelete, &current);
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -216,6 +221,7 @@ pub async fn run_schedule(state: web::Data<AppState>, user: AuthUser, path: web:
 	let current = state.scheduler.get(id).await?;
 	require_instance_perm(&state, &user, current.instance_id, required_permissions(&current.schedule.steps)).await?;
 	state.scheduler.run_now(id).await?;
+	record_schedule(&state, &user, Activity::SchedulesRun, &current);
 	Ok(HttpResponse::Accepted().finish())
 }
 
@@ -240,4 +246,9 @@ pub async fn schedule_runs(
 	let current = state.scheduler.get(id).await?;
 	require_instance_perm(&state, &user, current.instance_id, Permission::SCHEDULES_MANAGE).await?;
 	Ok(web::Json(state.scheduler.runs(id, RUN_HISTORY_LIMIT).await?))
+}
+
+fn record_schedule(state: &AppState, user: &AuthUser, action: Activity, record: &ScheduleRecord) {
+	let entry = NewActivity::new(record.instance_id, user.actor(), action).target(record.schedule.name.clone());
+	state.activity.record(entry.details(record.description.clone()));
 }

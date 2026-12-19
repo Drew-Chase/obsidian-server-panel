@@ -308,7 +308,7 @@ impl Scheduler {
 				return;
 			}
 		};
-		let (status, mut message) = self.run_steps(record.instance_id, &record.schedule.steps).await;
+		let (status, mut message) = self.run_steps(record.instance_id, &record.schedule.name, &record.schedule.steps).await;
 		if let Some(note) = note {
 			message = format!("{note}. {message}");
 		}
@@ -317,7 +317,7 @@ impl Scheduler {
 		}
 	}
 
-	async fn run_steps(&self, instance: InstanceId, steps: &[Step]) -> (RunStatus, String) {
+	async fn run_steps(&self, instance: InstanceId, schedule: &str, steps: &[Step]) -> (RunStatus, String) {
 		let mut log = Vec::with_capacity(steps.len());
 		for step in steps {
 			let label = describe_step(step);
@@ -337,7 +337,7 @@ impl Scheduler {
 					}
 				}
 			}
-			if let Err(error) = self.executor.execute(instance, step).await {
+			if let Err(error) = self.executor.execute(instance, schedule, step).await {
 				log.push(format!("{label}: failed ({error})"));
 				return (RunStatus::Failed, log.join("; "));
 			}

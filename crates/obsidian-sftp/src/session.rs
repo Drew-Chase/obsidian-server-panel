@@ -15,7 +15,7 @@ use russh_sftp::server::Handler;
 use tokio::fs;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-use crate::auth::{SftpAccess, SftpInstance, SftpLogin};
+use crate::auth::{FileChange, SftpAccess, SftpInstance, SftpLogin};
 use crate::jail;
 
 const MAX_READ_LEN: u32 = 64 * 1024;
@@ -25,7 +25,7 @@ const LANGUAGE: &str = "en-US";
 const LISTING_TTL: Duration = Duration::from_secs(2);
 
 enum Node {
-	File { file: fs::File, instance: InstanceId, perm: Permission },
+	File { file: fs::File, instance: InstanceId, perm: Permission, path: String, changed: bool },
 	Dir(Vec<File>),
 }
 
@@ -101,10 +101,6 @@ impl SftpSession {
 	}
 
 	/// The instance root itself is only addressable for reads.
-	async fn instance_path(&self, virtual_path: &str, perm: Permission) -> Result<PathBuf, StatusCode> {
-		self.instance_file(virtual_path, perm).await.map(|(_, path)| path)
-	}
-
 	async fn instance_file(&self, virtual_path: &str, perm: Permission) -> Result<(InstanceId, PathBuf), StatusCode> {
 		match self.locate(virtual_path).await? {
 			Location::Root => Err(StatusCode::PermissionDenied),
@@ -132,19 +128,40 @@ impl SftpSession {
 		let key = Self::node_key(handle)?;
 		self.nodes.get_mut(&key).ok_or(StatusCode::Failure)
 	}
+
+	fn mark_changed(&mut self, handle: &SftpHandle) {
+		if let Ok(Node::File { changed, .. }) = self.node(handle) {
+			*changed = true;
+		}
+	}
+
+	fn record_written(&self, node: Node) {
+		if let Node::File { instance, path, changed: true, .. } = node {
+			self.login.record(instance, FileChange::Written(path));
+		}
+	}
 }
 
 impl SftpSession {
 	/// Permissions are checked again on every transfer, because a file can stay open long after access was taken away.
 	async fn open_file(&mut self, handle: &SftpHandle) -> Result<&mut fs::File, StatusCode> {
 		let instances = self.instances().await;
-		let Node::File { file, instance, perm } = self.node(handle)? else {
+		let Node::File { file, instance, perm, .. } = self.node(handle)? else {
 			return Err(StatusCode::Failure);
 		};
 		if instances.iter().any(|known| known.id == *instance && allows(known, *perm)) {
 			Ok(file)
 		} else {
 			Err(StatusCode::PermissionDenied)
+		}
+	}
+}
+
+/// A client that disconnects without closing its files still had them written.
+impl Drop for SftpSession {
+	fn drop(&mut self) {
+		for (_, node) in std::mem::take(&mut self.nodes) {
+			self.record_written(node);
 		}
 	}
 }
@@ -165,22 +182,27 @@ impl Handler for SftpSession {
 	) -> Result<Handle, Self::Error> {
 		let writes = pflags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE);
 		let perm = if writes { Permission::FILES_WRITE } else { Permission::FILES_READ };
-		let (instance, path) = self.instance_file(&text(&filename), perm).await?;
+		let virtual_path = text(&filename);
+		let (instance, path) = self.instance_file(&virtual_path, perm).await?;
 		if (!writes || pflags.contains(OpenFlags::READ)) && obsidian_rcon::is_properties_file(&path) {
 			return Err(StatusCode::PermissionDenied);
 		}
+		let created = pflags.contains(OpenFlags::CREATE) && !fs::try_exists(&path).await.unwrap_or(true);
 		let file = fs::OpenOptions::from(std::fs::OpenOptions::from(pflags))
 			.open(&path)
 			.await
 			.map_err(status_from_io)?;
-		let mut handle = self.insert(Node::File { file, instance, perm });
+		let changed = writes && (created || pflags.contains(OpenFlags::TRUNCATE));
+		let path = instance_relative(&virtual_path);
+		let mut handle = self.insert(Node::File { file, instance, perm, path, changed });
 		handle.id = id;
 		Ok(handle)
 	}
 
 	async fn close(&mut self, id: u32, handle: SftpHandle) -> Result<Status, Self::Error> {
 		let key = Self::node_key(&handle)?;
-		self.nodes.remove(&key).ok_or(StatusCode::Failure)?;
+		let node = self.nodes.remove(&key).ok_or(StatusCode::Failure)?;
+		self.record_written(node);
 		Ok(ok_status(id))
 	}
 
@@ -201,6 +223,7 @@ impl Handler for SftpSession {
 		file.seek(SeekFrom::Start(offset)).await.map_err(status_from_io)?;
 		file.write_all(&data).await.map_err(status_from_io)?;
 		file.flush().await.map_err(status_from_io)?;
+		self.mark_changed(&handle);
 		Ok(ok_status(id))
 	}
 
@@ -216,12 +239,16 @@ impl Handler for SftpSession {
 		if !changes_content(&attrs) {
 			return Ok(ok_status(id));
 		}
+		let resized = attrs.size.is_some();
 		let Node::File { perm: Permission::FILES_WRITE, .. } = self.node(&handle)? else {
 			return Err(StatusCode::PermissionDenied);
 		};
 		let file = self.open_file(&handle).await?;
 		let file = file.try_clone().await.map_err(status_from_io)?.into_std().await;
 		apply_attrs(file, attrs).await?;
+		if resized {
+			self.mark_changed(&handle);
+		}
 		Ok(ok_status(id))
 	}
 
@@ -229,12 +256,17 @@ impl Handler for SftpSession {
 		if !changes_content(&attrs) {
 			return Ok(ok_status(id));
 		}
-		let path = self.instance_path(&text(&path), Permission::FILES_WRITE).await?;
+		let virtual_path = text(&path);
+		let (instance, path) = self.instance_file(&virtual_path, Permission::FILES_WRITE).await?;
 		if fs::metadata(&path).await.map_err(status_from_io)?.is_dir() {
 			return Ok(ok_status(id));
 		}
+		let resized = attrs.size.is_some();
 		let file = fs::OpenOptions::new().write(true).open(&path).await.map_err(status_from_io)?;
 		apply_attrs(file.into_std().await, attrs).await?;
+		if resized {
+			self.login.record(instance, FileChange::Written(instance_relative(&virtual_path)));
+		}
 		Ok(ok_status(id))
 	}
 
@@ -280,30 +312,44 @@ impl Handler for SftpSession {
 	}
 
 	async fn remove(&mut self, id: u32, filename: SftpString) -> Result<Status, Self::Error> {
-		let path = self.instance_path(&text(&filename), Permission::FILES_DELETE).await?;
+		let virtual_path = text(&filename);
+		let (instance, path) = self.instance_file(&virtual_path, Permission::FILES_DELETE).await?;
 		fs::remove_file(&path).await.map_err(status_from_io)?;
+		self.login.record(instance, FileChange::Removed(instance_relative(&virtual_path)));
 		Ok(ok_status(id))
 	}
 
 	async fn mkdir(&mut self, id: u32, path: SftpString, _attrs: FileAttributes) -> Result<Status, Self::Error> {
-		let path = self.instance_path(&text(&path), Permission::FILES_WRITE).await?;
+		let virtual_path = text(&path);
+		let (instance, path) = self.instance_file(&virtual_path, Permission::FILES_WRITE).await?;
 		fs::create_dir(&path).await.map_err(status_from_io)?;
+		self.login.record(instance, FileChange::CreatedDir(instance_relative(&virtual_path)));
 		Ok(ok_status(id))
 	}
 
 	async fn rmdir(&mut self, id: u32, path: SftpString) -> Result<Status, Self::Error> {
-		let path = self.instance_path(&text(&path), Permission::FILES_DELETE).await?;
+		let virtual_path = text(&path);
+		let (instance, path) = self.instance_file(&virtual_path, Permission::FILES_DELETE).await?;
 		fs::remove_dir(&path).await.map_err(status_from_io)?;
+		self.login.record(instance, FileChange::Removed(instance_relative(&virtual_path)));
 		Ok(ok_status(id))
 	}
 
 	async fn rename(&mut self, id: u32, oldpath: SftpString, newpath: SftpString) -> Result<Status, Self::Error> {
-		let from = self.instance_path(&text(&oldpath), Permission::FILES_WRITE).await?;
-		let to = self.instance_path(&text(&newpath), Permission::FILES_WRITE).await?;
+		let (old_virtual, new_virtual) = (text(&oldpath), text(&newpath));
+		let (instance, from) = self.instance_file(&old_virtual, Permission::FILES_WRITE).await?;
+		let (target_instance, to) = self.instance_file(&new_virtual, Permission::FILES_WRITE).await?;
 		if fs::try_exists(&to).await.map_err(status_from_io)? {
 			return Err(StatusCode::Failure);
 		}
 		fs::rename(&from, &to).await.map_err(status_from_io)?;
+		let (from, to) = (instance_relative(&old_virtual), instance_relative(&new_virtual));
+		if instance == target_instance {
+			self.login.record(instance, FileChange::Renamed { from, to });
+		} else {
+			self.login.record(instance, FileChange::Removed(from));
+			self.login.record(target_instance, FileChange::Written(to));
+		}
 		Ok(ok_status(id))
 	}
 
@@ -378,6 +424,11 @@ pub fn folder_name(instance: &SftpInstance) -> String {
 		.map(|c| if c == '/' || c == '\\' || c.is_control() { '_' } else { c })
 		.collect();
 	format!("{name}-{}", instance.id)
+}
+
+fn instance_relative(virtual_path: &str) -> String {
+	let normalized = normalize_virtual(virtual_path);
+	normalized.splitn(3, '/').nth(2).unwrap_or_default().to_owned()
 }
 
 fn text(path: &SftpString) -> Cow<'_, str> {

@@ -1,10 +1,12 @@
 use actix_web::{HttpResponse, delete, get, post, put, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_backups::{BackupPolicy, SnapshotInfo, StoreStats, TreeEntry};
 use obsidian_common::{CommonError, InstanceId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::files::util::display_path;
 use super::streaming;
 use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::ApiResult;
@@ -83,6 +85,7 @@ pub async fn create_backup(
 	require_instance_perm(&state, &user, instance, Permission::BACKUPS_CREATE).await?;
 	let name = state.instances.get(instance).await?.name;
 	let task = state.tasks.create("backup", format!("Backup of {name}"), Some(user.id));
+	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsCreate));
 	let task_id = task.id();
 	let (instances, backups, bus) = (state.instances.clone(), state.backups.clone(), state.bus.clone());
 	tokio::spawn(async move {
@@ -155,6 +158,7 @@ pub async fn set_policy(
 	let instance = path.into_inner();
 	require_instance_perm(&state, &user, instance, Permission::BACKUPS_CREATE).await?;
 	state.backups.set_policy(instance, &body).await?;
+	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsPolicy));
 	Ok(web::Json(state.backups.policy(instance).await?))
 }
 
@@ -218,6 +222,9 @@ pub async fn restore_backup(
 	let task = state.tasks.create("backup_restore", format!("Restore backup of {name}"), Some(user.id));
 	let task_id = task.id();
 	let subpath = body.and_then(|body| body.into_inner().path);
+	let only = subpath.as_deref().map(|path| format!("Only {}", display_path(path))).unwrap_or_default();
+	let entry = NewActivity::new(instance, user.actor(), Action::BackupsRestore).target(snap.clone());
+	state.activity.record(entry.details(only));
 	let (instances, backups, bus) = (state.instances.clone(), state.backups.clone(), state.bus.clone());
 	tokio::spawn(async move {
 		let _ = restore_now(&instances, &backups, &bus, &task, instance, &snap, subpath).await;
@@ -282,5 +289,6 @@ pub async fn delete_backup(
 	let (instance, snap) = path.into_inner();
 	require_instance_perm(&state, &user, instance, Permission::BACKUPS_DELETE).await?;
 	state.backups.delete(instance, &snap).await?;
+	state.activity.record(NewActivity::new(instance, user.actor(), Action::BackupsDelete).target(snap));
 	Ok(HttpResponse::NoContent().finish())
 }

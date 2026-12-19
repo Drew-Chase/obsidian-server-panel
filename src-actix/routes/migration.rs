@@ -1,4 +1,5 @@
 use actix_web::{HttpResponse, get, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
 use obsidian_migration::{MigrationRecord, ScanReport, ScanRequest, StartRequest, StartedMigration};
@@ -83,7 +84,9 @@ pub async fn start(
 	if request.backup {
 		require_instance_perm(&state, &user, id, Permission::BACKUPS_CREATE).await?;
 	}
+	let target = format!("Minecraft {}", request.mc_version);
 	let started = state.migrations.start(id, request, user.id).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::MigrationStart).target(target));
 	Ok(HttpResponse::Accepted().json(started))
 }
 
@@ -127,6 +130,7 @@ pub async fn rollback(
 	let (id, migration_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT | Permission::BACKUPS_RESTORE).await?;
 	let task_id = state.migrations.rollback(id, migration_id, user.id).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::MigrationRollback).target(format!("Migration {migration_id}")));
 	Ok(HttpResponse::Accepted().json(RollbackStarted { task_id }))
 }
 

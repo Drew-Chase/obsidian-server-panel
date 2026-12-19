@@ -2,6 +2,7 @@
 use std::path::Path;
 
 use actix_web::{HttpResponse, get, post, put, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 use serde::Deserialize;
@@ -73,6 +74,7 @@ pub async fn update_map(
 	claim_port(&state, id, kind, &edited).await?;
 	save_config(&dir, &relative, &edited).await?;
 	let map = state.instances.maps(id).await?.into_iter().find(|map| map.kind == kind);
+	record_map(&state, &user, id, kind, "Changed the map settings".into());
 	let map = map.ok_or_else(|| CommonError::NotFound(format!("{} map", kind.label())))?;
 	Ok(web::Json(map))
 }
@@ -146,6 +148,7 @@ pub async fn update_entry(
 	let edited = set_scalar_entry(kind, &text, &update.path, &update.value)?;
 	claim_port(&state, id, kind, &edited).await?;
 	save_config(&dir, &relative, &edited).await?;
+	record_map(&state, &user, id, kind, format!("Changed {}", update.path));
 	Ok(web::Json(scalar_entries(kind, &edited)?))
 }
 
@@ -170,6 +173,7 @@ pub async fn accept_bluemap_download(state: web::Data<AppState>, user: AuthUser,
 	};
 	save_config(&dir, &relative, &accept_download(&text)?).await?;
 	let map = state.instances.maps(id).await?.into_iter().find(|map| map.kind == MapKind::Bluemap);
+	record_map(&state, &user, id, MapKind::Bluemap, "Allowed the client download".into());
 	let map = map.ok_or_else(|| CommonError::NotFound("BlueMap map".into()))?;
 	Ok(web::Json(map))
 }
@@ -217,6 +221,12 @@ pub async fn set_map_upnp(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	state.instances.set_map_upnp(id, update.enabled).await?;
+	let details = if update.enabled { "Turned map port forwarding on" } else { "Turned map port forwarding off" };
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsMaps).details(details));
 	Ok(HttpResponse::NoContent().finish())
 }
 
+
+fn record_map(state: &AppState, user: &AuthUser, id: InstanceId, kind: MapKind, details: String) {
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsMaps).target(kind.label()).details(details));
+}

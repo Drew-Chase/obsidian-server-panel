@@ -1,4 +1,5 @@
 use actix_web::{HttpResponse, delete, get, patch, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::{Permission, Role};
 use serde::Deserialize;
 use obsidian_common::{CommonError, InstanceId, UserId};
@@ -113,6 +114,11 @@ pub async fn add_member(
 	if !store::insert_member(pool, instance, target.id, role.as_str(), bits).await? {
 		return Err(CommonError::Conflict("user is already a member of this instance".into()).into());
 	}
+	state.activity.record(
+		NewActivity::new(instance, user.actor(), Action::MembersAdd)
+			.target(target.username.clone())
+			.details(format!("Role: {}", role.as_str())),
+	);
 	let row = MemberRow {
 		user_id: target.id,
 		username: target.username,
@@ -167,6 +173,10 @@ pub async fn update_member(
 	if !store::update_member(pool, instance, target, &role_name, bits).await? {
 		return Err(CommonError::NotFound(format!("member {target}")).into());
 	}
+	let changes = member_changes(&current, &role_name, permissions);
+	state.activity.record(
+		NewActivity::new(instance, user.actor(), Action::MembersUpdate).target(current.username.clone()).details(changes),
+	);
 	crate::ws::access_changed(&state.bus, target);
 	let row = MemberRow {
 		user_id: target,
@@ -214,6 +224,10 @@ pub async fn remove_member(
 	if !store::delete_member(pool, instance, target).await? {
 		return Err(CommonError::NotFound(format!("member {target}")).into());
 	}
+	let details = if leaving { "Left the server" } else { "" };
+	state.activity.record(
+		NewActivity::new(instance, user.actor(), Action::MembersRemove).target(current.username).details(details),
+	);
 	crate::ws::access_changed(&state.bus, target);
 	Ok(HttpResponse::NoContent().finish())
 }
@@ -239,4 +253,21 @@ fn parse_permissions(names: &[String]) -> ApiResult<Permission> {
 			.map(|permission| acc | permission)
 			.ok_or_else(|| CommonError::Invalid(format!("unknown permission {name}")).into())
 	})
+}
+
+fn member_changes(current: &MemberRow, role: &str, permissions: Permission) -> String {
+	let before = stored_permissions(current);
+	let mut parts = Vec::new();
+	if current.role != role {
+		parts.push(format!("Role: {} to {role}", current.role));
+	}
+	let added = (permissions - before).names();
+	if !added.is_empty() {
+		parts.push(format!("Granted {}", added.join(", ")));
+	}
+	let removed = (before - permissions).names();
+	if !removed.is_empty() {
+		parts.push(format!("Revoked {}", removed.join(", ")));
+	}
+	parts.join("; ")
 }

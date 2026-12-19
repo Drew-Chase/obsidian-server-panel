@@ -2,6 +2,7 @@ use actix_files::NamedFile;
 use actix_web::http::header::{self, HeaderValue};
 use actix_web::middleware::Compress;
 use actix_web::{HttpRequest, HttpResponse, Responder, delete, get, post, put, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_worldmap_service::{ViewReport, WorldMapManifest, WorldMapPlayers, WorldMapSettings, WorldMapStatus};
@@ -72,7 +73,9 @@ pub async fn update_settings(
 ) -> ApiResult<web::Json<WorldMapSettings>> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
-	Ok(web::Json(state.worldmap.update_settings(id, update).await?))
+	let saved = state.worldmap.update_settings(id, update).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsWorldmap).details("Changed the world map settings"));
+	Ok(web::Json(saved))
 }
 
 #[utoipa::path(
@@ -128,6 +131,7 @@ pub async fn render(state: web::Data<AppState>, user: AuthUser, path: web::Path<
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	state.worldmap.render(id).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsWorldmap).details("Started a full render"));
 	Ok(HttpResponse::Accepted().finish())
 }
 

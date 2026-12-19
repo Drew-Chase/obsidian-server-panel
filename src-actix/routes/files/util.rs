@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use actix_web::web;
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId, Result};
 use obsidian_sftp::jail;
@@ -69,4 +70,12 @@ pub fn modified_secs(metadata: &std::fs::Metadata) -> i64 {
 		.ok()
 		.and_then(|time| time.duration_since(UNIX_EPOCH).ok())
 		.map_or(0, |duration| duration.as_secs() as i64)
+}
+
+pub fn record_change(state: &AppState, user: &AuthUser, id: InstanceId, action: Action, path: &str, details: &str) {
+	state.activity.record(NewActivity::new(id, user.actor(), action).target(display_path(path)).details(details));
+}
+
+pub fn display_path(path: &str) -> String {
+	format!("/{}", path.trim_matches('/'))
 }

@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use actix_web::{HttpResponse, delete, get, post, put, web};
 use futures_util::StreamExt;
+use obsidian_activity::Action;
 use obsidian_auth::{Permission, generate_token};
 use obsidian_common::{CommonError, InstanceId, Unfinished};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
 use utoipa::ToSchema;
 
-use super::util::{authorize, ensure_not_root, io_err, resolve};
+use super::util::{authorize, ensure_not_root, io_err, record_change, resolve};
 use crate::auth::{AuthUser, require_instance_perm};
 use crate::error::ApiResult;
 use crate::state::AppState;
@@ -167,7 +168,9 @@ pub async fn finalize_upload(
 	let meta = load_instance_meta(&state, id, &upload_id).await?;
 	let target = resolve(&root, &meta.path).await?;
 	ensure_not_root(&root, &target)?;
-	Ok(web::Json(place_upload(&state, upload_id, meta, &target).await?))
+	let placed = place_upload(&state, upload_id, meta, &target).await?;
+	record_change(&state, &user, id, Action::FilesUpload, &placed.path, "");
+	Ok(web::Json(placed))
 }
 
 #[utoipa::path(

@@ -10,6 +10,7 @@ use super::files::uploads::{
 	read_upload_meta, upload_progress,
 };
 use crate::auth::AuthUser;
+use crate::routes::activity::record_created_by_task;
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -198,6 +199,7 @@ pub async fn start_import(
 	let task_id = state
 		.content
 		.start_import(Arc::clone(&state.instances), user.id, draft, request)?;
+	record_created_by_task(&state, task_id, user.actor(), "Imported from a server zip".into());
 	if let Some(details) = audit {
 		state
 			.auth

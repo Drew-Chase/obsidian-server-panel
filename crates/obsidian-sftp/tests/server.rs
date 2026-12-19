@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use obsidian_auth::{Permission, generate_token};
-use obsidian_sftp::{SftpAccess, SftpAuth, SftpInstance, SftpLogin, SftpServer};
+use obsidian_common::InstanceId;
+use obsidian_sftp::{FileChange, SftpAccess, SftpAuth, SftpInstance, SftpLogin, SftpServer};
 use russh::client::{self, Handle};
 use russh::keys::PublicKeyOrCertificate;
 use russh_sftp::client::SftpSession;
@@ -18,15 +19,20 @@ static PASSWORD: LazyLock<String> = LazyLock::new(generate_token);
 #[derive(Clone)]
 struct StaticAuth {
 	access: Arc<Mutex<SftpAccess>>,
+	changes: Arc<Mutex<Vec<(InstanceId, FileChange)>>>,
 }
 
 impl StaticAuth {
 	fn new(instances: Vec<SftpInstance>) -> Self {
-		Self { access: Arc::new(Mutex::new(SftpAccess::Granted(instances))) }
+		Self { access: Arc::new(Mutex::new(SftpAccess::Granted(instances))), changes: Arc::default() }
 	}
 
 	fn set(&self, access: SftpAccess) {
 		*self.access.lock().unwrap() = access;
+	}
+
+	fn take_changes(&self) -> Vec<(InstanceId, FileChange)> {
+		std::mem::take(&mut *self.changes.lock().unwrap())
 	}
 }
 
@@ -41,6 +47,10 @@ impl SftpAuth for StaticAuth {
 impl SftpLogin for StaticAuth {
 	async fn access(&self) -> SftpAccess {
 		self.access.lock().unwrap().clone()
+	}
+
+	fn record(&self, instance: InstanceId, change: FileChange) {
+		self.changes.lock().unwrap().push((instance, change));
 	}
 }
 
@@ -123,6 +133,17 @@ async fn serves_only_accessible_instances() {
 	sftp.remove_file("/Survival-7/world/moved.txt").await.unwrap();
 	sftp.remove_dir("/Survival-7/world").await.unwrap();
 	assert!(sftp.remove_dir("/Survival-7").await.is_err());
+	assert_eq!(
+		auth.take_changes(),
+		[
+			(7, FileChange::Written("new.txt".into())),
+			(7, FileChange::CreatedDir("world".into())),
+			(7, FileChange::Renamed { from: "new.txt".into(), to: "world/moved.txt".into() }),
+			(7, FileChange::Written("world/moved.txt".into())),
+			(7, FileChange::Removed("world/moved.txt".into())),
+			(7, FileChange::Removed("world".into())),
+		]
+	);
 
 	assert!(sftp.write("/Archive-8/blocked.txt", b"nope").await.is_err());
 	assert!(sftp.read("/Survival-7/../../../etc/passwd").await.is_err());

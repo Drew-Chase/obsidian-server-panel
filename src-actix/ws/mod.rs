@@ -44,7 +44,7 @@ pub async fn socket(
 	let (response, session, stream) = actix_ws::handle(&req, payload)?;
 	let feed = Feed::new(&state.bus);
 	let lease = state.demand.lease();
-	rt::spawn(serve(session, stream, feed, state.into_inner(), credential, user.0, lease));
+	rt::spawn(serve(session, stream, feed, state.into_inner(), credential, user.into_inner(), lease));
 	Ok(response)
 }
 

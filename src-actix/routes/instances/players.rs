@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use actix_web::{HttpResponse, get, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_instances::{BanOptions, PlayerAction};
@@ -72,6 +73,8 @@ pub async fn player_action(
 	let body = body.into_inner();
 	let options = ban_options(body.reason, body.duration_secs);
 	state.instances.player_action(id, &body.name, action, options).await?;
+	let entry = NewActivity::new(id, user.actor(), Action::PlayersManage).target(body.name.trim());
+	state.activity.record(entry.details(describe(action)));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -106,6 +109,7 @@ pub async fn ban_ip(
 	require_instance_perm(&state, &user, id, Permission::PLAYERS_MANAGE).await?;
 	let body = body.into_inner();
 	state.instances.ban_ip(id, &body.ip, ban_options(body.reason, body.duration_secs)).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::PlayersManage).target(body.ip.trim()).details("IP address banned"));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -126,5 +130,18 @@ pub async fn pardon_ip(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::PLAYERS_MANAGE).await?;
 	state.instances.pardon_ip(id, &body.ip).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::PlayersManage).target(body.ip.trim()).details("IP address unbanned"));
 	Ok(HttpResponse::NoContent().finish())
+}
+
+fn describe(action: PlayerAction) -> &'static str {
+	match action {
+		PlayerAction::Op => "Made an operator",
+		PlayerAction::Deop => "No longer an operator",
+		PlayerAction::Whitelist => "Added to the whitelist",
+		PlayerAction::Unwhitelist => "Removed from the whitelist",
+		PlayerAction::Kick => "Kicked",
+		PlayerAction::Ban => "Banned",
+		PlayerAction::Pardon => "Unbanned",
+	}
 }

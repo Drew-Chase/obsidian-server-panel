@@ -18,6 +18,15 @@ pub trait SftpAuth: Send + Sync {
 	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>>;
 }
 
+/// Paths are relative to the server folder and use `/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileChange {
+	Written(String),
+	CreatedDir(String),
+	Removed(String),
+	Renamed { from: String, to: String },
+}
+
 #[derive(Debug, Clone)]
 pub enum SftpAccess {
 	Granted(Vec<SftpInstance>),
@@ -32,4 +41,7 @@ pub enum SftpAccess {
 pub trait SftpLogin: Send + Sync {
 	/// Re-read while the connection is open, so new servers, changed permissions and revoked credentials apply without reconnecting.
 	async fn access(&self) -> SftpAccess;
+
+	/// Called while the client waits for its reply, so it must return quickly.
+	fn record(&self, instance: InstanceId, change: FileChange);
 }

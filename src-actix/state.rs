@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono_tz::Tz;
 use color_eyre::Result;
 use color_eyre::eyre::eyre;
+use obsidian_activity::ActivityLog;
 use obsidian_auth::{AuthService, SecretBox};
 use obsidian_backups::BackupStore;
 use obsidian_common::{EventBus, Paths, TaskRegistry, TopicDemand};
@@ -30,6 +31,7 @@ pub struct AppState {
 	pub bus: EventBus,
 	pub tasks: TaskRegistry,
 	pub auth: Arc<AuthService>,
+	pub activity: ActivityLog,
 	pub java: Arc<JavaManager>,
 	pub instances: Arc<InstanceManager>,
 	pub content: Arc<ContentManager>,
@@ -47,6 +49,7 @@ impl AppState {
 		let paths = Paths::new(&config.data_dir)?;
 		let db = Db::open(&paths).await?;
 		let bus = EventBus::new();
+		let activity = ActivityLog::new(db.clone(), bus.clone());
 		let tasks = TaskRegistry::new(bus.clone());
 		let java = Arc::new(JavaManager::new(db.clone(), paths.clone()));
 		let upnp = Arc::new(UpnpManager::new());
@@ -74,6 +77,7 @@ impl AppState {
 			Arc::clone(&content),
 			tasks.clone(),
 			bus.clone(),
+			activity.clone(),
 		));
 		let scheduler = Arc::new(Scheduler::new(db.clone(), bus.clone(), executor, tz));
 		let migrations = Arc::new(MigrationManager::new(
@@ -105,6 +109,7 @@ impl AppState {
 			bus,
 			tasks,
 			auth,
+			activity,
 			java,
 			instances,
 			content,

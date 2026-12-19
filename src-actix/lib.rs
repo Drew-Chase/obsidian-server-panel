@@ -136,6 +136,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	state.instances.reconcile_ports().await;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
 	state.db.spawn_daily_copies();
+	state.activity.spawn_pruner();
 	announce_recovery(&state).await;
 	announce_account_conflicts(&state).await;
 	if let Err(error) = state.instances.reattach_all().await {

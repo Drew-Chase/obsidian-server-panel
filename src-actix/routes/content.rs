@@ -1,6 +1,7 @@
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, delete, get, post, put, web};
 use futures_util::TryStreamExt;
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, Loader};
 use obsidian_content::{
@@ -325,6 +326,7 @@ pub async fn install_content(
 			Some(user.id),
 		)
 		.await?;
+	record_content(&state, &user, id, Action::ContentInstall, &installed);
 	Ok(HttpResponse::Created().json(installed))
 }
 
@@ -367,7 +369,11 @@ pub async fn update_all_content(
 ) -> ApiResult<web::Json<Vec<InstalledContent>>> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	Ok(web::Json(state.content.update_all(id, Some(user.id)).await?))
+	let updated = state.content.update_all(id, Some(user.id)).await?;
+	for item in &updated {
+		record_content(&state, &user, id, Action::ContentUpdate, item);
+	}
+	Ok(web::Json(updated))
 }
 
 #[utoipa::path(
@@ -395,12 +401,9 @@ pub async fn update_content(
 ) -> ApiResult<web::Json<InstalledContent>> {
 	let (id, mod_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
-	Ok(web::Json(
-		state
-			.content
-			.apply_update(id, mod_id, &request.version_id, Some(user.id))
-			.await?,
-	))
+	let updated = state.content.apply_update(id, mod_id, &request.version_id, Some(user.id)).await?;
+	record_content(&state, &user, id, Action::ContentUpdate, &updated);
+	Ok(web::Json(updated))
 }
 
 #[utoipa::path(
@@ -444,7 +447,9 @@ pub async fn upload_content(
 		break;
 	}
 	let (name, bytes) = upload.ok_or_else(|| CommonError::Invalid("upload contains no file".into()))?;
-	Ok(web::Json(state.content.upload(id, &name, bytes).await?))
+	let uploaded = state.content.upload(id, &name, bytes).await?;
+	record_content(&state, &user, id, Action::ContentUpload, &uploaded);
+	Ok(web::Json(uploaded))
 }
 
 #[utoipa::path(
@@ -471,6 +476,7 @@ pub async fn remove_content(
 	require_instance_perm(&state, &user, id, Permission::CONTENT_REMOVE).await?;
 	let item = state.content.get(id, mod_id).await?;
 	state.content.remove(id, &item.filename).await?;
+	record_content(&state, &user, id, Action::ContentRemove, &item);
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -499,9 +505,10 @@ pub async fn toggle_content(
 	let (id, mod_id) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONTENT_INSTALL).await?;
 	let item = state.content.get(id, mod_id).await?;
-	Ok(web::Json(
-		state.content.toggle(id, &item.filename, request.enabled).await?,
-	))
+	let toggled = state.content.toggle(id, &item.filename, request.enabled).await?;
+	let action = if request.enabled { Action::ContentEnable } else { Action::ContentDisable };
+	record_content(&state, &user, id, action, &toggled);
+	Ok(web::Json(toggled))
 }
 
 #[utoipa::path(
@@ -631,6 +638,13 @@ pub async fn quick_add(
 			},
 		)
 		.await?;
+	for item in &installed.added {
+		record_content(&state, &user, id, Action::ContentInstall, item);
+	}
+	if let Some(pack) = &installed.resource_pack {
+		let entry = NewActivity::new(id, user.actor(), Action::ContentInstall).target(pack.name.clone());
+		state.activity.record(entry.details("Resource pack"));
+	}
 	Ok(HttpResponse::Created().json(installed))
 }
 
@@ -689,6 +703,15 @@ pub async fn associate_content(
 			.associate(id, mod_id, request.platform, &request.project_id, &request.version_id)
 			.await?,
 	))
+}
+
+fn record_content(state: &AppState, user: &AuthUser, id: i64, action: Action, item: &InstalledContent) {
+	let entry = NewActivity::new(id, user.actor(), action);
+	let entry = match &item.name {
+		Some(name) => entry.target(name.clone()).details(item.filename.clone()),
+		None => entry.target(item.filename.clone()),
+	};
+	state.activity.record(entry);
 }
 
 fn invalid_upload(error: actix_multipart::MultipartError) -> CommonError {

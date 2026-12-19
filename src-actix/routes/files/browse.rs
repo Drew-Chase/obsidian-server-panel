@@ -1,4 +1,5 @@
 use actix_web::{HttpResponse, get, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_instances::file_search::MAX_TEXT_BYTES;
@@ -7,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 use utoipa::{IntoParams, ToSchema};
 
-use super::util::{authorize, ensure_not_root, child_path, io_err, modified_secs, resolve};
+use super::util::{authorize, child_path, display_path, ensure_not_root, io_err, modified_secs, record_change, resolve};
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::state::AppState;
@@ -165,6 +166,7 @@ pub async fn write_text(
 	let path = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &path)?;
 	fs::write(&path, body.content.as_bytes()).await.map_err(io_err)?;
+	record_change(&state, &user, *id, Action::FilesWrite, &body.path, "");
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -187,6 +189,7 @@ pub async fn make_dir(
 	let path = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &path)?;
 	fs::create_dir(&path).await.map_err(io_err)?;
+	record_change(&state, &user, *id, Action::FilesMkdir, &body.path, "");
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -214,6 +217,7 @@ pub async fn rename_entry(
 		return Err(CommonError::Conflict("target already exists".into()).into());
 	}
 	fs::rename(&from, &to).await.map_err(io_err)?;
+	record_change(&state, &user, *id, Action::FilesRename, &body.to, &format!("From {}", display_path(&body.from)));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -247,6 +251,8 @@ pub async fn delete_entries(
 			fs::remove_file(path).await.map_err(io_err)?;
 		}
 	}
+	let deleted: Vec<String> = body.paths.iter().map(|path| display_path(path)).collect();
+	state.activity.record(NewActivity::new(*id, user.actor(), Action::FilesDelete).target(deleted.join(", ")));
 	Ok(web::Json(DeleteResult { deleted: targets.len() }))
 }
 

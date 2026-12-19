@@ -4,6 +4,7 @@ use actix_files::NamedFile;
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, delete, get, post, put, web};
 use futures_util::TryStreamExt;
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::{Permission, generate_token};
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_content::{PublicBase, ResourcePack, ResourcePackList};
@@ -136,6 +137,7 @@ pub async fn add_resource_pack(
 		.content
 		.add_platform_resource_pack(id, request.platform, &request.project_id, &request.version_id, base)
 		.await?;
+	record_pack(&state, &user, id, Action::ContentInstall, list.packs.first());
 	respond(&state, list).await
 }
 
@@ -179,7 +181,9 @@ pub async fn upload_resource_pack(
 	if added.is_err() {
 		let _ = tokio::fs::remove_file(&staged).await;
 	}
-	respond(&state, added?).await
+	let list = added?;
+	record_pack(&state, &user, id, Action::ContentUpload, list.packs.first());
+	respond(&state, list).await
 }
 
 #[utoipa::path(
@@ -243,7 +247,9 @@ pub async fn remove_resource_pack(
 		configured: configured.as_deref(),
 		origin: Some(&origin),
 	};
+	let removed = state.content.resource_packs(id).await?.packs.into_iter().find(|pack| pack.id == pack_id);
 	let list = state.content.remove_resource_pack(id, pack_id, base).await?;
+	record_pack(&state, &user, id, Action::ContentRemove, removed.as_ref());
 	respond(&state, list).await
 }
 
@@ -269,4 +275,10 @@ pub async fn download_resource_pack(
 	};
 	let file = NamedFile::open(file).map_err(CommonError::from)?;
 	Ok(file.into_response(&req))
+}
+
+fn record_pack(state: &AppState, user: &AuthUser, id: InstanceId, action: Action, pack: Option<&ResourcePack>) {
+	if let Some(pack) = pack {
+		state.activity.record(NewActivity::new(id, user.actor(), action).target(pack.name.clone()).details("Resource pack"));
+	}
 }

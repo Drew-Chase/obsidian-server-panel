@@ -1,5 +1,6 @@
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use futures_util::future::try_join_all;
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::{AuthUser as User, Permission};
 use obsidian_backups::ServerRecord;
 use obsidian_common::{CommonError, InstanceId};
@@ -64,6 +65,8 @@ pub async fn create_instance(
 	body: web::Json<CreateInstance>,
 ) -> ApiResult<HttpResponse> {
 	let instance = state.instances.create(body.into_inner(), user.id).await?;
+	let software = format!("{} {}", instance.loader, instance.mc_version);
+	state.activity.record(NewActivity::new(instance.id, user.actor(), Action::InstanceCreate).details(software));
 	Ok(HttpResponse::Created().json(view(&state, instance, Permission::all()).await?))
 }
 
@@ -103,7 +106,10 @@ pub async fn update_instance(
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	let permissions = access(&state, &user, id, Permission::SETTINGS_EDIT).await?;
-	let instance = state.instances.update(id, body.into_inner()).await?;
+	let update = body.into_inner();
+	let changed = changed_fields(&update);
+	let instance = state.instances.update(id, update).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceUpdate).details(changed));
 	Ok(HttpResponse::Ok().json(view(&state, instance, permissions).await?))
 }
 
@@ -162,6 +168,7 @@ pub async fn delete_instance(
 		CommonError::Other(format!("the server was deleted, but its backups could not be handled: {error}"))
 	})?;
 	deleted?;
+	state.activity.record(NewActivity::detached(instance.name, user.actor(), Action::InstanceDelete));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -201,6 +208,7 @@ pub async fn reinstall_instance(
 	let acknowledged = body.and_then(|body| body.into_inner().script_ack);
 	require_script_ack(&state, &user, id, acknowledged.as_deref()).await?;
 	state.instances.reinstall(id).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::InstanceInstall));
 	Ok(HttpResponse::Accepted().json(view(&state, state.instances.get(id).await?, permissions).await?))
 }
 
@@ -271,4 +279,25 @@ pub struct NextPort {
 pub async fn next_port(_user: AuthUser, state: web::Data<AppState>) -> ApiResult<HttpResponse> {
 	let port = state.instances.next_free_port().await?;
 	Ok(HttpResponse::Ok().json(NextPort { port }))
+}
+
+fn changed_fields(update: &UpdateInstance) -> String {
+	let fields = [
+		("name", update.name.is_some()),
+		("Java arguments", update.jvm_args.is_some()),
+		("server arguments", update.minecraft_args.is_some()),
+		("minimum memory", update.memory_min_mb.is_some()),
+		("maximum memory", update.memory_max_mb.is_some()),
+		("Java runtime", update.java_runtime_id.is_some()),
+		("port", update.port.is_some()),
+		("UPnP", update.upnp_enabled.is_some()),
+		("RCON", update.rcon_enabled.is_some()),
+		("start with the panel", update.auto_start.is_some()),
+		("restart after a crash", update.crash_restart.is_some()),
+		("loader", update.loader.is_some()),
+		("Minecraft version", update.mc_version.is_some()),
+		("loader version", update.loader_version.is_some()),
+	];
+	let changed: Vec<&str> = fields.into_iter().filter(|(_, set)| *set).map(|(label, _)| label).collect();
+	if changed.is_empty() { String::new() } else { format!("Changed {}", changed.join(", ")) }
 }

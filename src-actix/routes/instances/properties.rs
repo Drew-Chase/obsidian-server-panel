@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use actix_web::{HttpResponse, get, put, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
 use obsidian_instances::redact_server_properties;
@@ -42,6 +43,19 @@ pub async fn set_properties(
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
+	let before = state.instances.properties(id).await?;
 	state.instances.set_properties(id, body.into_inner()).await?;
+	let changed = changed_keys(&before, &state.instances.properties(id).await?);
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsProperties).details(changed));
 	Ok(HttpResponse::NoContent().finish())
+}
+
+fn changed_keys(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> String {
+	let changed: Vec<&str> = after
+		.iter()
+		.filter(|(key, value)| before.get(*key) != Some(*value))
+		.map(|(key, _)| key.as_str())
+		.chain(before.keys().filter(|key| !after.contains_key(*key)).map(String::as_str))
+		.collect();
+	if changed.is_empty() { String::new() } else { format!("Changed {}", changed.join(", ")) }
 }

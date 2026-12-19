@@ -5,7 +5,7 @@ use crate::model::Step;
 
 #[async_trait]
 pub trait ActionExecutor: Send + Sync {
-	async fn execute(&self, instance_id: InstanceId, step: &Step) -> Result<()>;
+	async fn execute(&self, instance_id: InstanceId, schedule_name: &str, step: &Step) -> Result<()>;
 
 	async fn is_running(&self, instance_id: InstanceId) -> Result<bool>;
 }

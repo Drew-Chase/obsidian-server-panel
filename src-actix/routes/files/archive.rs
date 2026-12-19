@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use actix_files::NamedFile;
 use actix_web::http::header::ContentDisposition;
 use actix_web::{HttpRequest, HttpResponse, get, post, web};
+use obsidian_activity::Action;
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId, Result};
 use obsidian_instances::{is_server_properties, redact_server_properties_text};
@@ -14,7 +15,7 @@ use super::browse::PathQuery;
 use super::compress::{self, ArchiveJob, Reservation};
 use super::extract::{self, ArchiveKind, ExtractJob};
 use super::stored_zip;
-use super::util::{authorize, blocking, invalid, io_err, parent_path, resolve};
+use super::util::{authorize, blocking, display_path, invalid, io_err, parent_path, record_change, resolve};
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::routes::streaming;
@@ -89,6 +90,8 @@ pub async fn archive_entries(
 	let name = file_name(&dest, "archive.zip");
 	let task = state.tasks.create("file_archive", format!("Compress to {name}"), Some(user.id));
 	let started = ArchiveStarted { task_id: task.id() };
+	let details = format!("{} selected", paths.len());
+	record_change(&state, &user, *id, Action::FilesArchive, &rel, &details);
 	compress::spawn(task, ArchiveJob { rel, sources, folder, dest, reservation });
 	Ok(HttpResponse::Accepted().json(started))
 }
@@ -127,6 +130,7 @@ pub async fn extract_archive(
 	let name = file_name(&archive, "archive");
 	let task = state.tasks.create("file_extract", format!("Extract {name}"), Some(user.id));
 	let started = ArchiveStarted { task_id: task.id() };
+	record_change(&state, &user, *id, Action::FilesExtract, &rel, &format!("Into {}", display_path(&dest_rel)));
 	extract::spawn(task, ExtractJob { root, kind, archive, rel, dest_rel });
 	Ok(HttpResponse::Accepted().json(started))
 }

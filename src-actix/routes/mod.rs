@@ -1,4 +1,5 @@
 pub mod account;
+pub mod activity;
 pub mod auth;
 pub mod backups;
 pub mod content;
@@ -67,6 +68,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(migration::configure)
 			.configure(schedules::configure)
 			.configure(members::configure)
+			.configure(activity::configure)
 			.configure(tasks::configure)
 			.configure(optional_routes)
 			.service(crate::ws::socket)

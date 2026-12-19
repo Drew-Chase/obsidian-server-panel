@@ -1,4 +1,5 @@
 use actix_web::{HttpResponse, get, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_content::{ContentSource, InstalledWorld, Platform};
 use serde::{Deserialize, Serialize};
@@ -83,5 +84,7 @@ pub async fn install_world(
 			Some(user.id),
 		)
 		.await?;
+	let entry = NewActivity::new(id, user.actor(), Action::ContentInstall).target(world.level_name.clone());
+	state.activity.record(entry.details("World"));
 	Ok(HttpResponse::Created().json(world))
 }
