@@ -825,6 +825,43 @@ Examples of what to record:
     that signs the CSR with rcgen.
   - Docker-daemon tests are `#[ignore]` and need `busybox:latest` locally.
 
+- **Hosted mode (panel side):** on when `OBSIDIAN_HOSTED_DOMAIN` and
+  `OBSIDIAN_HOSTED_ACCOUNT` are both set. `src-actix/hosting.rs` reads the
+  agent's variables raw (figment would turn an all-digit account or token into
+  a number) and derives the public URL `https://{account}.{domain}`.
+  - `InstanceManager::hosting()` is the switch. `refuse_when_hosted(what)`
+    answers 403 for UPnP, the public URL, the backup folder, port ranges,
+    service tokens, server suspension and agent-supplied SMTP. `UpnpManager::disabled()`
+    never maps.
+  - Every server has a unique `instances.slug`. `obsidian-db/src/slugs.rs`
+    backfills NULL rows on every open, because SQL cannot slugify. A rename keeps
+    the old slug in `instance_slug_aliases` for 7 days; it still blocks other
+    servers and is pushed to the agent as an alias. New or renamed slugs go
+    through `ServerSlug::parse_new`.
+  - `hosting/routes.rs` pushes the whole `RouteSet` on create, rename, port or
+    software change, deletion, proxy link changes and sleep changes (call
+    `request_route_sync` from any new path that changes how a server is
+    reached), plus every 5 minutes. Servers linked behind a proxy and Bedrock
+    servers are left out.
+  - Ports follow `ports/reach.rs`: Java game and map ports are reached by name,
+    so any container port works except published ones; extra ports, Geyser and
+    Bedrock game ports must be published ports of the right protocol.
+  - PROXY protocol v2 is written before each launch for Paper/Purpur/Folia
+    1.19+ (`proxies.proxy-protocol`) and Velocity (`haproxy-protocol`) unless
+    the server is linked behind a proxy. `Live::proxy_protocol` makes the
+    panel's own pings send the header, and the sleep listener accepts it only in
+    hosted mode, since anyone could forge an address with it elsewhere.
+  - Memory: `OBSIDIAN_MEMORY_LIMIT_MB` plus `users`/`instances.memory_limit_mb`
+    (`limits.rs`). A single heap may not exceed any of them; running servers
+    (on start) or running and auto-start servers (on settings change) may not
+    add up past the panel or owner limit.
+  - Disk: `obsidian_common::quota` scopes (panel `OBSIDIAN_DISK_QUOTA_GB`, per
+    user, per server, backups included) are measured every 2 minutes by
+    `hosting::spawn_quotas` and checked by `ensure_room`, `SpaceBudget`,
+    `SpaceGuard`, the unpacker, uploads and SFTP writes. Call
+    `crate::hosting::refresh()` after anything that changes which folders a
+    limit covers.
+
 ---
 
 # Obsidian — Project Specification
