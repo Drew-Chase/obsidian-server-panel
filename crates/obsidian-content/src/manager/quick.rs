@@ -36,7 +36,7 @@ impl ContentManager {
 		let provider = self.provider(platform)?.clone();
 		let project = provider.project(project_id).await?;
 		let project_id = project.id.as_str();
-		let (loader, mc_version) = store::instance(self.db.pool(), instance_id).await?;
+		let (loader, mc_version) = store::java_instance(self.db.pool(), instance_id).await?;
 		match kind_hint.unwrap_or(project.kind) {
 			Kind::Mod | Kind::Plugin => {
 				let filter = VersionFilter {

@@ -142,6 +142,7 @@ impl ContentManager {
 		staged: &Path,
 		base: PublicBase<'_>,
 	) -> Result<ResourcePackList> {
+		super::store::java_instance(self.db.pool(), instance_id).await?;
 		let check = staged.to_owned();
 		let (size, sha1) = blocking(move || {
 			let mut archive = ZipArchive::new(BufReader::new(std::fs::File::open(&check)?))

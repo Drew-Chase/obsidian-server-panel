@@ -51,6 +51,7 @@ impl ContentManager {
 		version_id: &str,
 		task: &TaskHandle,
 	) -> Result<InstalledWorld> {
+		super::store::java_instance(self.db.pool(), instance_id).await?;
 		if instances.is_active_instance(instance_id) {
 			return Err(CommonError::Conflict("stop the server before switching worlds".into()));
 		}

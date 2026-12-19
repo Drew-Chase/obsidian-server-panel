@@ -231,7 +231,7 @@ impl ContentManager {
 
 	pub async fn upload(&self, instance_id: i64, filename: &str, bytes: Vec<u8>) -> Result<InstalledContent> {
 		let name = jar_filename(filename)?;
-		let (loader, _) = store::instance(self.db.pool(), instance_id).await?;
+		let (loader, _) = store::java_instance(self.db.pool(), instance_id).await?;
 		let record = NewRecord {
 			instance_id,
 			filename: name,

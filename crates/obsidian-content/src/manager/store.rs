@@ -95,6 +95,15 @@ pub async fn instance(pool: &SqlitePool, instance_id: i64) -> Result<(Loader, St
 	Ok((loader, mc_version))
 }
 
+/// Content installs to Java Edition servers only: Bedrock Dedicated Server has no mods, plugins or packs from these platforms.
+pub async fn java_instance(pool: &SqlitePool, instance_id: i64) -> Result<(Loader, String)> {
+	let (loader, mc_version) = instance(pool, instance_id).await?;
+	if loader.is_bedrock() {
+		return Err(CommonError::Invalid("Bedrock servers take no mods, plugins or packs from these platforms".into()));
+	}
+	Ok((loader, mc_version))
+}
+
 pub async fn list(pool: &SqlitePool, instance_id: i64) -> Result<Vec<InstalledContent>> {
 	let rows: Vec<ModRow> = sqlx::query_as(select_rows!("WHERE instance_id = ? ORDER BY filename"))
 		.bind(instance_id)

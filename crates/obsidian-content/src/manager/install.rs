@@ -32,7 +32,7 @@ impl ContentManager {
 		requested: Kind,
 		task: &TaskHandle,
 	) -> Result<InstalledContent> {
-		let (loader, _) = store::instance(self.db.pool(), instance_id).await?;
+		let (loader, _) = store::java_instance(self.db.pool(), instance_id).await?;
 		let kind = match requested {
 			Kind::DataPack => Kind::DataPack,
 			Kind::Mod | Kind::Plugin if provider.supports(Kind::Mod) => kind_for_loader(loader),

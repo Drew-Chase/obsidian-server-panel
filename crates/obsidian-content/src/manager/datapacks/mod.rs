@@ -274,6 +274,7 @@ impl ContentManager {
 	}
 
 	async fn resolve_world(&self, instance_id: i64, world: &str) -> Result<Resolved> {
+		super::store::java_instance(self.db.pool(), instance_id).await?;
 		if safe_filename(world).map_err(|_| CommonError::Invalid(format!("invalid world name '{world}'")))? != world {
 			return Err(CommonError::Invalid(format!("invalid world name '{world}'")));
 		}

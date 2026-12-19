@@ -72,8 +72,16 @@ impl WorldManager {
 		Self { instances, backups, tasks, bus }
 	}
 
+	/// Bedrock Dedicated Server keeps LevelDB worlds under `worlds/`, which these tools do not read.
+	async fn java_server(&self, id: InstanceId) -> Result<()> {
+		if self.instances.get(id).await?.loader.is_bedrock() {
+			return Err(CommonError::Invalid("world management covers Java Edition worlds; manage a Bedrock world in the Files section".into()));
+		}
+		Ok(())
+	}
+
 	pub async fn list(&self, id: InstanceId) -> Result<WorldList> {
-		self.instances.get(id).await?;
+		self.java_server(id).await?;
 		let dir = self.instances.instance_dir(id);
 		let properties = read_server_properties(&dir).await?;
 		let active = level_name(&properties);
@@ -90,7 +98,7 @@ impl WorldManager {
 
 	/// The folders of a world, for a download.
 	pub async fn folders(&self, id: InstanceId, name: &str) -> Result<Vec<PathBuf>> {
-		self.instances.get(id).await?;
+		self.java_server(id).await?;
 		let dir = self.instances.instance_dir(id);
 		let world = name.to_owned();
 		blocking(move || {
@@ -104,7 +112,7 @@ impl WorldManager {
 
 	/// Checks the change against the server and holds the server for it. The work starts with [`WorldManager::run`].
 	pub async fn begin(&self, id: InstanceId, change: WorldChange, owner: Option<UserId>) -> Result<PendingChange> {
-		self.instances.get(id).await?;
+		self.java_server(id).await?;
 		let lock = self.instances.begin_operation(id, Operation::World)?;
 		let dir = self.instances.instance_dir(id);
 		let active = level_name(&read_server_properties(&dir).await?);

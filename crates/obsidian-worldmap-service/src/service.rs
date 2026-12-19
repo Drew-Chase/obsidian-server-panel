@@ -119,6 +119,9 @@ impl WorldMapService {
 	pub async fn update_settings(self: &Arc<Self>, id: InstanceId, update: WorldMapSettings) -> Result<WorldMapSettings> {
 		update.validate()?;
 		let instance = self.instances.get(id).await?;
+		if update.enabled && instance.loader.is_bedrock() {
+			return Err(CommonError::Invalid("the world map reads Java Edition worlds, and a Bedrock server keeps its worlds in another format".into()));
+		}
 		if update.rcon && !instance.rcon_enabled {
 			return Err(CommonError::Conflict("turn on RCON for this server before reading players over it".into()));
 		}
