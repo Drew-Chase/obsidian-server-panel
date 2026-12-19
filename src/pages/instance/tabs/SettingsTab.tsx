@@ -10,6 +10,7 @@ import { RconPanel } from "../../../components/instance/settings/RconPanel";
 import { SoftwarePanel } from "../../../components/instance/settings/SoftwarePanel";
 import { UpnpPanel } from "../../../components/instance/settings/UpnpPanel";
 import { WorldMapSettingsCard } from "../../../components/instance/settings/WorldMapSettingsCard";
+import { WebhooksPanel } from "../../../components/instance/settings/webhooks/WebhooksPanel";
 import { MembersSection } from "./MembersTab";
 
 export function SettingsTab() {
@@ -26,6 +27,7 @@ export function SettingsTab() {
       <GeneralSettings view={view} />
       <UpnpPanel view={view} />
       <RconPanel view={view} />
+      <WebhooksPanel instanceId={id} />
       <WorldMapSettingsCard instanceId={id} rconEnabled={view.rcon_enabled} />
       {(maps.data ?? []).map((map) => (
         <MapSettingsCard
