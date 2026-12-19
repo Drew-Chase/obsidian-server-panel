@@ -8,6 +8,10 @@ use obsidian_instances::{CreateInstance, InstanceManager, Operation, UpdateInsta
 use obsidian_metrics::MetricsStore;
 use obsidian_java::JavaManager;
 use obsidian_net::UpnpManager;
+use tokio::sync::Mutex;
+
+/// Every test here takes ports, and the host check would see another test's probe as a port in use.
+static HOST_PORTS: Mutex<()> = Mutex::const_new(());
 
 fn request(name: &str, port: Option<u16>) -> CreateInstance {
 	CreateInstance {
@@ -60,12 +64,13 @@ async fn add_user(db: &Db, username: &str, instance_limit: i64) -> i64 {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn instance_crud_round_trip() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, paths, db) = open("instances-crud").await;
 	let alice = add_user(&db, "alice", 2).await;
 
 	let expected = manager.next_free_port(alice).await.expect("next port");
 	let first = manager.create(request("First", None), alice).await.expect("create first");
-	assert!(first.port >= expected, "the first free port, or a later one if another test took it meanwhile");
+	assert_eq!(first.port, expected);
 	assert_eq!(first.directory, paths.instance_dir(first.id));
 	let second = manager.create(request("Second", None), alice).await.expect("create second");
 	assert!(second.port > first.port);
@@ -104,6 +109,7 @@ async fn instance_crud_round_trip() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn custom_create_does_not_start_install() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _paths, db) = open("instances-custom").await;
 	let owner = add_user(&db, "bob", 1).await;
 
@@ -116,6 +122,7 @@ async fn custom_create_does_not_start_install() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rcon_ports_are_unique_and_kept_apart_from_game_ports() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _paths, db) = open("instances-rcon").await;
 	let owner = add_user(&db, "carol", 3).await;
 	let first = manager.create(request("First", None), owner).await.expect("create first");
@@ -139,6 +146,7 @@ async fn rcon_ports_are_unique_and_kept_apart_from_game_ports() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn overriding_an_import_hands_its_software_to_the_panel() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _paths, db) = open("instances-import-override").await;
 	let owner = add_user(&db, "dave", 1).await;
 	let created = manager
@@ -164,6 +172,7 @@ async fn overriding_an_import_hands_its_software_to_the_panel() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_operation_keeps_the_server_to_itself() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _paths, db) = open("instances-operations").await;
 	let owner = add_user(&db, "erin", 1).await;
 	let id = manager
@@ -195,6 +204,7 @@ async fn an_operation_keeps_the_server_to_itself() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn transfer_moves_the_server_and_its_quota() {
+	let _host = HOST_PORTS.lock().await;
 	let (manager, _paths, db) = open("instances-transfer").await;
 	let alice = add_user(&db, "alice", 2).await;
 	let bob = add_user(&db, "bob", 1).await;
