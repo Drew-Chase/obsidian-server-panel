@@ -565,7 +565,7 @@ sudo ufw deny 25600:25699/tcp
 | `sftp_host_key` | SFTP host key                                                  |
 | `config.toml`   | Optional configuration                                         |
 | `instances/`    | One folder per Minecraft server                                |
-| `backups/`      | Backup chunk store and snapshots                               |
+| `backups/`      | Backup chunk store and snapshots, and server templates in `backups/templates/` |
 | `java/`         | Downloaded Java runtimes                                       |
 | `cache/`        | Cached server jars and downloads                               |
 | `runners/`      | Runner pidfiles and IPC endpoints                              |

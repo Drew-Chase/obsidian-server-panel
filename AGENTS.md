@@ -547,6 +547,17 @@ Examples of what to record:
   - World names from a request must pass `scan::is_world` or `scan::is_plain`, because `level-name` and path parameters could otherwise reach another instance's folder.
   - Uploads use their own `world-uploads` sessions (`UploadMeta::world`), and `worlds/import` consumes them.
   - Any change of the loaded world calls `WorldMapService::forget_world`, which discards `obsidian-map/` before the next build, because region modification times cannot tell an old world's render from a new one.
+- **Clones and templates:** `crates/obsidian-templates`.
+  - A clone copies the folder with reflinks (`reflink-copy`). Templates are snapshots in their own chunk store,
+    `<backups>/templates/`, which relocation carries along. Both leave out what `filter.rs` lists: `.obsidian/`, logs, crash
+    reports, `obsidian-map/`, the worlds unless asked, and in templates the player lists.
+  - The source holds `Operation::Copy`, which like a backup lets the server run; world saves pause only when worlds
+    are copied. The new server holds `Operation::Restore` until its files are in place.
+  - `InstanceManager::adopt_copied_files` drops the copied `rcon.password` (a clone owner with only `files.read`
+    must not reach the source's RCON), rewrites the managed properties and moves web map ports that clash. BlueMap
+    configs are read-only here, so their clash is returned as a note.
+  - Content rows travel as `PortableContent`, without staged or previous builds. Template metadata is in
+    `server_templates`, and the save flushes the database at once because the files are already on disk.
 
 - **Language picker:** hidden for 1.0 by `LANGUAGE_PICKER_ENABLED` in `src/i18n/index.ts`. While it is off, the app runs English only: the other locales are bundled but not registered, and the language detector is not used, so a choice saved in `obsidian.language` survives for when it returns. Only about 10 of 203 components use `t()`, so translate every page before turning it on.
 
@@ -626,6 +637,7 @@ Workspace crates in `crates/`:
 | `obsidian-worlds`     | World management: list, upload, download, reset with a seed, create, switch and delete worlds, each with an optional backup first |
 | `obsidian-metrics`    | Performance history on disk (`metrics.db`) with downsampled tiers, and the Prometheus/OpenMetrics text for `/api/v1/metrics`       |
 | `obsidian-webhooks`   | Discord, Slack, Teams, Mattermost and JSON webhooks for server, backup and player events, with templates and delivery history      |
+| `obsidian-templates`  | Server clones with or without worlds, and templates any user can be given to create servers from                         |
 
 Other folders in the monorepo are not part of the panel build:
 
@@ -822,6 +834,10 @@ GNU `screen` is not allowed.
     delete. The `files` tab redirects to `content?section=files`.
   - **Worlds**: upload, download, reset with a seed, create, switch and delete
     worlds, each with an optional backup first.
+  - **Clone** and **Save as template** beside the power controls, for anyone with
+    `files.read`. A clone is a new server of the caller's, with or without the
+    worlds. Templates are private or shared with every user, and the New server
+    page creates servers from them.
   - **Backups**, **Schedules**.
   - **Players**: ops, whitelist, bans.
   - **Properties**: a `server.properties` form editor with descriptions.
