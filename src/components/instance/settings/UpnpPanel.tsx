@@ -9,10 +9,10 @@ import { MappingNotice, NetworkNotice } from "./UpnpNotices";
 export function UpnpPanel({ view }: { view: InstanceView }) {
   const update = useUpdateInstance(view.id);
   const upnp = useUpnp(view.id);
-  const network = useUpnpNetwork(view.id);
   const maps = useMaps(view.id);
   const setMapUpnp = useSetMapUpnp(view.id);
   const info = upnp.data;
+  const network = useUpnpNetwork(view.id, view.upnp_enabled || info?.map_enabled === true);
   const hasMaps = (maps.data?.length ?? 0) > 0;
 
   return (
