@@ -9,6 +9,7 @@ mod openapi;
 mod public_url;
 mod routes;
 mod schedule_executor;
+mod schedule_notice;
 mod service;
 mod resource_pack_start;
 mod restore_recovery;

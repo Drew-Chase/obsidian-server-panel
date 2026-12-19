@@ -18,6 +18,7 @@ use obsidian_worldmap_service::WorldMapService;
 use crate::auth::LoginLimiter;
 use crate::config::Config;
 use crate::crash_notice::CrashNotice;
+use crate::schedule_notice::ScheduleNotice;
 use crate::public_url::PublicUrl;
 use crate::resource_pack_start::ResourcePackStart;
 use crate::schedule_executor::ScheduleExecutor;
@@ -75,7 +76,7 @@ impl AppState {
 			tasks.clone(),
 			bus.clone(),
 		));
-		let scheduler = Arc::new(Scheduler::new(db.clone(), bus.clone(), executor, tz));
+		let scheduler = Arc::new(Scheduler::new(db.clone(), bus.clone(), executor, Arc::new(ScheduleNotice::new(Arc::clone(&auth))), tz));
 		let migrations = Arc::new(MigrationManager::new(
 			db.clone(),
 			tasks.clone(),

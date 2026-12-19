@@ -196,6 +196,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			crate::routes::schedules::delete_schedule,
 			crate::routes::schedules::run_schedule,
 			crate::routes::schedules::schedule_runs,
+			crate::routes::schedules::duplicate_schedule,
 	),
 	components(schemas(
 		HealthResponse,
@@ -374,6 +375,7 @@ const SPEC_PATH: &str = "/api/docs/openapi.json";
 			obsidian_scheduler::Schedule,
 			obsidian_scheduler::Trigger,
 			obsidian_scheduler::IntervalUnit,
+			obsidian_scheduler::ChainCondition,
 			obsidian_scheduler::Step,
 			obsidian_scheduler::Action,
 			obsidian_scheduler::ScheduleRecord,

@@ -2,7 +2,7 @@ use actix_web::{HttpResponse, delete, get, patch, post, web};
 use chrono::{DateTime, Utc};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
-use obsidian_scheduler::{Action, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, describe, next_runs_after};
+use obsidian_scheduler::{Action, Schedule, ScheduleRecord, ScheduleRun, Step, Trigger, next_runs_after};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -17,6 +17,7 @@ const PREVIEW_RUNS: usize = 5;
 pub struct SchedulePatch {
 	pub name: Option<String>,
 	pub enabled: Option<bool>,
+	pub notify_on_failure: Option<bool>,
 	pub trigger: Option<Trigger>,
 	pub steps: Option<Vec<Step>>,
 }
@@ -28,6 +29,9 @@ impl SchedulePatch {
 		}
 		if let Some(enabled) = self.enabled {
 			schedule.enabled = enabled;
+		}
+		if let Some(notify) = self.notify_on_failure {
+			schedule.notify_on_failure = notify;
 		}
 		if let Some(trigger) = self.trigger {
 			schedule.trigger = trigger;
@@ -69,6 +73,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(preview_schedule)
 		.service(update_schedule)
 		.service(delete_schedule)
+		.service(duplicate_schedule)
 		.service(run_schedule)
 		.service(schedule_runs);
 }
@@ -143,7 +148,7 @@ pub async fn preview_schedule(
 		.into_iter()
 		.map(|run| run.with_timezone(&Utc))
 		.collect();
-	Ok(web::Json(PreviewResponse { description: describe(&schedule), next_runs }))
+	Ok(web::Json(PreviewResponse { description: state.scheduler.describe(&schedule).await, next_runs }))
 }
 
 #[utoipa::path(
@@ -192,6 +197,25 @@ pub async fn delete_schedule(state: web::Data<AppState>, user: AuthUser, path: w
 	require_instance_perm(&state, &user, current.instance_id, Permission::SCHEDULES_MANAGE).await?;
 	state.scheduler.delete(id).await?;
 	Ok(HttpResponse::NoContent().finish())
+}
+
+#[utoipa::path(
+	post,
+	path = "/api/v1/schedules/{id}/duplicate",
+	tag = "schedules",
+	params(("id" = i64, Path, description = "Schedule id")),
+	responses(
+		(status = 201, description = "A disabled copy of the schedule", body = ScheduleRecord),
+		(status = 403, description = "Missing schedules.manage or a permission a step needs"),
+		(status = 404, description = "Schedule not found"),
+	)
+)]
+#[post("/schedules/{id}/duplicate")]
+pub async fn duplicate_schedule(state: web::Data<AppState>, user: AuthUser, path: web::Path<i64>) -> ApiResult<HttpResponse> {
+	let id = path.into_inner();
+	let current = state.scheduler.get(id).await?;
+	require_instance_perm(&state, &user, current.instance_id, required_permissions(&current.schedule.steps)).await?;
+	Ok(HttpResponse::Created().json(state.scheduler.duplicate(id).await?))
 }
 
 #[utoipa::path(
