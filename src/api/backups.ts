@@ -40,7 +40,7 @@ export interface BackupStarted {
   task_id: number;
 }
 
-const backupsKey = (instanceId: number) => ["instances", instanceId, "backups"] as const;
+export const backupsKey = (instanceId: number) => ["instances", instanceId, "backups"] as const;
 const policyKey = (instanceId: number) => ["instances", instanceId, "backup-policy"] as const;
 
 export function useSnapshots(instanceId: number, enabled = true) {

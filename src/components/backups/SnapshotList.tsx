@@ -16,9 +16,22 @@ interface SnapshotListProps {
   onRestore: (snapshot: string) => void;
   onDelete: (snapshot: string) => void;
   onLock: (snapshot: string, locked: boolean) => void;
+  offsite?: Set<string>;
+  onUpload?: (snapshot: string) => void;
 }
 
-export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrowse, onRestore, onDelete, onLock }: SnapshotListProps) {
+export function SnapshotList({
+  instanceId,
+  snapshots,
+  browsing,
+  disabled,
+  onBrowse,
+  onRestore,
+  onDelete,
+  onLock,
+  offsite,
+  onUpload,
+}: SnapshotListProps) {
   return (
     <ul className="divide-y divide-line">
       {snapshots.map((snapshot) => (
@@ -34,6 +47,12 @@ export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrow
                 <Chip tone="amber">
                   <Icon icon="lucide:lock" width={11} height={11} aria-hidden />
                   Locked
+                </Chip>
+              )}
+              {offsite?.has(snapshot.id) && (
+                <Chip tone="accent">
+                  <Icon icon="lucide:cloud" width={11} height={11} aria-hidden />
+                  Off-site
                 </Chip>
               )}
             </div>
@@ -70,6 +89,11 @@ export function SnapshotList({ instanceId, snapshots, browsing, disabled, onBrow
                 >
                   {snapshot.locked ? "Unlock" : "Lock"}
                 </GhostButton>
+                {onUpload && !offsite?.has(snapshot.id) && (
+                  <GhostButton size="sm" isDisabled={disabled} onPress={() => onUpload(snapshot.id)}>
+                    Copy off-site
+                  </GhostButton>
+                )}
               </>
             )}
             <ConfirmButton

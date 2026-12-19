@@ -36,6 +36,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "backups.lock": "locked the backup",
   "backups.unlock": "unlocked the backup",
   "backups.limits": "changed the backup limits",
+  "backups.upload": "made an off-site copy of the backup",
+  "backups.offsite_delete": "deleted the off-site copy of the backup",
   "members.add": "added the member",
   "members.update": "changed the access of",
   "members.remove": "removed the member",

@@ -11,10 +11,12 @@ import {
   useSnapshots,
   type BackupStarted,
 } from "../../../api/backups";
+import { useOffsiteBackups, useUploadBackup } from "../../../api/offsite";
 import { useTasks, type TaskView } from "../../../api/tasks";
 import { BackupLimitsPanel } from "../../../components/backups/BackupLimitsPanel";
 import { BackupLocation } from "../../../components/backups/BackupLocation";
 import { BackupPolicyEditor } from "../../../components/backups/BackupPolicyEditor";
+import { OffsitePanel } from "../../../components/backups/OffsitePanel";
 import { SnapshotBrowser } from "../../../components/backups/SnapshotBrowser";
 import { SnapshotList } from "../../../components/backups/SnapshotList";
 import { StoreStats } from "../../../components/backups/StoreStats";
@@ -35,15 +37,20 @@ export function BackupsTab() {
   const restore = useRestoreBackup(instanceId);
   const remove = useDeleteBackup(instanceId);
   const lock = useLockBackup(instanceId);
+  const offsite = useOffsiteBackups(instanceId);
+  const upload = useUploadBackup(instanceId);
   const tasks = useTasks();
 
   const [browsing, setBrowsing] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<number | null>(null);
 
   const task = tasks.data?.find((item) => item.id === taskId);
-  const busy = create.isPending || restore.isPending || remove.isPending || lock.isPending;
+  const busy = create.isPending || restore.isPending || remove.isPending || lock.isPending || upload.isPending;
   const browsed = snapshots.data?.find((snapshot) => snapshot.id === browsing);
-  const failure = create.error ?? restore.error ?? remove.error ?? lock.error;
+  const failure = create.error ?? restore.error ?? remove.error ?? lock.error ?? upload.error;
+  const offsiteReady = offsite.data?.configured === true;
+  const offsiteIds = new Set(offsite.data?.snapshots.map((snapshot) => snapshot.id));
+  const lockedIds = new Set(snapshots.data?.filter((snapshot) => snapshot.locked).map((snapshot) => snapshot.id));
 
   const trackTask = (started: BackupStarted) => setTaskId(started.task_id);
   const restoreSnapshot = (snapshot: string, path?: string) => restore.mutate({ snapshot, path }, { onSuccess: trackTask });
@@ -95,6 +102,8 @@ export function BackupsTab() {
             onRestore={(snapshot) => restoreSnapshot(snapshot)}
             onDelete={deleteSnapshot}
             onLock={(snapshot, locked) => lock.mutate({ snapshot, locked })}
+            offsite={offsiteReady ? offsiteIds : undefined}
+            onUpload={offsiteReady ? (snapshot) => upload.mutate(snapshot, { onSuccess: trackTask }) : undefined}
           />
         )}
       </Panel>
@@ -107,6 +116,16 @@ export function BackupsTab() {
           disabled={busy}
           onClose={() => setBrowsing(null)}
           onRestore={(path) => restoreSnapshot(browsed.id, path)}
+        />
+      )}
+
+      {offsite.data?.configured && (
+        <OffsitePanel
+          instanceId={instanceId}
+          listing={offsite.data}
+          locked={lockedIds}
+          disabled={busy}
+          onStarted={trackTask}
         />
       )}
 

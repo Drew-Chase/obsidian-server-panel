@@ -4,6 +4,7 @@ import { settingsKey, useChangeBackupsDir, useSettings, type SettingsView } from
 import { useCancelTask, useTaskById, wasCancelled, type TaskView } from "../../api/tasks";
 import { BackupMoveDialog } from "../../components/backups/BackupMoveDialog";
 import { DeletedServersPanel } from "../../components/backups/DeletedServersPanel";
+import { OffsiteSettings } from "./OffsiteSettings";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { Panel } from "../../components/ui/Panel";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
@@ -18,6 +19,7 @@ export function BackupSettings() {
   return (
     <div className="space-y-8">
       <BackupLocationForm settings={settings.data} />
+      <OffsiteSettings />
       <DeletedServersPanel />
     </div>
   );
