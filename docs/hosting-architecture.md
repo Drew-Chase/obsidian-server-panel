@@ -25,8 +25,11 @@ panel   ──► agent panel API (per-account token)
   `com.docker.network.bridge.enable_icc=false`. Accounts cannot connect to each other.
   Traffic between the host and a container is not inter-container traffic, so the routers still
   reach every container. Step 3's ignored Docker test must assert both directions.
-- A panel reaches the agent at `host.docker.internal` (`extra_hosts: host-gateway`). The agent
-  binds its panel API to the bridge gateway address only, never to a public interface.
+- A panel reaches the agent at the `obsidian-hosting` bridge's gateway address, which the agent
+  reads from the network and injects as `OBSIDIAN_HOST_AGENT_URL`. The agent binds its panel API
+  to that address only, never to a public interface, and a host firewall must accept that port
+  from the bridge subnet. `host.docker.internal` (`host-gateway`) is not used: it resolves to the
+  default `docker0` gateway, which that bind does not cover.
 
 ## Names and addresses
 
@@ -139,9 +142,10 @@ it drops the connection.
 | Server type                         | Support | Setting the panel writes before launch            |
 |-------------------------------------|---------|---------------------------------------------------|
 | Paper, Purpur, Folia (1.19+)        | Yes     | `proxies.proxy-protocol: true` in `config/paper-global.yml` |
-| Velocity                            | Yes     | `haproxy-protocol = true` in `velocity.toml`       |
+| Velocity (Custom Jar)               | Yes     | `haproxy-protocol = true` in `velocity.toml`       |
 | Sleep listener                      | Yes     | Accepts the header on every port                  |
-| Paper before 1.19, Spigot, CraftBukkit | No   | —                                                 |
+| Paper before 1.19                   | Not managed | Its older `paper.yml` layout is not written    |
+| Spigot, CraftBukkit                 | No      | —                                                 |
 | Vanilla, Fabric, Quilt, Forge, NeoForge | No  | —                                                 |
 
 Servers without support see the agent's address. IP bans, per-IP limits and `/ban-ip` then act on
@@ -197,6 +201,11 @@ The shipped `tiers.toml` holds placeholder numbers until real ones are chosen.
   the server's own ports. On older kernels the panel shows a warning. Docker's default seccomp
   profile must allow the `landlock_*` syscalls. The sandbox reports when it cannot apply, rather
   than failing open silently.
+- **Allowed paths are not a way out.** `/proc` is readable, but Landlock also refuses ptrace
+  access outside the server's own domain, so `/proc/<pid>/environ`, `fd` and `mem` of the panel
+  (which holds `OBSIDIAN_HOST_AGENT_TOKEN`) and of other servers stay closed. Paths reached
+  through `/proc/<pid>/root` or symlinks are checked where they resolve. No directory the panel
+  writes secrets to may be on the read-only list.
 - **Not covered.** Servers in one account share its network namespace, so they can connect to
   each other's ports and to the panel's HTTP API, which still requires authentication. They also
   compete for the account's CPU and memory. Both are within one customer.
