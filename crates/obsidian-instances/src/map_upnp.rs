@@ -1,5 +1,4 @@
 use obsidian_common::{InstanceId, Result};
-use obsidian_maps::detect;
 use obsidian_net::{Protocol, UpnpStatus};
 
 use crate::manager::InstanceManager;
@@ -61,11 +60,15 @@ impl InstanceManager {
 	}
 
 	async fn wanted_map_ports(&self, id: InstanceId) -> Vec<u16> {
-		if !self.is_active_instance(id) || !self.map_upnp_enabled(id).await.unwrap_or(false) {
+		if !self.is_active_instance(id) {
 			return Vec::new();
 		}
-		match detect(&self.paths.instance_dir(id)).await {
-			Ok(maps) => maps.into_iter().filter(|map| map.settings.enabled).map(|map| map.settings.port).collect(),
+		let maps = self.maps(id).await;
+		if !self.map_upnp_enabled(id).await.unwrap_or(false) {
+			return Vec::new();
+		}
+		match maps {
+			Ok(maps) => maps.into_iter().filter(|map| map.settings.enabled && map.port_conflict.is_none()).map(|map| map.settings.port).collect(),
 			Err(error) => {
 				tracing::warn!(%error, instance = id, "could not read the web maps for UPnP");
 				Vec::new()

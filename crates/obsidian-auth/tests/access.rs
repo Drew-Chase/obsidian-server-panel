@@ -26,6 +26,8 @@ async fn fixture() -> Fixture {
 		instance_limit: None,
 	};
 	let id = auth.create_first_admin(&admin).await.unwrap().id;
+	let code = auth.request_email_verification(id).await.unwrap().code;
+	auth.confirm_email(id, &code).await.unwrap();
 	Fixture { _dir: dir, auth, id, password }
 }
 
@@ -104,6 +106,7 @@ async fn open_sftp_sessions_end_with_their_credentials() {
 	let by_password = f.auth.sftp_password_login("admin", &f.password, &home, false).await.unwrap();
 	assert!(f.auth.sftp_token_login("admin", &f.password, &home).await.unwrap().is_none());
 	assert!(f.auth.sftp_token_login("other", &token.token, &home).await.is_err());
+	assert!(f.auth.sftp_token_login("ADMIN", &token.token, &home).await.unwrap().is_some());
 
 	let user: AuthUser = f.auth.revalidate_sftp(&by_token).await.unwrap().unwrap();
 	assert_eq!(user.id, f.id);

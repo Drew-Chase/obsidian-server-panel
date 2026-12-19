@@ -9,8 +9,13 @@ pub type ApiResult<T> = Result<T, ApiError>;
 pub enum ApiError {
 	#[error("authentication required")]
 	Unauthorized,
+	#[error("{0}")]
+	BadGateway(String),
 	#[error("too many attempts, wait a minute and try again")]
 	TooManyRequests,
+	/// Answered with 424 rather than a 5xx, because reverse proxies may replace a 5xx body and hide the reason.
+	#[error("{0}")]
+	Upstream(String),
 	#[error(transparent)]
 	Common(#[from] CommonError),
 }
@@ -26,6 +31,8 @@ impl ResponseError for ApiError {
 		match self {
 			Self::Unauthorized | Self::Common(CommonError::Unauthorized(_)) => StatusCode::UNAUTHORIZED,
 			Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+			Self::BadGateway(_) => StatusCode::BAD_GATEWAY,
+			Self::Upstream(_) => StatusCode::FAILED_DEPENDENCY,
 			Self::Common(CommonError::NotFound(_)) => StatusCode::NOT_FOUND,
 			Self::Common(CommonError::Invalid(_)) => StatusCode::BAD_REQUEST,
 			Self::Common(CommonError::Forbidden(_)) => StatusCode::FORBIDDEN,

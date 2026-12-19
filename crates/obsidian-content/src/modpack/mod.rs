@@ -18,10 +18,10 @@ use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
 use crate::archive;
-use crate::http;
+use crate::http::{self, Checksums};
 use crate::icon;
 use crate::manager::store;
-use crate::manager::{ContentManager, NewRecord, safe_filename, verify_checksums};
+use crate::manager::{ContentManager, NewRecord, safe_filename};
 use crate::model::{ModpackRequest, PackSource};
 use crate::platform::{Kind, Platform};
 
@@ -89,16 +89,10 @@ impl ContentManager {
 			.as_deref()
 			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
 		task.progress(0.05, "Downloading modpack");
-		let archive_bytes = http::download(&self.http, url).await?;
-		let pack = match request.platform {
-			Platform::Modrinth => mrpack::parse(&archive_bytes)?,
-			Platform::CurseForge => manifest::parse(&archive_bytes)?,
-			_ => {
-				return Err(CommonError::Invalid(
-					"only Modrinth and CurseForge host modpacks".into(),
-				));
-			}
-		};
+		let staged = self.staged_download();
+		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
+		http::download_to(&self.http, url, staged.path(), checksums).await?;
+		let pack = parse_pack(request.platform, staged.path().to_owned()).await?;
 		task.progress(0.1, "Creating instance");
 		let Pack {
 			name,
@@ -150,11 +144,12 @@ impl ContentManager {
 				Err(error) => failed.push(json!({ "file": label, "error": error.to_string() })),
 			}
 		}
-		task.progress(0.95, "Applying overrides");
-		let target = directory.clone();
-		task.shield(tokio::task::spawn_blocking(move || archive::extract_prefixes(&archive_bytes, &overrides, &target)))
-			.await
-			.map_err(|error| CommonError::Other(error.to_string()))??;
+		task.progress(0.9, "Applying overrides");
+		let (source, target) = (staged.path().to_owned(), directory.clone());
+		archive::on_task(task, 0.9, 0.99, move |progress| {
+			archive::extract_prefixes(archive::file_reader(&source)?, &overrides, &target, Some(progress))
+		})
+		.await?;
 		Ok(json!({ "instance_id": instance_id, "installed": installed, "failed": failed, "warnings": warnings }))
 	}
 
@@ -168,36 +163,30 @@ impl ContentManager {
 	}
 
 	async fn write_pack_file(&self, instance_id: i64, directory: &Path, file: PackFile) -> Result<()> {
-		let (relative, bytes, link) = match file.source {
+		let (relative, url, sha1, sha256, link) = match file.source {
 			Source::Direct { url, sha1 } => {
 				mrpack::ensure_trusted(&url)?;
 				let relative = file
 					.path
 					.ok_or_else(|| CommonError::Invalid("modpack file has no destination".into()))?;
-				let bytes = http::download(&self.http, &url).await?;
-				verify_checksums(&bytes, sha1.as_deref(), None)?;
-				(relative, bytes, None)
+				(relative, url, sha1, None, None)
 			}
 			Source::CurseForge { project_id, file_id } => {
 				let version = self
 					.provider(Platform::CurseForge)?
 					.version(&project_id, &file_id)
 					.await?;
-				let url = version.download_url.as_deref().ok_or_else(|| {
+				let url = version.download_url.clone().ok_or_else(|| {
 					CommonError::Conflict(format!("CurseForge file {file_id} must be downloaded manually"))
 				})?;
-				let bytes = http::download(&self.http, url).await?;
-				verify_checksums(&bytes, version.sha1.as_deref(), version.sha256.as_deref())?;
 				let relative = format!("mods/{}", safe_filename(&version.file_name)?);
-				(relative, bytes, Some((project_id, version.id)))
+				(relative, url, version.sha1, version.sha256, Some((project_id, version.id)))
 			}
 		};
 		let target = join_relative(directory, &relative)?;
-		if let Some(parent) = target.parent() {
-			tokio::fs::create_dir_all(parent).await?;
-		}
-		tokio::fs::write(&target, &bytes).await?;
-		self.register_pack_mod(instance_id, &relative, link, &bytes).await
+		let checksums = Checksums { sha1: sha1.as_deref(), sha256: sha256.as_deref() };
+		http::download_to(&self.http, &url, &target, checksums).await?;
+		self.register_pack_mod(instance_id, &relative, link, &target).await
 	}
 
 	async fn register_pack_mod(
@@ -205,7 +194,7 @@ impl ContentManager {
 		instance_id: i64,
 		relative: &str,
 		link: Option<(String, String)>,
-		bytes: &[u8],
+		jar: &Path,
 	) -> Result<()> {
 		let Some((folder, name)) = relative.split_once('/') else {
 			return Ok(());
@@ -221,11 +210,27 @@ impl ContentManager {
 			version_id: link.as_ref().map(|(_, version)| version.as_str()),
 			platform: link.as_ref().map(|_| Platform::CurseForge),
 			kind,
-			icon: icon::extract(bytes),
+			icon: jar_icon(jar.to_owned()).await,
 		};
 		store::insert(self.db.pool(), &record).await?;
 		Ok(())
 	}
+}
+
+async fn parse_pack(platform: Platform, archive_file: PathBuf) -> Result<Pack> {
+	archive::blocking(move || {
+		let source = archive::file_reader(&archive_file)?;
+		match platform {
+			Platform::Modrinth => mrpack::parse(source),
+			Platform::CurseForge => manifest::parse(source),
+			_ => Err(CommonError::Invalid("only Modrinth and CurseForge host modpacks".into())),
+		}
+	})
+	.await
+}
+
+async fn jar_icon(jar: PathBuf) -> Option<Vec<u8>> {
+	archive::blocking(move || Ok(icon::extract_file(&jar))).await.ok().flatten()
 }
 
 fn join_relative(root: &Path, relative: &str) -> Result<PathBuf> {

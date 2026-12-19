@@ -120,7 +120,7 @@ pub async fn proxy_map(
 		.user(user_id)
 		.await?
 		.ok_or_else(|| CommonError::Unauthorized("the map link belongs to a removed user".into()))?;
-	require_instance_perm(&state, &AuthUser(user), id, Permission::CONSOLE_READ).await?;
+	require_instance_perm(&state, &user, id, Permission::CONSOLE_READ).await?;
 	if !matches!(state.instances.status(id).await?.state, RunState::Running) {
 		return Err(CommonError::Conflict("start the server to open its map".into()).into());
 	}

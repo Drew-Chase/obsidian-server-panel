@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use obsidian_activity::{Action as Activity, ActivityLog, Actor, NewActivity};
 use obsidian_backups::{BackupStore, SnapshotInfo};
 use obsidian_common::{CommonError, EventBus, InstanceId, Result, TaskHandle, TaskRegistry};
 use obsidian_content::ContentManager;
@@ -22,6 +23,7 @@ pub struct ScheduleExecutor {
 	content: Arc<ContentManager>,
 	tasks: TaskRegistry,
 	bus: EventBus,
+	activity: ActivityLog,
 }
 
 impl ScheduleExecutor {
@@ -31,8 +33,9 @@ impl ScheduleExecutor {
 		content: Arc<ContentManager>,
 		tasks: TaskRegistry,
 		bus: EventBus,
+		activity: ActivityLog,
 	) -> Self {
-		Self { instances, backups, content, tasks, bus }
+		Self { instances, backups, content, tasks, bus, activity }
 	}
 
 	async fn update_content(&self, instance: InstanceId) -> Result<()> {
@@ -44,11 +47,8 @@ impl ScheduleExecutor {
 		}
 		if failures.is_empty() { Ok(()) } else { Err(CommonError::Other(failures.join("; "))) }
 	}
-}
 
-#[async_trait]
-impl ActionExecutor for ScheduleExecutor {
-	async fn execute(&self, instance_id: InstanceId, step: &Step) -> Result<()> {
+	async fn run(&self, instance_id: InstanceId, step: &Step) -> Result<()> {
 		match &step.action {
 			Action::Backup => {
 				let task = self.tasks.create("backup", format!("Scheduled backup of instance {instance_id}"), None);
@@ -64,9 +64,35 @@ impl ActionExecutor for ScheduleExecutor {
 			Action::UpdateContent => self.update_content(instance_id).await,
 		}
 	}
+}
+
+#[async_trait]
+impl ActionExecutor for ScheduleExecutor {
+	async fn execute(&self, instance_id: InstanceId, schedule_name: &str, step: &Step) -> Result<()> {
+		self.run(instance_id, step).await?;
+		let entry = NewActivity::new(instance_id, Actor::schedule(), activity_for(&step.action))
+			.details(format!("Schedule: {schedule_name}"));
+		let entry = match &step.action {
+			Action::Command { line } => entry.target(line.clone()),
+			_ => entry,
+		};
+		self.activity.record(entry);
+		Ok(())
+	}
 
 	async fn is_running(&self, instance_id: InstanceId) -> Result<bool> {
 		Ok(self.instances.status(instance_id).await?.state == RunState::Running)
+	}
+}
+
+fn activity_for(action: &Action) -> Activity {
+	match action {
+		Action::Backup => Activity::BackupsCreate,
+		Action::Restart { .. } => Activity::PowerRestart,
+		Action::Command { .. } => Activity::ConsoleCommand,
+		Action::Start => Activity::PowerStart,
+		Action::Stop => Activity::PowerStop,
+		Action::UpdateContent => Activity::ContentUpdate,
 	}
 }
 

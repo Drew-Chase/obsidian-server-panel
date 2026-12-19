@@ -68,7 +68,8 @@ export type InstancePermission =
   | "settings.edit"
   | "members.manage"
   | "map.view"
-  | "map.players";
+  | "map.players"
+  | "activity.read";
 
 export interface InstanceView extends Instance {
   status: InstanceStatus;
@@ -110,6 +111,13 @@ export interface TickStats {
   lag_markers: number[];
 }
 
+export interface BanDetails {
+  reason: string | null;
+  source: string | null;
+  created: number | null;
+  expires: number | null;
+}
+
 export interface Player {
   name: string;
   uuid: string | null;
@@ -117,6 +125,24 @@ export interface Player {
   op: boolean;
   whitelisted: boolean;
   banned: boolean;
+  ban: BanDetails | null;
+}
+
+export interface IpBan extends BanDetails {
+  ip: string;
+}
+
+export type UuidSource = "usercache" | "mojang" | "offline";
+
+export interface PlayerLookup {
+  name: string;
+  uuid: string;
+  source: UuidSource;
+}
+
+export interface BanOptions {
+  reason?: string;
+  duration_secs?: number;
 }
 
 export type PlayerAction = "op" | "deop" | "whitelist" | "unwhitelist" | "kick" | "ban" | "pardon";
@@ -178,6 +204,7 @@ export const instanceKey = (id: number) => ["instances", id] as const;
 export const instanceStatsKey = (id: number) => ["instances", id, "stats"] as const;
 export const consoleKey = (id: number) => ["instances", id, "console"] as const;
 export const playersKey = (id: number) => ["instances", id, "players"] as const;
+export const ipBansKey = (id: number) => ["instances", id, "ip-bans"] as const;
 export const propertiesKey = (id: number) => ["instances", id, "properties"] as const;
 export const upnpKey = (id: number) => ["instances", id, "upnp"] as const;
 
@@ -262,14 +289,18 @@ export function useUpdateInstance(id: number) {
   });
 }
 
+export type BackupsOnDelete = "keep" | "delete";
+
 export function useDeleteInstance(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.delete(`/instances/${id}`),
+    mutationFn: (backups: BackupsOnDelete) => api.delete(`/instances/${id}?backups=${backups}`),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["backups", "deleted"] });
       queryClient.removeQueries({ queryKey: instanceKey(id) });
       queryClient.setQueryData<InstanceView[]>(instancesKey, (list) => list?.filter((item) => item.id !== id));
     },
+    onError: () => queryClient.invalidateQueries({ queryKey: instancesKey }),
   });
 }
 
@@ -317,9 +348,37 @@ export function usePlayers(id: number) {
 export function usePlayerAction(id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, action }: { name: string; action: PlayerAction }) =>
-      api.post<void>(`/instances/${id}/players/${action}`, { name }),
+    mutationFn: ({ name, action, ...ban }: { name: string; action: PlayerAction } & BanOptions) =>
+      api.post<void>(`/instances/${id}/players/${action}`, { name, ...ban }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: playersKey(id), exact: true }),
+  });
+}
+
+export function usePlayerLookup(id: number) {
+  return useMutation({
+    mutationFn: (name: string) => api.get<PlayerLookup>(`/instances/${id}/players/lookup?name=${encodeURIComponent(name)}`),
+  });
+}
+
+export function useIpBans(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ipBansKey(id),
+    queryFn: () => api.get<IpBan[]>(`/instances/${id}/ip-bans`),
+    refetchInterval: PLAYER_REFRESH_MS,
+    enabled: enabled && isInstanceId(id),
+  });
+}
+
+export function useIpBanAction(id: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: { ip: string; pardon?: boolean } & BanOptions) => {
+      const { pardon, ...ban } = request;
+      return pardon
+        ? api.post<void>(`/instances/${id}/ip-bans/pardon`, { ip: request.ip })
+        : api.post<void>(`/instances/${id}/ip-bans`, ban);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ipBansKey(id), exact: true }),
   });
 }
 

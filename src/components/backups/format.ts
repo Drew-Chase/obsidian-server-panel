@@ -1,3 +1,4 @@
+import type { ArchivedServer } from "../../api/backups";
 import type { Tone } from "../ui/tone";
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
@@ -21,4 +22,12 @@ export function labelTone(label: string): Tone {
   if (label === "manual") return "secondary";
   if (label === "scheduled") return "secondary";
   return "neutral";
+}
+
+export function archivedName(archived: ArchivedServer): string {
+  return archived.server?.name || `Server ${archived.instance_id}`;
+}
+
+export function deletedUsage(archived: ArchivedServer[]): number {
+  return archived.reduce((total, entry) => total + entry.stored_bytes, 0);
 }

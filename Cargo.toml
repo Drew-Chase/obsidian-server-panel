@@ -35,6 +35,7 @@ repository = "https://github.com/Drew-Chase/obsidian-server-panel"
 
 [workspace.dependencies]
 shlex = "1"
+obsidian-activity = { path = "crates/obsidian-activity" }
 obsidian-common = { path = "crates/obsidian-common" }
 obsidian-db = { path = "crates/obsidian-db" }
 obsidian-auth = { path = "crates/obsidian-auth" }
@@ -61,12 +62,14 @@ async-trait = "0.1"
 argon2 = "0.6"
 bitflags = { version = "2", features = ["serde"] }
 blake3 = "1"
+bytesize = "2"
 chacha20poly1305 = { version = "0.11", features = ["alloc", "getrandom"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = { version = "0.10", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 color-eyre = { version = "0.6", features = ["tracing-error", "track-caller"] }
 figment = { version = "0.10", features = ["env", "toml"] }
+fs4 = "1"
 hex = "0.4"
 hocon = { version = "0.9", default-features = false }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
@@ -76,7 +79,9 @@ include_dir = "0.7.4"
 ipnet = { version = "2", features = ["serde"] }
 piston-mc = "0.1.5-beta"
 moka = { version = "0.12", features = ["future"] }
-reqwest = { version = "0.13", features = ["json", "stream", "query"] }
+governor = "0.10"
+md-5 = "0.11"
+reqwest = { version = "0.13", features = ["json", "stream", "query", "form"] }
 rand = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -150,6 +155,7 @@ async-trait = { workspace = true }
 obsidian-net = { workspace = true }
 obsidian-sftp = { workspace = true }
 obsidian-migration = { workspace = true }
+obsidian-activity = { workspace = true }
 actix-web = { workspace = true }
 actix-files = { workspace = true }
 actix-governor = { workspace = true }

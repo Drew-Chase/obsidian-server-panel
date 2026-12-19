@@ -18,6 +18,7 @@ export interface DetectedMap {
   editable: boolean;
   download_accepted: boolean | null;
   error: string | null;
+  port_conflict: string | null;
 }
 
 export interface MapSettingsUpdate {

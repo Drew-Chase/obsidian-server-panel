@@ -14,9 +14,11 @@ use crate::hooks::{CrashHook, PreStartHook};
 use crate::install::InstallOutcome;
 use crate::live::{ConsoleFilter, ConsoleLine, Live};
 use crate::operation::{Operation, OperationLock, Operations};
+use crate::ports::{self, Owner, PortUse};
 use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::software::software_change;
+use crate::mojang::Mojang;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
 use crate::store::{self, instance_select};
 
@@ -46,6 +48,7 @@ pub struct InstanceManager {
 	pub(crate) on_crash: Arc<OnceLock<Arc<dyn CrashHook>>>,
 	pub(crate) console_tap: broadcast::Sender<ConsoleLine>,
 	pub(crate) replay_filter: Arc<OnceLock<ReplayFilter>>,
+	pub(crate) mojang: Arc<Mojang>,
 }
 
 impl InstanceManager {
@@ -73,6 +76,7 @@ impl InstanceManager {
 			on_crash: Arc::default(),
 			console_tap: broadcast::channel(CONSOLE_TAP_CAPACITY).0,
 			replay_filter: Arc::new(OnceLock::new()),
+			mojang: Arc::default(),
 		}
 	}
 
@@ -107,13 +111,9 @@ impl InstanceManager {
 			return Err(CommonError::Invalid("the Minecraft EULA must be accepted to create a server".into()));
 		}
 		self.ensure_quota(owner).await?;
-		let port = match request.port {
-			Some(port) => {
-				self.ensure_port_free(port, None).await?;
-				port
-			}
-			None => self.next_free_port().await?,
-		};
+		if let Some(port) = request.port {
+			self.check_requested_port(port, None).await?;
+		}
 		if let Some(runtime) = request.java_runtime_id {
 			self.ensure_java(runtime).await?;
 		}
@@ -126,36 +126,52 @@ impl InstanceManager {
 			None => self.upnp_default().await?,
 		};
 
-		let rcon_port = self.next_rcon_port().await?;
-		let mut tx = self.db.pool().begin().await?;
-		let id: i64 = sqlx::query_scalar(
-			"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
-			 memory_min, memory_max, port, upnp_enabled, rcon_port, imported, crash_restart, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '') RETURNING id",
-		)
-		.bind(owner)
-		.bind(&name)
-		.bind(request.loader.to_string())
-		.bind(request.mc_version.trim())
-		.bind(request.loader_version.as_deref().filter(|v| !v.is_empty()))
-		.bind(request.java_runtime_id)
-		.bind(java_component.filter(|_| request.java_runtime_id.is_none()))
-		.bind(String::new())
-		.bind(i64::from(DEFAULT_MEMORY_MIN_MB))
-		.bind(i64::from(DEFAULT_MEMORY_MAX_MB))
-		.bind(i64::from(port))
-		.bind(upnp_enabled)
-		.bind(i64::from(rcon_port))
-		.bind(request.imported)
-		.fetch_one(&mut *tx)
-		.await?;
-		let directory = self.paths.instance_dir(id);
-		sqlx::query("UPDATE instances SET directory = ? WHERE id = ?")
-			.bind(directory.to_string_lossy())
-			.bind(id)
-			.execute(&mut *tx)
+		let mut attempt = 0;
+		let id = loop {
+			attempt += 1;
+			let port = match request.port {
+				Some(port) => port,
+				None => self.next_free_port().await?,
+			};
+			let rcon_port = self.next_rcon_port().await?;
+			let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
+			let id: i64 = sqlx::query_scalar(
+				"INSERT INTO instances (owner_id, name, loader, mc_version, loader_version, java_runtime_id, java_component, jvm_args, \
+				 memory_min, memory_max, port, upnp_enabled, imported, crash_restart, directory) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '') RETURNING id",
+			)
+			.bind(owner)
+			.bind(&name)
+			.bind(request.loader.to_string())
+			.bind(request.mc_version.trim())
+			.bind(request.loader_version.as_deref().filter(|v| !v.is_empty()))
+			.bind(request.java_runtime_id)
+			.bind(java_component.filter(|_| request.java_runtime_id.is_none()))
+			.bind(String::new())
+			.bind(i64::from(DEFAULT_MEMORY_MIN_MB))
+			.bind(i64::from(DEFAULT_MEMORY_MAX_MB))
+			.bind(i64::from(port))
+			.bind(upnp_enabled)
+			.bind(request.imported)
+			.fetch_one(&mut *tx)
 			.await?;
-		tx.commit().await?;
-
+			match ports::claim_new(&mut tx, id, port, rcon_port).await? {
+				Ok(()) => {
+					sqlx::query("UPDATE instances SET directory = ?, rcon_port = ? WHERE id = ?")
+						.bind(self.paths.instance_dir(id).to_string_lossy())
+						.bind(i64::from(rcon_port))
+						.bind(id)
+						.execute(&mut *tx)
+						.await?;
+					tx.commit().await?;
+					break id;
+				}
+				Err((taken, holder)) if request.port == Some(taken) || attempt == ports::ALLOCATION_ATTEMPTS => {
+					return Err(ports::conflict(taken, holder, None));
+				}
+				Err(_) => continue,
+			}
+		};
+		let directory = self.paths.instance_dir(id);
 		tokio::fs::create_dir_all(&directory).await?;
 		let instance = self.get(id).await?;
 		if request.loader != Loader::Custom && !request.imported && !request.defer_install {
@@ -230,7 +246,7 @@ impl InstanceManager {
 		}
 		let port = patch.port.unwrap_or(current.port);
 		if port != current.port {
-			self.ensure_port_free(port, Some(id)).await?;
+			self.check_requested_port(port, Some(Owner::instance(id, PortUse::Game))).await?;
 		}
 		let memory_min = patch.memory_min_mb.unwrap_or(current.memory_min_mb);
 		let memory_max = patch.memory_max_mb.unwrap_or(current.memory_max_mb);
@@ -252,6 +268,10 @@ impl InstanceManager {
 			Some(name) => validate_name(&name)?,
 			None => current.name.clone(),
 		};
+		let mut tx = self.db.pool().begin_with(ports::BEGIN_WRITE).await?;
+		if port != current.port {
+			ports::claim_game(&mut tx, id, port).await?;
+		}
 		sqlx::query(
 			"UPDATE instances SET name = ?, jvm_args = ?, minecraft_args = ?, memory_min = ?, memory_max = ?, java_runtime_id = ?, \
 			 port = ?, upnp_enabled = ?, rcon_enabled = ?, auto_start = ?, crash_restart = ?, loader = ?, mc_version = ?, loader_version = ?, \
@@ -274,8 +294,9 @@ impl InstanceManager {
 		.bind(current.imported && software.is_none())
 		.bind(reset_java)
 		.bind(id)
-		.execute(self.db.pool())
+		.execute(&mut *tx)
 		.await?;
+		tx.commit().await?;
 		let updated = self.get(id).await?;
 		if port != current.port {
 			crate::properties::sync_port(&updated.directory, port).await?;

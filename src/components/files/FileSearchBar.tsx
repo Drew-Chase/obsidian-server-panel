@@ -34,14 +34,14 @@ export function FileSearchBar({
   );
 }
 
-interface ScopeToggleProps {
+export interface ScopeToggleProps {
   label: string;
   icon: string;
   selected: boolean;
   onChange: (on: boolean) => void;
 }
 
-function ScopeToggle({ label, icon, selected, onChange }: ScopeToggleProps) {
+export function ScopeToggle({ label, icon, selected, onChange }: ScopeToggleProps) {
   return (
     <Tip label={label} placement="top">
       <ToggleButton

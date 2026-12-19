@@ -4,9 +4,11 @@ use std::pin::Pin;
 
 use actix_web::http::header::AUTHORIZATION;
 use actix_web::{FromRequest, HttpRequest, web, dev::Payload};
+use obsidian_activity::{Actor, Source};
 use obsidian_common::CommonError;
 
 use crate::error::{ApiError, ApiResult};
+use crate::routes::auth::support::client_ip;
 use crate::state::AppState;
 
 const SESSION_COOKIE: &str = "obsidian_session";
@@ -14,7 +16,11 @@ const BEARER_PREFIX: &str = "Bearer ";
 
 type Authenticating<T> = Pin<Box<dyn Future<Output = ApiResult<T>>>>;
 
-pub struct AuthUser(pub obsidian_auth::AuthUser);
+pub struct AuthUser {
+	user: obsidian_auth::AuthUser,
+	source: Source,
+	ip: Option<String>,
+}
 
 pub struct AdminUser(pub obsidian_auth::AuthUser);
 
@@ -22,7 +28,17 @@ impl Deref for AuthUser {
 	type Target = obsidian_auth::AuthUser;
 
 	fn deref(&self) -> &Self::Target {
-		&self.0
+		&self.user
+	}
+}
+
+impl AuthUser {
+	pub fn into_inner(self) -> obsidian_auth::AuthUser {
+		self.user
+	}
+
+	pub fn actor(&self) -> Actor {
+		Actor::user(self.user.id, self.user.username.clone(), self.source, self.ip.clone())
 	}
 }
 
@@ -40,7 +56,12 @@ impl FromRequest for AuthUser {
 
 	fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {
 		let user = authenticate(req);
-		Box::pin(async move { user.await.map(Self) })
+		let source = match credential(req) {
+			Some(Credential::ApiToken(_)) => Source::Api,
+			_ => Source::Panel,
+		};
+		let ip = client_ip(req).map(|ip| ip.to_string());
+		Box::pin(async move { user.await.map(|user| Self { user, source, ip }) })
 	}
 }
 

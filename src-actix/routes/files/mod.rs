@@ -1,19 +1,25 @@
 pub mod archive;
 pub mod browse;
 mod compress;
+mod extract;
 pub mod search;
 mod stored_zip;
 pub mod uploads;
-mod util;
+pub mod util;
 
-use actix_web::web;
+use actix_web::{guard, web};
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
 	cfg.service(
 		web::scope("/instances/{id}/files")
 			.service(browse::list_dir)
 			.service(browse::read_text)
-			.service(browse::write_text)
+			.service(
+				web::resource("/content")
+					.guard(guard::Put())
+					.app_data(crate::json_config(browse::WRITE_TEXT_BODY_LIMIT))
+					.route(web::put().to(browse::write_text)),
+			)
 			.service(browse::make_dir)
 			.service(browse::rename_entry)
 			.service(browse::delete_entries)

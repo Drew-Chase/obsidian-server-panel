@@ -1,7 +1,15 @@
 import { SearchField, ToggleButton, cn } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import type { ReactNode } from "react";
+import type { ReleaseChannel } from "../../api/contentUpdates";
 import { PrimaryButton } from "../ui/PrimaryButton";
+import { SectionTabs, type SectionTab } from "../ui/SectionTabs";
+
+const UPDATE_CHANNELS: SectionTab<ReleaseChannel>[] = [
+  { id: "release", label: "Release" },
+  { id: "beta", label: "Beta" },
+  { id: "alpha", label: "Alpha" },
+];
 
 interface InstalledToolbarProps {
   query: string;
@@ -14,6 +22,8 @@ interface InstalledToolbarProps {
   onUpdatesChange: (on: boolean) => void;
   busy: boolean;
   onUpdateAll: () => void;
+  channel: ReleaseChannel | null;
+  onChannelChange: ((channel: ReleaseChannel) => void) | null;
 }
 
 export function InstalledToolbar({
@@ -27,6 +37,8 @@ export function InstalledToolbar({
   onUpdatesChange,
   busy,
   onUpdateAll,
+  channel,
+  onChannelChange,
 }: InstalledToolbarProps) {
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -52,6 +64,12 @@ export function InstalledToolbar({
             Update all
           </PrimaryButton>
         </>
+      )}
+      {channel && onChannelChange && (
+        <div className="flex items-center gap-2" title="Newer builds from less stable channels are skipped unless the installed build is already on one">
+          <span className="font-mono text-[11px] tracking-wider text-ink-3 uppercase">Updates from</span>
+          <SectionTabs label="Update channel" tabs={UPDATE_CHANNELS} value={channel} onChange={onChannelChange} />
+        </div>
       )}
     </div>
   );

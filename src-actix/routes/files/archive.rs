@@ -1,22 +1,21 @@
-use std::fs::File;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use actix_files::NamedFile;
 use actix_web::http::header::ContentDisposition;
 use actix_web::{HttpRequest, HttpResponse, get, post, web};
+use obsidian_activity::Action;
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId, Result};
 use obsidian_instances::{is_server_properties, redact_server_properties_text};
-use obsidian_sftp::jail;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use utoipa::{IntoParams, ToSchema};
 
 use super::browse::PathQuery;
 use super::compress::{self, ArchiveJob, Reservation};
+use super::extract::{self, ArchiveKind, ExtractJob};
 use super::stored_zip;
-use super::util::{authorize, blocking, invalid, io_err, parent_path, resolve};
+use super::util::{authorize, blocking, display_path, invalid, io_err, parent_path, record_change, resolve};
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::routes::streaming;
@@ -41,14 +40,8 @@ pub struct ArchiveStarted {
 pub struct ExtractRequest {
 	/// Archive to extract (`.zip`, `.tar.gz` or `.tgz`).
 	pub path: String,
-	/// Destination directory. Defaults to the archive's folder.
+	/// Destination folder, created when missing. Defaults to the archive's folder.
 	pub dest: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ArchiveResult {
-	pub path: String,
-	pub entries: usize,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -59,25 +52,6 @@ pub struct SelectionQuery {
 	pub dir: String,
 	/// JSON array of instance-relative paths. Each must be inside `dir`.
 	pub paths: String,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ArchiveKind {
-	Zip,
-	TarGz,
-}
-
-impl ArchiveKind {
-	fn detect(path: &str) -> Result<Self> {
-		let lower = path.to_ascii_lowercase();
-		if lower.ends_with(".zip") {
-			Ok(Self::Zip)
-		} else if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
-			Ok(Self::TarGz)
-		} else {
-			Err(CommonError::Invalid("unsupported archive format, expected .zip, .tar.gz or .tgz".into()))
-		}
-	}
 }
 
 #[utoipa::path(
@@ -116,6 +90,8 @@ pub async fn archive_entries(
 	let name = file_name(&dest, "archive.zip");
 	let task = state.tasks.create("file_archive", format!("Compress to {name}"), Some(user.id));
 	let started = ArchiveStarted { task_id: task.id() };
+	let details = format!("{} selected", paths.len());
+	record_change(&state, &user, *id, Action::FilesArchive, &rel, &details);
 	compress::spawn(task, ArchiveJob { rel, sources, folder, dest, reservation });
 	Ok(HttpResponse::Accepted().json(started))
 }
@@ -126,7 +102,11 @@ pub async fn archive_entries(
 	tag = "files",
 	params(("id" = i64, Path, description = "Instance id")),
 	request_body = ExtractRequest,
-	responses((status = 200, description = "Archive extracted", body = ArchiveResult), (status = 400, description = "Invalid or unsupported archive"))
+	responses(
+		(status = 202, description = "Extraction started as a background task. It finishes with the archive path, the destination and the number of entries", body = ArchiveStarted),
+		(status = 400, description = "Invalid or unsupported archive"),
+		(status = 404, description = "The archive does not exist"),
+	)
 )]
 #[post("/extract")]
 pub async fn extract_archive(
@@ -134,18 +114,25 @@ pub async fn extract_archive(
 	user: AuthUser,
 	id: web::Path<InstanceId>,
 	body: web::Json<ExtractRequest>,
-) -> ApiResult<web::Json<ArchiveResult>> {
+) -> ApiResult<HttpResponse> {
 	let root = authorize(&state, &user, *id, Permission::FILES_READ | Permission::FILES_WRITE).await?;
-	let kind = ArchiveKind::detect(&body.path)?;
-	let archive = resolve(&root, &body.path).await?;
-	let dest_rel = body.dest.clone().unwrap_or_else(|| parent_path(&body.path));
-	resolve(&root, &dest_rel).await?;
-	let entries = blocking(move || match kind {
-		ArchiveKind::Zip => extract_zip(&root, &archive, &dest_rel),
-		ArchiveKind::TarGz => extract_tar_gz(&root, &archive, &dest_rel),
-	})
-	.await?;
-	Ok(web::Json(ArchiveResult { path: body.path.clone(), entries }))
+	let ExtractRequest { path: rel, dest } = body.into_inner();
+	let kind = ArchiveKind::detect(&rel)?;
+	let archive = resolve(&root, &rel).await?;
+	if !fs::metadata(&archive).await.map_err(io_err)?.is_file() {
+		return Err(CommonError::Invalid("the archive must be a file".into()).into());
+	}
+	let dest_rel = dest.unwrap_or_else(|| parent_path(&rel));
+	let dest_dir = resolve(&root, &dest_rel).await?;
+	if fs::metadata(&dest_dir).await.is_ok_and(|metadata| !metadata.is_dir()) {
+		return Err(CommonError::Invalid("the destination must be a folder".into()).into());
+	}
+	let name = file_name(&archive, "archive");
+	let task = state.tasks.create("file_extract", format!("Extract {name}"), Some(user.id));
+	let started = ArchiveStarted { task_id: task.id() };
+	record_change(&state, &user, *id, Action::FilesExtract, &rel, &format!("Into {}", display_path(&dest_rel)));
+	extract::spawn(task, ExtractJob { root, kind, archive, rel, dest_rel });
+	Ok(HttpResponse::Accepted().json(started))
 }
 
 #[utoipa::path(
@@ -266,46 +253,3 @@ async fn stream_zip(file_name: &str, sources: Vec<PathBuf>, folder: PathBuf) -> 
 	Ok(streaming::zip_response(file_name, body))
 }
 
-fn extract_zip(root: &Path, archive: &Path, dest_rel: &str) -> Result<usize> {
-	let mut zip = zip::ZipArchive::new(File::open(archive)?).map_err(invalid)?;
-	let mut extracted = 0;
-	for index in 0..zip.len() {
-		let mut entry = zip.by_index(index).map_err(invalid)?;
-		let Some(name) = entry.enclosed_name() else { continue };
-		if entry.is_symlink() {
-			continue;
-		}
-		let target = jail::resolve(root, Path::new(dest_rel).join(name))?;
-		if entry.is_dir() {
-			std::fs::create_dir_all(&target)?;
-		} else {
-			if let Some(parent) = target.parent() {
-				std::fs::create_dir_all(parent)?;
-			}
-			io::copy(&mut entry, &mut File::create(&target)?)?;
-		}
-		extracted += 1;
-	}
-	Ok(extracted)
-}
-
-fn extract_tar_gz(root: &Path, archive: &Path, dest_rel: &str) -> Result<usize> {
-	let decoder = flate2::read::GzDecoder::new(File::open(archive)?);
-	let mut tar = tar::Archive::new(decoder);
-	let mut extracted = 0;
-	for entry in tar.entries()? {
-		let mut entry = entry?;
-		let kind = entry.header().entry_type();
-		if !(kind.is_file() || kind.is_dir()) {
-			continue;
-		}
-		let name = entry.path()?.into_owned();
-		let target = jail::resolve(root, Path::new(dest_rel).join(name))?;
-		if let Some(parent) = target.parent() {
-			std::fs::create_dir_all(parent)?;
-		}
-		entry.unpack(&target)?;
-		extracted += 1;
-	}
-	Ok(extracted)
-}

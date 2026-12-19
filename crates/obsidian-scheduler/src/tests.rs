@@ -89,7 +89,7 @@ struct Recorder(Mutex<Vec<String>>);
 
 #[async_trait]
 impl ActionExecutor for Recorder {
-	async fn execute(&self, _instance: InstanceId, step: &Step) -> Result<()> {
+	async fn execute(&self, _instance: InstanceId, _schedule: &str, step: &Step) -> Result<()> {
 		self.0.lock().expect("recorder lock").push(format!("{:?}", step.action));
 		Ok(())
 	}

@@ -3,10 +3,11 @@ use std::sync::Arc;
 use chrono_tz::Tz;
 use color_eyre::Result;
 use color_eyre::eyre::eyre;
+use obsidian_activity::ActivityLog;
 use obsidian_auth::{AuthService, SecretBox};
 use obsidian_backups::BackupStore;
 use obsidian_common::{EventBus, Paths, TaskRegistry, TopicDemand};
-use obsidian_content::ContentManager;
+use obsidian_content::{ContentManager, ServerActivity};
 use obsidian_db::Db;
 use obsidian_instances::InstanceManager;
 use obsidian_java::JavaManager;
@@ -20,8 +21,8 @@ use crate::config::Config;
 use crate::crash_notice::CrashNotice;
 use crate::schedule_notice::ScheduleNotice;
 use crate::public_url::PublicUrl;
-use crate::resource_pack_start::ResourcePackStart;
 use crate::schedule_executor::ScheduleExecutor;
+use crate::start_hook::StartHook;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -31,6 +32,7 @@ pub struct AppState {
 	pub bus: EventBus,
 	pub tasks: TaskRegistry,
 	pub auth: Arc<AuthService>,
+	pub activity: ActivityLog,
 	pub java: Arc<JavaManager>,
 	pub instances: Arc<InstanceManager>,
 	pub content: Arc<ContentManager>,
@@ -48,6 +50,7 @@ impl AppState {
 		let paths = Paths::new(&config.data_dir)?;
 		let db = Db::open(&paths).await?;
 		let bus = EventBus::new();
+		let activity = ActivityLog::new(db.clone(), bus.clone());
 		let tasks = TaskRegistry::new(bus.clone());
 		let java = Arc::new(JavaManager::new(db.clone(), paths.clone()));
 		let upnp = Arc::new(UpnpManager::new());
@@ -60,6 +63,7 @@ impl AppState {
 			Arc::clone(&upnp),
 		));
 		let content = Arc::new(ContentManager::new(db.clone(), paths.clone(), tasks.clone()));
+		content.set_server_activity(Arc::clone(&instances) as Arc<dyn ServerActivity>);
 		let secrets = SecretBox::load_or_create(paths.data_dir())?;
 		let auth = Arc::new(AuthService::new(db.clone(), bus.clone(), secrets));
 		let backups_dir = match &config.backups_dir {
@@ -75,6 +79,7 @@ impl AppState {
 			Arc::clone(&content),
 			tasks.clone(),
 			bus.clone(),
+			activity.clone(),
 		));
 		let scheduler = Arc::new(Scheduler::new(db.clone(), bus.clone(), executor, Arc::new(ScheduleNotice::new(Arc::clone(&auth))), tz));
 		let migrations = Arc::new(MigrationManager::new(
@@ -106,6 +111,7 @@ impl AppState {
 			bus,
 			tasks,
 			auth,
+			activity,
 			java,
 			instances,
 			content,
@@ -117,7 +123,7 @@ impl AppState {
 			public_url,
 			login_limiter: LoginLimiter::default(),
 		};
-		state.instances.set_pre_start_hook(Arc::new(ResourcePackStart::new(state.clone())));
+		state.instances.set_pre_start_hook(Arc::new(StartHook::new(state.clone())));
 		state.instances.set_crash_hook(Arc::new(CrashNotice::new(Arc::clone(&state.auth))));
 		state.worldmap.start();
 		Ok(state)

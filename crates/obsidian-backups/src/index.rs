@@ -111,6 +111,17 @@ pub(crate) async fn indexed_ids(pool: &SqlitePool) -> Result<HashSet<(InstanceId
 	Ok(rows.into_iter().collect())
 }
 
+pub(crate) async fn live_instances(pool: &SqlitePool) -> Result<HashSet<InstanceId>> {
+	let ids: Vec<InstanceId> = sqlx::query_scalar("SELECT id FROM instances").fetch_all(pool).await?;
+	Ok(ids.into_iter().collect())
+}
+
+pub(crate) async fn forget_instance(pool: &SqlitePool, instance: InstanceId) -> Result<()> {
+	sqlx::query("DELETE FROM backup_snapshots WHERE instance_id = ?").bind(instance).execute(pool).await?;
+	sqlx::query("DELETE FROM backup_policies WHERE instance_id = ?").bind(instance).execute(pool).await?;
+	Ok(())
+}
+
 pub(crate) async fn load_policy(pool: &SqlitePool, instance: InstanceId) -> Result<(Option<i64>, BackupPolicy)> {
 	let row = sqlx::query_as::<_, PolicyRow>(
 		"SELECT id, keep_hourly, keep_daily, keep_weekly, keep_monthly, excludes FROM backup_policies \

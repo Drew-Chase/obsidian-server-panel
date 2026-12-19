@@ -12,7 +12,8 @@ use zip::ZipArchive;
 
 use super::ContentManager;
 use super::sources::{self, ContentSource, RESOURCE_PACK};
-use crate::http;
+use crate::archive::blocking;
+use crate::http::{self, Checksums};
 use crate::platform::Platform;
 
 const RESOURCE_PACK_KEY: &str = "resource-pack";
@@ -84,12 +85,6 @@ struct StateRow {
 	url: Option<String>,
 }
 
-async fn blocking<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-	tokio::task::spawn_blocking(task)
-		.await
-		.map_err(|error| CommonError::Other(error.to_string()))?
-}
-
 impl ContentManager {
 	pub async fn resource_packs(&self, instance_id: i64) -> Result<ResourcePackList> {
 		let packs = self.pack_rows(instance_id).await?.iter().map(PackRow::pack).collect();
@@ -128,9 +123,9 @@ impl ContentManager {
 		let url = version
 			.download_url
 			.ok_or_else(|| CommonError::Conflict("this resource pack must be downloaded manually".into()))?;
-		let bytes = http::download(&self.http, &url).await?;
 		let staged = self.paths.uploads_dir.join(format!("{}.part", hex::encode(rand::random::<[u8; 16]>())));
-		tokio::fs::write(&staged, &bytes).await?;
+		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
+		http::download_to(&self.http, &url, &staged, checksums).await?;
 		let source = ContentSource {
 			platform,
 			project_id: project_id.to_owned(),

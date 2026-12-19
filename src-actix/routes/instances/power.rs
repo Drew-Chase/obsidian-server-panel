@@ -1,4 +1,5 @@
 use actix_web::{HttpResponse, get, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::InstanceId;
 use obsidian_instances::PowerAction;
@@ -27,14 +28,15 @@ pub async fn power(
 ) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	let action = body.action;
-	let permission = match action {
-		PowerAction::Start => Permission::POWER_START,
-		PowerAction::Stop => Permission::POWER_STOP,
-		PowerAction::Restart => Permission::POWER_RESTART,
-		PowerAction::Kill => Permission::POWER_KILL,
+	let (permission, activity) = match action {
+		PowerAction::Start => (Permission::POWER_START, Action::PowerStart),
+		PowerAction::Stop => (Permission::POWER_STOP, Action::PowerStop),
+		PowerAction::Restart => (Permission::POWER_RESTART, Action::PowerRestart),
+		PowerAction::Kill => (Permission::POWER_KILL, Action::PowerKill),
 	};
 	require_instance_perm(&state, &user, id, permission).await?;
 	state.instances.power(id, action).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), activity));
 	Ok(HttpResponse::Accepted().json(state.instances.status(id).await?))
 }
 
@@ -55,6 +57,7 @@ pub async fn send_command(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONSOLE_SEND).await?;
 	state.instances.send_command(id, &body.line).await?;
+	state.activity.record(NewActivity::new(id, user.actor(), Action::ConsoleCommand).target(body.line.trim()));
 	Ok(HttpResponse::NoContent().finish())
 }
 

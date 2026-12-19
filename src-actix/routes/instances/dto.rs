@@ -29,6 +29,31 @@ pub struct ConsoleQuery {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct PlayerNameRequest {
 	pub name: String,
+	/// Shown to the banned player. Only used by `ban`.
+	#[serde(default)]
+	pub reason: Option<String>,
+	/// Makes a `ban` temporary. Omitted for a permanent ban.
+	#[serde(default)]
+	pub duration_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct IpBanRequest {
+	pub ip: String,
+	#[serde(default)]
+	pub reason: Option<String>,
+	#[serde(default)]
+	pub duration_secs: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct IpPardonRequest {
+	pub ip: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PlayerLookupQuery {
+	pub name: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]

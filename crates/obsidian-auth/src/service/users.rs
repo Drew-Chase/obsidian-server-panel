@@ -1,18 +1,15 @@
 use obsidian_common::{CommonError, Result, UserId};
 
+use super::conflicts::taken;
 use super::revoke::Keep;
-use super::{AuthService, default_instance_limit, insert_user, offload, validate};
+use super::{AuthService, default_instance_limit, insert_user, offload, profile_select, validate};
 use crate::{NewUser, UserProfile, UserUpdate, hash_password};
 
 const LAST_ADMIN: &str = "cannot remove the last administrator";
 
 impl AuthService {
 	pub async fn list_users(&self) -> Result<Vec<UserProfile>> {
-		Ok(sqlx::query_as(
-			"SELECT id, username, email, is_admin, instance_limit, totp_enabled, created_at FROM users ORDER BY id",
-		)
-		.fetch_all(self.pool())
-		.await?)
+		Ok(sqlx::query_as(profile_select!("ORDER BY id")).fetch_all(self.pool()).await?)
 	}
 
 	pub async fn create_user(&self, actor: UserId, user: &NewUser) -> Result<UserProfile> {
@@ -41,23 +38,25 @@ impl AuthService {
 			self.ensure_other_admin(id).await?;
 		}
 		let email = match &update.email {
-			Some(email) if email.is_empty() => None,
-			Some(email) => {
-				validate::email(email)?;
-				Some(email.clone())
-			}
+			Some(email) => validate::normalize_email(Some(email))?,
 			None => current.email.clone(),
 		};
+		let same_address = matches!((&email, &current.email), (Some(new), Some(old)) if new.eq_ignore_ascii_case(old));
 		let instance_limit = update
 			.instance_limit
 			.map_or(current.instance_limit, |limit| limit.max(0));
-		sqlx::query("UPDATE users SET email = ?, is_admin = ?, instance_limit = ? WHERE id = ?")
-			.bind(email)
-			.bind(is_admin)
-			.bind(instance_limit)
-			.bind(id)
-			.execute(self.pool())
-			.await?;
+		sqlx::query(
+			"UPDATE users SET email = ?, email_verified_at = CASE WHEN ? THEN email_verified_at END, \
+			 is_admin = ?, instance_limit = ? WHERE id = ?",
+		)
+		.bind(email)
+		.bind(same_address)
+		.bind(is_admin)
+		.bind(instance_limit)
+		.bind(id)
+		.execute(self.pool())
+		.await
+		.map_err(taken)?;
 		self.record_event(Some(actor), "user_updated", None, Some(&current.username))
 			.await?;
 		self.profile(id).await

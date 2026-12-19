@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useCurrentUser } from "../../../api/session";
+import { useBackupStats } from "../../../api/backups";
 import { useDeleteInstance, type InstanceView } from "../../../api/instances";
+import { formatBytes } from "../../backups/format";
+import { CheckboxRow } from "../../ui/CheckboxRow";
 import { FormField } from "../FormField";
 import { GhostButton } from "../../ui/GhostButton";
 import { Panel } from "../../ui/Panel";
@@ -17,6 +20,9 @@ export function DangerZone({ view }: { view: InstanceView }) {
   const remove = useDeleteInstance(view.id);
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
+  const [dropBackups, setDropBackups] = useState(false);
+  const stats = useBackupStats(view.id);
+  const backups = stats.data?.snapshots ?? 0;
 
   const busy = isActive(view.status) || view.status.installing;
   const canDelete = me.data !== undefined && (me.data.is_admin || me.data.id === view.owner_id);
@@ -57,7 +63,10 @@ export function DangerZone({ view }: { view: InstanceView }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-rose">Delete instance</p>
-                <p className="text-xs text-ink-3">Removes the server, its world and its files. This cannot be undone.</p>
+                <p className="text-xs text-ink-3">
+                  Removes the server, its world and its files. This cannot be undone. Its backups are kept unless you
+                  choose otherwise.
+                </p>
               </div>
               {!confirming && (
                 <GhostButton isDisabled={busy} onPress={() => setConfirming(true)} className="border-rose/40 text-rose">
@@ -67,6 +76,18 @@ export function DangerZone({ view }: { view: InstanceView }) {
             </div>
             {confirming && (
               <div className="space-y-3">
+                {backups > 0 && (
+                  <div className="space-y-2 rounded-control border border-line bg-input px-3 py-3">
+                    <p className="text-xs leading-relaxed text-ink-3">
+                      This server has {backups} {backups === 1 ? "backup" : "backups"} using{" "}
+                      {formatBytes(stats.data?.stored_bytes ?? 0)}. Kept backups can be restored to a new server from
+                      the New server page.
+                    </p>
+                    <CheckboxRow isSelected={dropBackups} onChange={setDropBackups}>
+                      Delete its backups too
+                    </CheckboxRow>
+                  </div>
+                )}
                 <FormField label={`Type "${view.name}" to confirm`} value={typed} onChange={setTyped} />
                 {remove.error && <p className="text-sm text-rose">{remove.error.message}</p>}
                 <div className="flex justify-end gap-2">
@@ -74,6 +95,7 @@ export function DangerZone({ view }: { view: InstanceView }) {
                     onPress={() => {
                       setConfirming(false);
                       setTyped("");
+                      setDropBackups(false);
                     }}
                   >
                     Cancel
@@ -81,7 +103,9 @@ export function DangerZone({ view }: { view: InstanceView }) {
                   <PrimaryButton
                     isDisabled={!confirmed || remove.isPending}
                     isPending={remove.isPending}
-                    onPress={() => remove.mutate(undefined, { onSuccess: () => navigate("/") })}
+                    onPress={() =>
+                      remove.mutate(dropBackups && backups > 0 ? "delete" : "keep", { onSuccess: () => navigate("/") })
+                    }
                   >
                     Delete permanently
                   </PrimaryButton>

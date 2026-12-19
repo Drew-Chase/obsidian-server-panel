@@ -2,15 +2,11 @@ use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
-use std::time::{Duration, Instant};
 
-use obsidian_common::{CommonError, Result, TaskHandle};
+use obsidian_common::{ByteProgress, CommonError, Result, TaskHandle};
 use serde_json::json;
 
 use super::stored_zip::{self, Plan};
-
-const PROGRESS_STEP: f32 = 0.01;
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 static WRITING: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 
@@ -63,6 +59,7 @@ pub fn spawn(task: TaskHandle, job: ArchiveJob) {
 fn run(task: &TaskHandle, sources: &[PathBuf], folder: &Path, dest: &Path) -> Result<usize> {
 	let excluded = [dest.to_path_buf(), part_path(dest)];
 	let plan = stored_zip::collect(sources, folder, &excluded)?;
+	obsidian_common::disk::ensure_space(folder, plan.bytes)?;
 	write_archive(task, &plan, dest)
 }
 
@@ -70,9 +67,9 @@ fn run(task: &TaskHandle, sources: &[PathBuf], folder: &Path, dest: &Path) -> Re
 /// archive never appears under the real name.
 fn write_archive(task: &TaskHandle, plan: &Plan, dest: &Path) -> Result<usize> {
 	let part = part_path(dest);
-	let mut progress = Progress::new(task, plan.bytes);
+	let mut progress = ByteProgress::new(task, plan.bytes);
 	let outcome = write_part(&part, plan, &mut progress).and_then(|()| {
-		progress.finish();
+		progress.finish("Finishing");
 		commit(&part, dest)
 	});
 	if outcome.is_err() {
@@ -82,7 +79,7 @@ fn write_archive(task: &TaskHandle, plan: &Plan, dest: &Path) -> Result<usize> {
 }
 
 /// Truncates rather than failing on an existing part: a leftover from a crashed run is ours to replace.
-fn write_part(part: &Path, plan: &Plan, progress: &mut Progress<'_>) -> Result<()> {
+fn write_part(part: &Path, plan: &Plan, progress: &mut ByteProgress<'_>) -> Result<()> {
 	let file = OpenOptions::new().write(true).create(true).truncate(true).open(part)?;
 	let file = stored_zip::write_file(file, &plan.entries, |bytes, name| progress.advance(bytes, name))?;
 	file.sync_all()?;
@@ -105,48 +102,6 @@ pub fn part_path(dest: &Path) -> PathBuf {
 	let mut name = dest.as_os_str().to_owned();
 	name.push(".part");
 	PathBuf::from(name)
-}
-
-struct Progress<'a> {
-	task: &'a TaskHandle,
-	total: u64,
-	done: u64,
-	reported: f32,
-	at: Instant,
-}
-
-impl<'a> Progress<'a> {
-	fn new(task: &'a TaskHandle, total: u64) -> Self {
-		Self { task, total, done: 0, reported: 0.0, at: Instant::now() }
-	}
-
-	fn advance(&mut self, bytes: u64, name: &str) -> Result<()> {
-		self.task.check_cancelled()?;
-		self.done = self.done.saturating_add(bytes);
-		let fraction = self.fraction();
-		let moved = fraction - self.reported;
-		if moved >= PROGRESS_STEP || (moved > 0.0 && self.at.elapsed() >= PROGRESS_INTERVAL) {
-			self.emit(fraction, name);
-		}
-		Ok(())
-	}
-
-	fn finish(&mut self) {
-		self.emit(1.0, "Finishing");
-	}
-
-	fn fraction(&self) -> f32 {
-		if self.total == 0 {
-			return 1.0;
-		}
-		(self.done as f64 / self.total as f64).min(1.0) as f32
-	}
-
-	fn emit(&mut self, fraction: f32, message: &str) {
-		self.reported = fraction;
-		self.at = Instant::now();
-		self.task.progress(fraction, message);
-	}
 }
 
 #[cfg(test)]

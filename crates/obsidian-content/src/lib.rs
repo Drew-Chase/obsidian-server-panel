@@ -17,11 +17,11 @@ mod tests;
 pub use icon::mime as icon_mime;
 pub use manager::{
 	ContentManager, ContentRecord, ContentRelations, ContentSource, DependencyEntry, DependentEntry, InstalledWorld, MatchSummary,
-	QuickAdded, PublicBase, ResourcePack, ResourcePackList,
+	QuickAdded, PublicBase, ResourcePack, ResourcePackList, ServerActivity, StagedFailure, StagedReport,
 };
 pub use model::{
 	Category, CategoryGroup, Compatibility, CompatibilityEntry, ContentUpdate, DependencyKind, Facets, GalleryImage, InstallRequest,
-	InstalledContent, ModpackRequest, PackSource, PlannedDependency, ServerPackRequest, Project, ProjectDetail, ProjectLinks, ProjectVersion, SearchPage,
+	ContentSettings, InstalledContent, ModpackRequest, PackSource, PlannedDependency, PreviousVersion, ReleaseChannel, StagedChange, ServerPackRequest, Project, ProjectDetail, ProjectLinks, ProjectVersion, SearchPage,
 	SearchQuery, Side, Upgrade, VersionDependency, VersionFilter,
 };
 pub use platform::{ContentPlatform, Kind, Platform};

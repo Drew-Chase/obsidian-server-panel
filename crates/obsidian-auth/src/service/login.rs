@@ -21,6 +21,7 @@ pub enum LoginOutcome {
 	TotpRequired,
 	/// The route must email `code` to `to`; the code is never returned to the client.
 	EmailCodeRequired {
+		user_id: UserId,
 		to: String,
 		code: String,
 	},
@@ -64,11 +65,12 @@ impl AuthService {
 		client: &ClientInfo,
 		failure: &str,
 	) -> Result<LoginRow> {
-		let row: Option<LoginRow> =
-			sqlx::query_as("SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE username = ?")
-				.bind(&req.username)
-				.fetch_optional(self.pool())
-				.await?;
+		let row: Option<LoginRow> = sqlx::query_as(
+			"SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE username = ? COLLATE NOCASE",
+		)
+		.bind(&req.username)
+		.fetch_optional(self.pool())
+		.await?;
 		let hash = row.as_ref().map(|row| row.password_hash.clone());
 		let password = req.password.clone();
 		let valid = offload(move || verify_password(&password, hash.as_deref().unwrap_or(&DUMMY_HASH))).await?;
@@ -106,6 +108,7 @@ impl AuthService {
 				let Some(code) = req.email_code.as_deref() else {
 					let code = self.issue_email_code(row.id).await?;
 					return Ok(Step::Pending(LoginOutcome::EmailCodeRequired {
+						user_id: row.id,
 						to: email.to_owned(),
 						code,
 					}));
@@ -114,10 +117,34 @@ impl AuthService {
 					self.record_email_code_failure(row.id, client).await?;
 					return Err(CommonError::Unauthorized("invalid verification code".into()));
 				}
+				self.mark_email_verified(row.id).await?;
 				Ok(Step::Verified("email"))
 			}
 			_ => Ok(Step::Verified("notified")),
 		}
+	}
+
+	/// Fallback for a mail server that cannot deliver the sign-in code: the same outcome as a panel without SMTP, so a broken mail
+	/// setup never locks users out. The password was already verified; the user and every admin are notified, admins with `reason`.
+	pub async fn login_without_email(&self, user_id: UserId, client: &ClientInfo, reason: &str) -> Result<(String, UserProfile)> {
+		sqlx::query("UPDATE email_verification_codes SET used_at = unixepoch() WHERE user_id = ? AND used_at IS NULL")
+			.bind(user_id)
+			.execute(self.pool())
+			.await?;
+		let row: LoginRow =
+			sqlx::query_as("SELECT id, email, password_hash, totp_enabled, totp_secret FROM users WHERE id = ?")
+				.bind(user_id)
+				.fetch_one(self.pool())
+				.await?;
+		self.trust_new_ip(&row, client, "email_failed").await?;
+		let body = format!(
+			"The sign-in code for a login from {} could not be emailed, so the sign-in was allowed without it: {reason}. Fix the email settings in Settings.",
+			client.ip
+		);
+		self.notify_admins("security", "Sign-in email failed", &body).await?;
+		let session_token = self.start_session(user_id, client).await?;
+		self.record_event(Some(user_id), "login_success", Some(&client.ip), None).await?;
+		Ok((session_token, self.profile(user_id).await?))
 	}
 
 	pub async fn trust_ip(&self, user_id: UserId, client: &ClientInfo) -> Result<()> {
@@ -137,7 +164,7 @@ impl AuthService {
 		self.trust_ip(row.id, client).await?;
 		self.record_event(Some(row.id), "new_ip_login", Some(&client.ip), Some(method))
 			.await?;
-		if method == "notified" {
+		if matches!(method, "notified" | "email_failed") {
 			let body = format!(
 				"Signed in from {} without a second factor. Revoke the address in Account if this was not you.",
 				client.ip
@@ -225,7 +252,7 @@ impl AuthService {
 		self.notify_admins_except(None, kind, title, body).await
 	}
 
-	async fn notify_admins_except(&self, except: Option<UserId>, kind: &str, title: &str, body: &str) -> Result<()> {
+	pub(super) async fn notify_admins_except(&self, except: Option<UserId>, kind: &str, title: &str, body: &str) -> Result<()> {
 		let admins: Vec<UserId> = sqlx::query_scalar("SELECT id FROM users WHERE is_admin = 1 AND id IS NOT ?")
 			.bind(except)
 			.fetch_all(self.pool())

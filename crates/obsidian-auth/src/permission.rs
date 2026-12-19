@@ -25,10 +25,11 @@ bitflags! {
 		const MEMBERS_MANAGE = 1 << 19;
 		const MAP_VIEW = 1 << 20;
 		const MAP_PLAYERS = 1 << 21;
+		const ACTIVITY_READ = 1 << 22;
 	}
 }
 
-pub const PERMISSION_NAMES: [(&str, Permission); 22] = [
+pub const PERMISSION_NAMES: [(&str, Permission); 23] = [
 	("console.read", Permission::CONSOLE_READ),
 	("console.send", Permission::CONSOLE_SEND),
 	("power.start", Permission::POWER_START),
@@ -51,6 +52,7 @@ pub const PERMISSION_NAMES: [(&str, Permission); 22] = [
 	("members.manage", Permission::MEMBERS_MANAGE),
 	("map.view", Permission::MAP_VIEW),
 	("map.players", Permission::MAP_PLAYERS),
+	("activity.read", Permission::ACTIVITY_READ),
 ];
 
 impl Permission {

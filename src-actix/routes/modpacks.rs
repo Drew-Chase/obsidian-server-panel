@@ -5,6 +5,7 @@ use obsidian_content::{ModpackRequest, ServerPackRequest};
 use serde_json::json;
 
 use crate::auth::AuthUser;
+use crate::routes::activity::record_created_by_task;
 use crate::error::ApiResult;
 use crate::state::AppState;
 
@@ -34,6 +35,7 @@ pub async fn install_modpack(
 	let task_id = state
 		.content
 		.start_modpack(Arc::clone(&state.instances), user.id, request)?;
+	record_created_by_task(&state, task_id, user.actor(), "Installed from a modpack".into());
 	if let Some(details) = audit {
 		state
 			.auth

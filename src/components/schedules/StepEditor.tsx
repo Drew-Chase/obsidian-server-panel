@@ -147,6 +147,13 @@ function ActionFields({ action, onChange }: ActionFieldsProps) {
           onChange={(countdown_secs) => onChange({ type: "restart", countdown_secs })}
         />
       );
+    case "update_content":
+      return (
+        <p className="text-xs text-ink-3">
+          Pinned items are skipped. While the server runs, updates are staged and applied the next time it starts, so add a
+          restart step after this one to apply them now.
+        </p>
+      );
     default:
       return null;
   }

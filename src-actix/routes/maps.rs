@@ -2,13 +2,14 @@
 use std::path::Path;
 
 use actix_web::{HttpResponse, get, post, put, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 use serde::Deserialize;
 use utoipa::ToSchema;
 use obsidian_maps::{
-	ConfigEntry, DetectedMap, MapKind, MapSettingsUpdate, accept_download, apply_settings, bluemap_core_config, config_text, detect, port_path,
-	scalar_entries, set_scalar_entry,
+	ConfigEntry, DetectedMap, MapKind, MapSettingsUpdate, accept_download, apply_settings, bluemap_core_config, config_text, port_path,
+	read_settings, scalar_entries, set_scalar_entry,
 };
 
 use crate::auth::{AuthUser, require_instance_perm};
@@ -38,7 +39,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 pub async fn list_maps(state: web::Data<AppState>, user: AuthUser, path: web::Path<InstanceId>) -> ApiResult<web::Json<Vec<DetectedMap>>> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONSOLE_READ).await?;
-	Ok(web::Json(detect(&state.paths.instance_dir(id)).await?))
+	Ok(web::Json(state.instances.maps(id).await?))
 }
 
 #[utoipa::path(
@@ -53,7 +54,7 @@ pub async fn list_maps(state: web::Data<AppState>, user: AuthUser, path: web::Pa
 	responses(
 		(status = 200, description = "Updated map settings; the map reads them on its next start", body = DetectedMap),
 		(status = 403, description = "Missing settings.edit permission"),
-		(status = 409, description = "The map cannot be edited here, or its port matches the server port"),
+		(status = 409, description = "The map cannot be edited here, or its port is already allocated or in use on the host"),
 	)
 )]
 #[put("/instances/{id}/maps/{kind}")]
@@ -65,20 +66,15 @@ pub async fn update_map(
 ) -> ApiResult<web::Json<DetectedMap>> {
 	let (id, kind) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
-	let instance = state.instances.get(id).await?;
-	if update.port.is_some_and(|port| port == instance.port) {
-		return Err(CommonError::Conflict("the map port cannot be the same as the server port".into()).into());
-	}
-	if let Some(port) = update.port {
-		state.instances.ensure_map_port_free(port, id).await?;
-	}
 	let dir = state.paths.instance_dir(id);
 	let Some((relative, text)) = config_text(&dir, kind).await? else {
 		return Err(CommonError::Conflict(format!("start the server once so {} can create its config", kind.label())).into());
 	};
 	let edited = apply_settings(kind, &text, &update)?;
+	claim_port(&state, id, kind, &edited).await?;
 	save_config(&dir, &relative, &edited).await?;
-	let map = detect(&dir).await?.into_iter().find(|map| map.kind == kind);
+	let map = state.instances.maps(id).await?.into_iter().find(|map| map.kind == kind);
+	record_map(&state, &user, id, kind, "Changed the map settings".into());
 	let map = map.ok_or_else(|| CommonError::NotFound(format!("{} map", kind.label())))?;
 	Ok(web::Json(map))
 }
@@ -130,7 +126,7 @@ pub async fn list_entries(
 	responses(
 		(status = 200, description = "Updated settings; the map reads them on its next start", body = Vec<ConfigEntry>),
 		(status = 403, description = "Missing settings.edit permission"),
-		(status = 409, description = "The value clashes with the server port or the config is read-only"),
+		(status = 409, description = "The port is already allocated or in use on the host, or the config is read-only"),
 	)
 )]
 #[put("/instances/{id}/maps/{kind}/entries")]
@@ -142,23 +138,17 @@ pub async fn update_entry(
 ) -> ApiResult<web::Json<Vec<ConfigEntry>>> {
 	let (id, kind) = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
-	if update.path == port_path(kind) {
-		let port: u16 = update
-			.value
-			.trim()
-			.parse()
-			.map_err(|_| CommonError::Invalid(format!("{} is not a valid port", update.value)))?;
-		if port == state.instances.get(id).await?.port {
-			return Err(CommonError::Conflict("the map port cannot be the same as the server port".into()).into());
-		}
-		state.instances.ensure_map_port_free(port, id).await?;
+	if update.path == port_path(kind) && update.value.trim().parse::<u16>().is_err() {
+		return Err(CommonError::Invalid(format!("{} is not a valid port", update.value)).into());
 	}
 	let dir = state.paths.instance_dir(id);
 	let Some((relative, text)) = config_text(&dir, kind).await? else {
 		return Err(CommonError::Conflict(format!("start the server once so {} can create its config", kind.label())).into());
 	};
 	let edited = set_scalar_entry(kind, &text, &update.path, &update.value)?;
+	claim_port(&state, id, kind, &edited).await?;
 	save_config(&dir, &relative, &edited).await?;
+	record_map(&state, &user, id, kind, format!("Changed {}", update.path));
 	Ok(web::Json(scalar_entries(kind, &edited)?))
 }
 
@@ -182,9 +172,19 @@ pub async fn accept_bluemap_download(state: web::Data<AppState>, user: AuthUser,
 		return Err(CommonError::Conflict("start the server once so BlueMap can create its config".into()).into());
 	};
 	save_config(&dir, &relative, &accept_download(&text)?).await?;
-	let map = detect(&dir).await?.into_iter().find(|map| map.kind == MapKind::Bluemap);
+	let map = state.instances.maps(id).await?.into_iter().find(|map| map.kind == MapKind::Bluemap);
+	record_map(&state, &user, id, MapKind::Bluemap, "Allowed the client download".into());
 	let map = map.ok_or_else(|| CommonError::NotFound("BlueMap map".into()))?;
 	Ok(web::Json(map))
+}
+
+/// Records the port the edited config leaves the map on before it is written, so a clash refuses the edit. A config
+/// that no longer parses is left for the map to report.
+async fn claim_port(state: &AppState, id: InstanceId, kind: MapKind, edited: &str) -> ApiResult<()> {
+	if let Ok(settings) = read_settings(kind, edited) {
+		state.instances.claim_map_port(id, kind, &settings).await?;
+	}
+	Ok(())
 }
 
 async fn save_config(dir: &Path, relative: &str, text: &str) -> ApiResult<()> {
@@ -221,6 +221,12 @@ pub async fn set_map_upnp(
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::SETTINGS_EDIT).await?;
 	state.instances.set_map_upnp(id, update.enabled).await?;
+	let details = if update.enabled { "Turned map port forwarding on" } else { "Turned map port forwarding off" };
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsMaps).details(details));
 	Ok(HttpResponse::NoContent().finish())
 }
 
+
+fn record_map(state: &AppState, user: &AuthUser, id: InstanceId, kind: MapKind, details: String) {
+	state.activity.record(NewActivity::new(id, user.actor(), Action::SettingsMaps).target(kind.label()).details(details));
+}

@@ -33,6 +33,7 @@ export function ConsoleView({ lines }: { lines: ConsoleEntry[] }) {
         ref={viewport}
         onScroll={onScroll}
         role="log"
+        aria-label="Server console"
         aria-live="polite"
         data-native-scroll
         className="h-96 min-h-0 overflow-y-auto rounded-panel border border-line bg-canvas p-4 font-mono text-[12.5px] leading-relaxed text-ink-1 xl:h-auto xl:flex-1"

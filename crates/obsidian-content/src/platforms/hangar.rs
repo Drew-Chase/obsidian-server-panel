@@ -168,6 +168,13 @@ struct HangarVersion {
 	created_at: DateTime<Utc>,
 	platform_dependencies: HashMap<String, Vec<String>>,
 	downloads: HashMap<String, Download>,
+	#[serde(default)]
+	channel: Option<HangarChannel>,
+}
+
+#[derive(Deserialize)]
+struct HangarChannel {
+	name: String,
 }
 
 #[derive(Deserialize)]
@@ -232,8 +239,16 @@ fn to_version(project_id: &str, version: HangarVersion) -> Option<ProjectVersion
 		sha256: file_info.sha256_hash.clone(),
 		published_at: version.created_at,
 		has_server_pack: false,
-		channel: "release".to_owned(),
+		channel: channel_of(version.channel.as_ref()).to_owned(),
 		downloads: 0,
 		dependencies: Vec::new(),
 	})
+}
+
+fn channel_of(channel: Option<&HangarChannel>) -> &'static str {
+	match channel.map(|channel| channel.name.to_ascii_lowercase()).as_deref() {
+		None | Some("release") => "release",
+		Some("alpha") => "alpha",
+		Some(_) => "beta",
+	}
 }

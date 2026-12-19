@@ -6,9 +6,11 @@ import "./css/index.css";
 import "./i18n";
 import { queryClient } from "./api/queryClient";
 import { router } from "./routes";
+import { installStaleChunkReload } from "./components/errors/staleChunk";
 import { installScrollbars } from "./scrollbars";
 
 installScrollbars();
+installStaleChunkReload();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,3 +1,5 @@
+use std::io::{Read, Seek};
+
 use obsidian_common::{CommonError, Loader, Result};
 
 use super::{Source, manifest, mrpack};
@@ -32,16 +34,16 @@ pub(crate) struct Listing {
 	pub files: Vec<ListedFile>,
 }
 
-pub(crate) fn read(platform: Platform, bytes: &[u8]) -> Result<Listing> {
+pub(crate) fn read(platform: Platform, source: impl Read + Seek) -> Result<Listing> {
 	match platform {
-		Platform::Modrinth => modrinth(bytes),
-		Platform::CurseForge => curseforge(bytes),
+		Platform::Modrinth => modrinth(source),
+		Platform::CurseForge => curseforge(source),
 		Platform::Hangar | Platform::Spiget => Err(CommonError::Invalid("only Modrinth and CurseForge host modpacks".into())),
 	}
 }
 
-fn modrinth(bytes: &[u8]) -> Result<Listing> {
-	let index = mrpack::index(bytes)?;
+fn modrinth(source: impl Read + Seek) -> Result<Listing> {
+	let index = mrpack::index(source)?;
 	let (mc_version, loader, loader_version) = mrpack::metadata(&index)?;
 	let files = index
 		.files
@@ -71,8 +73,8 @@ fn modrinth(bytes: &[u8]) -> Result<Listing> {
 	})
 }
 
-fn curseforge(bytes: &[u8]) -> Result<Listing> {
-	let pack = manifest::parse(bytes)?;
+fn curseforge(source: impl Read + Seek) -> Result<Listing> {
+	let pack = manifest::parse(source)?;
 	let files = pack
 		.files
 		.into_iter()

@@ -6,13 +6,13 @@ use obsidian_common::{CommonError, Result, TaskHandle, UserId};
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
-use super::analyze::EXCLUDED_FOLDERS;
+use super::analyze::{EXCLUDED_FOLDERS, PACK_FILE};
 use super::decisions;
 use super::draft::{Draft, ExtraFile};
 use super::model::{AnalyzedMod, ExportRequest, FolderChoice, FolderDecision, ModDecision};
 use crate::archive;
-use crate::http;
-use crate::manager::{ContentManager, NewRecord, verify_checksums};
+use crate::http::{self, Checksums};
+use crate::manager::{ContentManager, NewRecord};
 use crate::modpack::ensure_trusted;
 
 impl ContentManager {
@@ -103,12 +103,12 @@ impl ContentManager {
 			}
 		}
 		task.progress(0.8, "Applying overrides");
-		let archive_bytes = tokio::fs::read(draft.dir.join("pack.zip")).await?;
+		let pack_file = draft.dir.join(PACK_FILE);
 		let prefixes = draft.overrides.clone();
 		let target = directory.clone();
 		let keep_folders = folders.clone();
-		task.shield(tokio::task::spawn_blocking(move || {
-			archive::extract_prefixes_where(&archive_bytes, &prefixes, &target, |relative| {
+		archive::on_task(task, 0.8, 0.95, move |progress| {
+			archive::extract_prefixes_where(archive::file_reader(&pack_file)?, &prefixes, &target, Some(progress), |relative| {
 				let folder = relative.split('/').next().unwrap_or_default();
 				!relative.contains('/')
 					|| keep_folders
@@ -116,9 +116,8 @@ impl ContentManager {
 						.copied()
 						.unwrap_or(!EXCLUDED_FOLDERS.contains(&folder))
 			})
-		}))
-		.await
-		.map_err(|error| CommonError::Other(error.to_string()))??;
+		})
+		.await?;
 		for (view, keep) in draft.result.mods.iter().zip(&include) {
 			if let Some(sha1) = view.sha1.as_deref() {
 				let explicit = (*keep != view.auto_include()).then_some(*keep);
@@ -163,13 +162,9 @@ impl ContentManager {
 
 	async fn fetch_extra(&self, extra: &ExtraFile, directory: &Path) -> Result<()> {
 		ensure_trusted(&extra.url)?;
-		let bytes = http::download(&self.http, &extra.url).await?;
-		verify_checksums(&bytes, extra.sha1.as_deref(), None)?;
 		let target = safe_join(directory, &extra.relative)?;
-		if let Some(parent) = target.parent() {
-			tokio::fs::create_dir_all(parent).await?;
-		}
-		tokio::fs::write(target, bytes).await?;
+		let checksums = Checksums { sha1: extra.sha1.as_deref(), sha256: None };
+		http::download_to(&self.http, &extra.url, &target, checksums).await?;
 		Ok(())
 	}
 }

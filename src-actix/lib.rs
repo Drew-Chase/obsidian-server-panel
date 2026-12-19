@@ -3,6 +3,7 @@ mod cli;
 mod config;
 mod crash_notice;
 mod csrf;
+mod deleted_recovery;
 mod email;
 mod error;
 mod openapi;
@@ -11,7 +12,7 @@ mod routes;
 mod schedule_executor;
 mod schedule_notice;
 mod service;
-mod resource_pack_start;
+mod start_hook;
 mod restore_recovery;
 mod security_headers;
 mod setup_code;
@@ -27,12 +28,13 @@ mod tray;
 mod updater;
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use actix_web::{App, HttpResponse, HttpServer, middleware, web};
 use clap::Parser;
 use color_eyre::Result;
+use obsidian_instances::PortUse;
 use serde_json::json;
 use tokio::sync::oneshot;
 use tracing::{debug, info};
@@ -46,6 +48,7 @@ use crate::sftp_supervisor::SftpSupervisor;
 use crate::state::AppState;
 
 pub static DEBUG: bool = cfg!(debug_assertions);
+const EMBEDDED_UI_VAR: &str = "OBSIDIAN_EMBEDDED_UI";
 const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
 const JSON_BODY_LIMIT: usize = 2 * 1024 * 1024;
 const LOGS_DIR: &str = "logs";
@@ -122,6 +125,12 @@ fn panel_url(config: &Config) -> String {
 	format!("http://{host}:{}", config.port)
 }
 
+/// Debug builds proxy the page to Vite, unless `OBSIDIAN_EMBEDDED_UI` asks for the built UI, as the browser tests do.
+pub(crate) fn serves_vite() -> bool {
+	static VITE: LazyLock<bool> = LazyLock::new(|| DEBUG && std::env::var_os(EMBEDDED_UI_VAR).is_none());
+	*VITE
+}
+
 fn serve_blocking(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	actix_web::rt::System::new().block_on(serve(config, shutdown))
 }
@@ -131,9 +140,13 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let (sftp_ip, sftp_port): (IpAddr, u16) = (config.bind.parse()?, config.sftp_port);
 	let state = AppState::new(config).await?;
 	routes::settings::seed_from_config(&state).await?;
+	state.instances.reserve_system_ports(&[(PortUse::Panel, port), (PortUse::Sftp, sftp_port)]).await?;
+	state.instances.reconcile_ports().await;
 	let flusher = state.db.spawn_flusher(FLUSH_INTERVAL);
 	state.db.spawn_daily_copies();
+	state.activity.spawn_pruner();
 	announce_recovery(&state).await;
+	announce_account_conflicts(&state).await;
 	if let Err(error) = state.instances.reattach_all().await {
 		tracing::error!(%error, "failed to reattach running servers");
 	}
@@ -153,7 +166,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 	let server = HttpServer::new(move || {
 		App::new()
 			.app_data(data.clone())
-			.app_data(json_config())
+			.app_data(json_config(JSON_BODY_LIMIT))
 			.wrap(middleware::from_fn(csrf::verify_origin))
 			// Map proxy paths carry a one-hour token, so they stay out of the access log.
 			.wrap(middleware::Logger::default().exclude_regex(r"/map/[^/]+/t/"))
@@ -177,7 +190,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 		if DEBUG { "development" } else { "production" },
 	);
 	announce_setup(&state).await?;
-	let vite = DEBUG
+	let vite = serves_vite()
 		.then(start_vite_server)
 		.and_then(|started| started.inspect_err(|error| tracing::error!(%error, "failed to start vite")).ok());
 
@@ -213,6 +226,28 @@ async fn announce_recovery(state: &AppState) {
 	}
 }
 
+async fn announce_account_conflicts(state: &AppState) {
+	match state.auth.report_account_conflicts().await {
+		Ok(conflicts) => {
+			for conflict in conflicts {
+				match conflict.replacement {
+					Some(replacement) => tracing::warn!(
+						user = conflict.user_id,
+						"username {} matched another account, so it was renamed to {replacement}",
+						conflict.previous
+					),
+					None => tracing::warn!(
+						user = conflict.user_id,
+						"email address {} was also set on another account, so it was removed from this one",
+						conflict.previous
+					),
+				}
+			}
+		}
+		Err(error) => tracing::warn!(%error, "could not report duplicate usernames and email addresses"),
+	}
+}
+
 async fn announce_setup(state: &AppState) -> Result<()> {
 	if state.auth.setup_required().await? {
 		let code = setup_code::ensure(state.paths.data_dir(), state.config.setup_code.as_deref())?;
@@ -223,8 +258,8 @@ async fn announce_setup(state: &AppState) -> Result<()> {
 	Ok(())
 }
 
-fn json_config() -> web::JsonConfig {
-	web::JsonConfig::default().limit(JSON_BODY_LIMIT).error_handler(|err, _req| {
+pub(crate) fn json_config(limit: usize) -> web::JsonConfig {
+	web::JsonConfig::default().limit(limit).error_handler(|err, _req| {
 		let body = json!({ "error": err.to_string() });
 		actix_web::error::InternalError::from_response(err, HttpResponse::BadRequest().json(body)).into()
 	})

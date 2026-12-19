@@ -85,6 +85,7 @@ export function FilesTab() {
   const [dialog, setDialog] = useState<FileDialog | null>(null);
   const [target, setTarget] = useState<ContextTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const navigate = useCallback(
     (path: string) => {
@@ -123,6 +124,7 @@ export function FilesTab() {
 
   const attempt = useCallback(async (task: () => Promise<unknown>) => {
     setError(null);
+    setNotice(null);
     try {
       await task();
     } catch (failure) {
@@ -143,7 +145,11 @@ export function FilesTab() {
       rename: (entry) => setDialog({ kind: "rename", entry }),
       move: (picked) => setDialog({ kind: "move", entries: picked }),
       archive: (picked) => setDialog({ kind: "archive", entries: picked }),
-      extract: (entry) => void attempt(() => ops.extract(entry.path)),
+      extract: (entry) =>
+        void attempt(async () => {
+          await ops.extract(entry.path);
+          setNotice(`Extracting ${entry.name} in the background. Follow or cancel it under Activity, Tasks.`);
+        }),
       remove: (picked) => setDialog({ kind: "delete", entries: picked }),
     }),
     [id, dir, navigate, openFile, attempt, ops],
@@ -229,6 +235,7 @@ export function FilesTab() {
             <Breadcrumbs path={dir} onNavigate={navigate} />
           </div>
           {error && <p className="border-b border-line px-4 py-2 text-sm text-rose">{error}</p>}
+          {notice && <p className="border-b border-line px-4 py-2 text-sm text-ink-2">{notice}</p>}
           {showingResults ? (
             <FileSearchResults
               query={query}

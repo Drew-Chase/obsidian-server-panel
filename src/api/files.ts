@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ApiError, BASE, CSRF_HEADER, api, csrfToken, messageFrom } from "./client";
+import { ApiError, BASE, CSRF_HEADER, api, csrfToken, responseError } from "./client";
 import { REFRESH_MS } from "./polling";
 
 export interface FileEntry {
@@ -10,6 +10,9 @@ export interface FileEntry {
   size: number;
   modified: number;
 }
+
+/** The largest text file the editor opens and saves, matching the server. */
+export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 export interface TextFile {
   path: string;
@@ -26,11 +29,6 @@ export interface UploadStatus {
 
 export interface ArchiveStarted {
   task_id: number;
-}
-
-export interface ArchiveResult {
-  path: string;
-  entries: number;
 }
 
 export const filesKey = (id: number) => ["instances", id, "files"] as const;
@@ -64,7 +62,7 @@ export const archiveEntries = (id: number, paths: string[], dest: string) =>
   api.post<ArchiveStarted>(`${filesPath(id)}/archive`, { paths, dest });
 
 export const extractArchive = (id: number, path: string) =>
-  api.post<ArchiveResult>(`${filesPath(id)}/extract`, { path });
+  api.post<ArchiveStarted>(`${filesPath(id)}/extract`, { path });
 
 export const downloadUrl = (id: number, path: string) => `${BASE}${filesPath(id)}/download?${query({ path })}`;
 
@@ -116,7 +114,7 @@ export function sendChunk(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(JSON.parse(xhr.responseText) as UploadStatus);
       } else {
-        reject(new ApiError(xhr.status, messageFrom(xhr.responseText, xhr.statusText)));
+        reject(responseError(uploadsBase(scope), xhr.status, xhr.responseText, xhr.statusText));
       }
     };
     xhr.onerror = () => {

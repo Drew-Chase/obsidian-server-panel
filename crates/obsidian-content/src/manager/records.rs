@@ -18,6 +18,18 @@ pub struct ContentRecord {
 	pub depends: String,
 	pub minecraft_range: Option<String>,
 	pub metadata_version: i64,
+	#[serde(default)]
+	pub pinned: bool,
+	#[serde(default)]
+	pub previous_filename: Option<String>,
+	#[serde(default)]
+	pub previous_version_id: Option<String>,
+	#[serde(default)]
+	pub staged_filename: Option<String>,
+	#[serde(default)]
+	pub staged_version_id: Option<String>,
+	#[serde(default)]
+	pub staged_revert: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -33,6 +45,12 @@ struct RecordRow {
 	depends: String,
 	minecraft_range: Option<String>,
 	metadata_version: i64,
+	pinned: bool,
+	previous_filename: Option<String>,
+	previous_version_id: Option<String>,
+	staged_filename: Option<String>,
+	staged_version_id: Option<String>,
+	staged_revert: bool,
 }
 
 impl From<RecordRow> for ContentRecord {
@@ -49,6 +67,12 @@ impl From<RecordRow> for ContentRecord {
 			depends: row.depends,
 			minecraft_range: row.minecraft_range,
 			metadata_version: row.metadata_version,
+			pinned: row.pinned,
+			previous_filename: row.previous_filename,
+			previous_version_id: row.previous_version_id,
+			staged_filename: row.staged_filename,
+			staged_version_id: row.staged_version_id,
+			staged_revert: row.staged_revert,
 		}
 	}
 }
@@ -56,7 +80,7 @@ impl From<RecordRow> for ContentRecord {
 impl ContentManager {
 	pub async fn records(&self, instance_id: i64) -> Result<Vec<ContentRecord>> {
 		let rows: Vec<RecordRow> = sqlx::query_as(
-			"SELECT id, filename, name, project_id, version_id, platform, kind, mod_id, depends, minecraft_range, metadata_version FROM mods WHERE instance_id = ? ORDER BY id",
+			"SELECT id, filename, name, project_id, version_id, platform, kind, mod_id, depends, minecraft_range, metadata_version, pinned, previous_filename, previous_version_id, staged_filename, staged_version_id, staged_revert FROM mods WHERE instance_id = ? ORDER BY id",
 		)
 		.bind(instance_id)
 		.fetch_all(self.db.pool())
@@ -86,7 +110,7 @@ impl ContentManager {
 				.await?;
 			if exists.is_some() {
 				sqlx::query(
-					"UPDATE mods SET filename = ?, name = ?, project_id = ?, version_id = ?, platform = ?, kind = ?, mod_id = ?, depends = ?, minecraft_range = ?, metadata_version = ?, match_attempted = 1 WHERE id = ?",
+					"UPDATE mods SET filename = ?, name = ?, project_id = ?, version_id = ?, platform = ?, kind = ?, mod_id = ?, depends = ?, minecraft_range = ?, metadata_version = ?, match_attempted = 1, pinned = ?, previous_filename = ?, previous_version_id = ?, staged_filename = ?, staged_version_id = ?, staged_revert = ? WHERE id = ?",
 				)
 				.bind(&record.filename)
 				.bind(&record.name)
@@ -98,12 +122,18 @@ impl ContentManager {
 				.bind(&record.depends)
 				.bind(&record.minecraft_range)
 				.bind(record.metadata_version)
+				.bind(record.pinned)
+				.bind(&record.previous_filename)
+				.bind(&record.previous_version_id)
+				.bind(&record.staged_filename)
+				.bind(&record.staged_version_id)
+				.bind(record.staged_revert)
 				.bind(record.id)
 				.execute(&mut *tx)
 				.await?;
 			} else {
 				sqlx::query(
-					"INSERT INTO mods (id, instance_id, filename, name, project_id, version_id, platform, kind, mod_id, depends, minecraft_range, metadata_version, match_attempted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+					"INSERT INTO mods (id, instance_id, filename, name, project_id, version_id, platform, kind, mod_id, depends, minecraft_range, metadata_version, match_attempted, pinned, previous_filename, previous_version_id, staged_filename, staged_version_id, staged_revert) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
 				)
 				.bind(record.id)
 				.bind(instance_id)
@@ -117,6 +147,12 @@ impl ContentManager {
 				.bind(&record.depends)
 				.bind(&record.minecraft_range)
 				.bind(record.metadata_version)
+				.bind(record.pinned)
+				.bind(&record.previous_filename)
+				.bind(&record.previous_version_id)
+				.bind(&record.staged_filename)
+				.bind(&record.staged_version_id)
+				.bind(record.staged_revert)
 				.execute(&mut *tx)
 				.await?;
 			}

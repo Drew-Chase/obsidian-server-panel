@@ -1,0 +1,155 @@
+use std::collections::HashSet;
+
+use obsidian_common::{InstanceId, Result};
+use obsidian_maps::MapKind;
+use obsidian_net::Protocol;
+use sqlx::SqliteConnection;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortUse {
+	Game,
+	Rcon,
+	Map(MapKind),
+	Panel,
+	Sftp,
+}
+
+impl PortUse {
+	pub(crate) fn key(self) -> &'static str {
+		match self {
+			Self::Game => "game",
+			Self::Rcon => "rcon",
+			Self::Map(MapKind::Bluemap) => "map:bluemap",
+			Self::Map(MapKind::Dynmap) => "map:dynmap",
+			Self::Map(MapKind::Squaremap) => "map:squaremap",
+			Self::Map(MapKind::Pl3xmap) => "map:pl3xmap",
+			Self::Panel => "panel",
+			Self::Sftp => "sftp",
+		}
+	}
+
+	pub(crate) fn parse(key: &str) -> Option<Self> {
+		[Self::Game, Self::Rcon, Self::Panel, Self::Sftp]
+			.into_iter()
+			.chain(MapKind::ALL.map(Self::Map))
+			.find(|purpose| purpose.key() == key)
+	}
+
+	fn label(self) -> String {
+		match self {
+			Self::Game => "game port".into(),
+			Self::Rcon => "RCON port".into(),
+			Self::Map(kind) => format!("{} web server", kind.label()),
+			Self::Panel => "panel".into(),
+			Self::Sftp => "SFTP server".into(),
+		}
+	}
+}
+
+/// Every write to the table reads first; an immediate transaction takes the write lock up front, so a second
+/// writer waits for it instead of failing to upgrade.
+pub(crate) const BEGIN_WRITE: &str = "BEGIN IMMEDIATE";
+
+pub(crate) fn protocol_key(protocol: Protocol) -> &'static str {
+	match protocol {
+		Protocol::Tcp => "tcp",
+		Protocol::Udp => "udp",
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Owner {
+	pub instance: Option<InstanceId>,
+	pub purpose: PortUse,
+}
+
+impl Owner {
+	pub fn instance(id: InstanceId, purpose: PortUse) -> Self {
+		Self { instance: Some(id), purpose }
+	}
+
+	pub fn system(purpose: PortUse) -> Self {
+		Self { instance: None, purpose }
+	}
+
+	/// Names another server only as "another server", so a member never learns what servers they cannot see.
+	pub fn describe(self, asking: Option<InstanceId>) -> String {
+		match (self.instance, self.purpose) {
+			(None, PortUse::Panel) => "the panel".into(),
+			(None, purpose) => format!("the panel's {}", purpose.label()),
+			(Some(id), purpose) if Some(id) == asking => format!("this server's {}", purpose.label()),
+			(Some(_), PortUse::Game) => "another server".into(),
+			(Some(_), purpose) => format!("another server's {}", purpose.label()),
+		}
+	}
+}
+
+pub(crate) async fn holder(conn: &mut SqliteConnection, port: u16, protocol: Protocol) -> Result<Option<Owner>> {
+	let row: Option<(Option<i64>, String)> = sqlx::query_as("SELECT instance_id, purpose FROM port_allocations WHERE port = ? AND protocol = ?")
+		.bind(i64::from(port))
+		.bind(protocol_key(protocol))
+		.fetch_optional(&mut *conn)
+		.await?;
+	Ok(row.and_then(|(instance, purpose)| PortUse::parse(&purpose).map(|purpose| Owner { instance, purpose })))
+}
+
+/// Moves `owner` to `port`. Returns the current holder instead when someone else has the port; run it inside a
+/// transaction when the owner's previous port must survive that outcome. It reads before it writes, so that
+/// transaction has to start with [`BEGIN_WRITE`] or two claims can deadlock on the lock upgrade.
+pub(crate) async fn claim(conn: &mut SqliteConnection, owner: Owner, port: u16, protocol: Protocol) -> Result<std::result::Result<(), Owner>> {
+	match holder(conn, port, protocol).await? {
+		Some(current) if current == owner => return Ok(Ok(())),
+		Some(current) => return Ok(Err(current)),
+		None => {}
+	}
+	sqlx::query("DELETE FROM port_allocations WHERE instance_id IS ? AND purpose = ? AND protocol = ? AND port <> ?")
+		.bind(owner.instance)
+		.bind(owner.purpose.key())
+		.bind(protocol_key(protocol))
+		.bind(i64::from(port))
+		.execute(&mut *conn)
+		.await?;
+	let inserted = sqlx::query("INSERT OR IGNORE INTO port_allocations (port, protocol, instance_id, purpose) VALUES (?, ?, ?, ?)")
+		.bind(i64::from(port))
+		.bind(protocol_key(protocol))
+		.bind(owner.instance)
+		.bind(owner.purpose.key())
+		.execute(&mut *conn)
+		.await?
+		.rows_affected();
+	if inserted == 1 {
+		return Ok(Ok(()));
+	}
+	match holder(conn, port, protocol).await? {
+		Some(current) if current != owner => Ok(Err(current)),
+		_ => Ok(Ok(())),
+	}
+}
+
+pub(crate) async fn release(conn: &mut SqliteConnection, owner: Owner) -> Result<()> {
+	let held: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM port_allocations WHERE instance_id IS ? AND purpose = ?)")
+		.bind(owner.instance)
+		.bind(owner.purpose.key())
+		.fetch_one(&mut *conn)
+		.await?;
+	if !held {
+		return Ok(());
+	}
+	sqlx::query("DELETE FROM port_allocations WHERE instance_id IS ? AND purpose = ?")
+		.bind(owner.instance)
+		.bind(owner.purpose.key())
+		.execute(&mut *conn)
+		.await?;
+	Ok(())
+}
+
+pub(crate) async fn taken(conn: &mut SqliteConnection, protocol: Protocol) -> Result<HashSet<u16>> {
+	let rows: Vec<i64> = sqlx::query_scalar(
+		"SELECT port FROM port_allocations WHERE protocol = ? UNION SELECT port FROM instances UNION \
+		 SELECT rcon_port FROM instances WHERE rcon_port IS NOT NULL",
+	)
+	.bind(protocol_key(protocol))
+	.fetch_all(&mut *conn)
+	.await?;
+	Ok(rows.into_iter().filter_map(|port| u16::try_from(port).ok()).collect())
+}

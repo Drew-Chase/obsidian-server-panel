@@ -1,3 +1,4 @@
+mod archive;
 mod chunks;
 mod index;
 mod locked;
@@ -13,5 +14,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use model::{BackupPolicy, PruneReport, RetentionPolicy, SnapshotInfo, StoreStats, TreeEntry};
+pub use model::{
+	ArchivedServer, BackupPolicy, PruneReport, RetentionPolicy, ServerRecord, SnapshotInfo, StoreStats, TreeEntry,
+};
 pub use store::BackupStore;

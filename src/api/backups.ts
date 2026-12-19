@@ -118,3 +118,66 @@ export function useBackupEvents(instanceId: number) {
     void queryClient.invalidateQueries({ queryKey: backupsKey(instanceId) });
   });
 }
+
+export interface ServerRecord {
+  name: string;
+  owner_id: number | null;
+  loader: string | null;
+  mc_version: string | null;
+  loader_version: string | null;
+  imported: boolean;
+  memory_min_mb: number | null;
+  memory_max_mb: number | null;
+  jvm_args: string | null;
+  minecraft_args: string | null;
+}
+
+export interface ArchivedServer {
+  key: string;
+  instance_id: number;
+  deleted_at: string;
+  server: ServerRecord | null;
+  snapshots: SnapshotInfo[];
+  stored_bytes: number;
+}
+
+export interface RecoverRequest {
+  name: string | null;
+  loader: string | null;
+  mc_version: string | null;
+  loader_version: string | null;
+  accept_eula: boolean;
+}
+
+export const deletedServersKey = ["backups", "deleted"] as const;
+
+export function useDeletedServers(enabled = true) {
+  return useQuery({
+    queryKey: deletedServersKey,
+    queryFn: () => api.get<ArchivedServer[]>("/backups/deleted"),
+    enabled,
+    refetchInterval: REFRESH_MS.slow,
+  });
+}
+
+export function useRemoveDeletedServer() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api.delete(`/backups/deleted/${encodeURIComponent(key)}`),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: deletedServersKey }),
+  });
+}
+
+export function useRecoverDeletedServer() {
+  return useMutation({
+    mutationFn: ({ key, snapshot, request }: { key: string; snapshot: string; request: RecoverRequest }) =>
+      api.post<BackupStarted>(
+        `/backups/deleted/${encodeURIComponent(key)}/${encodeURIComponent(snapshot)}/restore`,
+        request,
+      ),
+  });
+}
+
+export function deletedSnapshotDownloadUrl(key: string, snapshot: string): string {
+  return `/api/v1/backups/deleted/${encodeURIComponent(key)}/${encodeURIComponent(snapshot)}/download`;
+}

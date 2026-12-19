@@ -1,15 +1,19 @@
 pub mod account;
+pub mod activity;
 pub mod auth;
 pub mod backups;
 pub mod content;
 pub mod content_matching;
 pub mod content_targets;
+pub mod content_updates;
 pub mod resource_packs;
 pub mod database;
+pub mod deleted_backups;
 pub mod files;
 pub mod health;
 pub mod imports;
 pub mod instances;
+pub mod logs;
 pub mod invites;
 pub mod map_proxy;
 pub mod maps;
@@ -49,6 +53,8 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(loaders::configure)
 			.configure(instances::configure)
 			.configure(files::configure)
+			.configure(logs::configure)
+			.configure(content_updates::configure)
 			.configure(content::configure)
 			.configure(content_targets::configure)
 			.configure(resource_packs::configure)
@@ -60,9 +66,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(serverpack::configure)
 			.configure(imports::configure)
 			.configure(backups::configure)
+			.configure(deleted_backups::configure)
 			.configure(migration::configure)
 			.configure(schedules::configure)
 			.configure(members::configure)
+			.configure(activity::configure)
 			.configure(tasks::configure)
 			.configure(optional_routes)
 			.service(crate::ws::socket)

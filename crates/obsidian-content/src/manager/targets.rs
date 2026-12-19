@@ -1,3 +1,4 @@
+use std::io::{Read, Seek};
 use std::path::Path;
 
 use obsidian_common::{CommonError, Result, TaskHandle, UserId};
@@ -54,20 +55,19 @@ impl ContentManager {
 			return Err(CommonError::Conflict("stop the server before switching worlds".into()));
 		}
 		let provider = self.provider(platform)?.clone();
-		let (version, bytes) = self
-			.download_verified(provider.as_ref(), project_id, version_id, task)
+		let staged = self.staged_download();
+		let version = self
+			.download_verified_to(provider.as_ref(), project_id, version_id, staged.path(), task)
 			.await?;
 		task.progress(0.85, "Extracting world");
 		let dir = self.paths.instance_dir(instance_id);
 		let level = unused_level_name(&dir, &version.file_name).await?;
-		let target = dir.join(&level);
-		let extract_to = target.clone();
-		tokio::task::spawn_blocking(move || {
-			let root = world_root(&bytes)?;
-			archive::extract_prefixes(&bytes, &[root], &extract_to)
+		let (source, extract_to) = (staged.path().to_owned(), dir.join(&level));
+		archive::on_task(task, 0.85, 0.98, move |progress| {
+			let root = world_root(archive::file_reader(&source)?)?;
+			archive::extract_prefixes(archive::file_reader(&source)?, &[root], &extract_to, Some(progress))
 		})
-		.await
-		.map_err(|error| CommonError::Other(format!("world extraction panicked: {error}")))??;
+		.await?;
 		let mut properties = read_server_properties(&dir).await?;
 		properties.insert(LEVEL_NAME_KEY.to_owned(), level.clone());
 		write_server_properties(&dir, &properties).await?;
@@ -95,8 +95,8 @@ impl ContentManager {
 	}
 }
 
-pub(crate) fn world_root(bytes: &[u8]) -> Result<String> {
-	let archive = archive::open(bytes)?;
+pub(crate) fn world_root(source: impl Read + Seek) -> Result<String> {
+	let archive = archive::open_reader(source)?;
 	archive
 		.file_names()
 		.filter_map(Result::ok)

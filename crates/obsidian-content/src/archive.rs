@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
-use std::io::{Cursor, Read};
+use std::fs::File;
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf};
 
-use obsidian_common::{CommonError, Result};
+use obsidian_common::unpack::{self, Limits, Unpacker, ZipName};
+use obsidian_common::{ByteProgress, CommonError, Result, TaskHandle};
 use zip::ZipArchive;
 
 const METADATA_LIMIT: u64 = 4 << 20;
@@ -25,10 +27,22 @@ const LOADER_FOLDERS: [&str; 4] = ["libraries", "versions", ".fabric", ".quilt"]
 pub type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
 pub fn open(bytes: &[u8]) -> Result<Archive<'_>> {
-	ZipArchive::new(Cursor::new(bytes)).map_err(|error| CommonError::Invalid(format!("not a valid zip archive: {error}")))
+	open_reader(Cursor::new(bytes))
 }
 
-pub fn read(archive: &mut Archive<'_>, name: &str, limit: u64) -> Option<Vec<u8>> {
+pub fn open_reader<R: Read + Seek>(reader: R) -> Result<ZipArchive<R>> {
+	ZipArchive::new(reader).map_err(|error| CommonError::Invalid(format!("not a valid zip archive: {error}")))
+}
+
+pub fn open_file(path: &Path) -> Result<ZipArchive<BufReader<File>>> {
+	open_reader(file_reader(path)?)
+}
+
+pub fn file_reader(path: &Path) -> Result<BufReader<File>> {
+	Ok(BufReader::new(File::open(path)?))
+}
+
+pub fn read<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str, limit: u64) -> Option<Vec<u8>> {
 	let mut entry = archive.by_name(name).ok()?;
 	if entry.size() > limit {
 		return None;
@@ -38,102 +52,109 @@ pub fn read(archive: &mut Archive<'_>, name: &str, limit: u64) -> Option<Vec<u8>
 	Some(buffer)
 }
 
-pub fn read_text(archive: &mut Archive<'_>, name: &str) -> Option<String> {
+pub fn read_text<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Option<String> {
 	String::from_utf8(read(archive, name, METADATA_LIMIT)?).ok()
 }
 
-pub fn extract_prefixes(archive_bytes: &[u8], prefixes: &[String], directory: &Path) -> Result<()> {
-	extract_prefixes_where(archive_bytes, prefixes, directory, |_| true)
+/// Zip reads block, so async callers hand them to the blocking pool.
+pub async fn blocking<T: Send + 'static>(task: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+	tokio::task::spawn_blocking(task)
+		.await
+		.map_err(|error| CommonError::Other(error.to_string()))?
 }
 
-pub fn extract_prefixes_where(
-	archive_bytes: &[u8],
+/// Runs an extraction on the blocking pool, reporting into `start..end` of the task's bar. Cancelling
+/// the task stops it between chunks and removes what it wrote.
+pub async fn on_task<T: Send + 'static>(
+	task: &TaskHandle,
+	start: f32,
+	end: f32,
+	work: impl FnOnce(ByteProgress<'_>) -> Result<T> + Send + 'static,
+) -> Result<T> {
+	let handle = task.clone();
+	let before = task.allow_cancel(true);
+	let outcome = task.shield(blocking(move || work(ByteProgress::new(&handle, 0).within(start, end)))).await;
+	task.allow_cancel(before);
+	outcome
+}
+
+pub fn extract_prefixes(
+	source: impl Read + Seek,
 	prefixes: &[String],
 	directory: &Path,
+	progress: Option<ByteProgress<'_>>,
+) -> Result<()> {
+	extract_prefixes_where(source, prefixes, directory, progress, |_| true)
+}
+
+/// Later prefixes win, so `server-overrides` replaces what `overrides` wrote.
+pub fn extract_prefixes_where(
+	source: impl Read + Seek,
+	prefixes: &[String],
+	directory: &Path,
+	progress: Option<ByteProgress<'_>>,
 	keep: impl Fn(&str) -> bool,
 ) -> Result<()> {
-	let mut archive = open(archive_bytes)?;
+	let mut archive = open_reader(source)?;
+	let names = unpack::zip_names(&mut archive)?;
+	let mut picks = Vec::new();
 	for prefix in prefixes {
-		for index in 0..archive.len() {
-			let mut entry = archive
-				.by_index(index)
-				.map_err(|error| CommonError::Invalid(format!("corrupt archive entry: {error}")))?;
-			let Some(name) = entry.enclosed_name() else {
+		for entry in &names {
+			let Ok(relative) = entry.name.strip_prefix(prefix) else {
 				continue;
 			};
-			let Ok(relative) = name.strip_prefix(prefix) else {
-				continue;
-			};
-			if relative.as_os_str().is_empty() || !keep(&pack_path(relative)) {
-				continue;
+			if !relative.as_os_str().is_empty() && keep(&pack_path(relative)) {
+				picks.push((entry.index, directory.join(relative)));
 			}
-			let is_dir = entry.is_dir();
-			write_entry(&mut entry, is_dir, &directory.join(relative))?;
 		}
 	}
+	write(&mut archive, &picks, directory, progress)?;
 	Ok(())
 }
 
-pub fn extract_server_pack(archive_bytes: &[u8], directory: &Path) -> Result<Vec<String>> {
-	let mut archive = open(archive_bytes)?;
-	let root = pack_root(&mut archive);
+pub fn extract_server_pack(source: impl Read + Seek, directory: &Path, progress: Option<ByteProgress<'_>>) -> Result<Vec<String>> {
+	let mut archive = open_reader(source)?;
+	let names = unpack::zip_names(&mut archive)?;
+	let root = pack_root(&names);
+	let mut picks = Vec::new();
 	let mut written = Vec::new();
-	for index in 0..archive.len() {
-		let mut entry = archive
-			.by_index(index)
-			.map_err(|error| CommonError::Invalid(format!("corrupt archive entry: {error}")))?;
-		let Some(name) = entry.enclosed_name() else {
-			continue;
-		};
+	for entry in &names {
 		let relative = match &root {
-			Some(root) => match name.strip_prefix(root) {
-				Ok(rest) => rest.to_path_buf(),
+			Some(root) => match entry.name.strip_prefix(root) {
+				Ok(rest) => rest,
 				Err(_) => continue,
 			},
-			None => name,
+			None => entry.name.as_path(),
 		};
-		if relative.as_os_str().is_empty() || is_loader_artifact(&relative) {
+		if relative.as_os_str().is_empty() || is_loader_artifact(relative) {
 			continue;
 		}
-		let is_dir = entry.is_dir();
-		write_entry(&mut entry, is_dir, &directory.join(&relative))?;
-		if !is_dir {
-			written.push(pack_path(&relative));
+		picks.push((entry.index, directory.join(relative)));
+		if !entry.is_dir {
+			written.push(pack_path(relative));
 		}
 	}
+	write(&mut archive, &picks, directory, progress)?;
 	Ok(written)
 }
 
-pub fn extract_all(archive_bytes: &[u8], directory: &Path) -> Result<()> {
-	let mut archive = open(archive_bytes)?;
-	for index in 0..archive.len() {
-		let mut entry = archive
-			.by_index(index)
-			.map_err(|error| CommonError::Invalid(format!("corrupt archive entry: {error}")))?;
-		let Some(relative) = entry.enclosed_name() else {
-			continue;
-		};
-		if relative.as_os_str().is_empty() {
-			continue;
-		}
-		let is_dir = entry.is_dir();
-		write_entry(&mut entry, is_dir, &directory.join(&relative))?;
-	}
+pub fn extract_all(source: impl Read + Seek, directory: &Path, progress: Option<ByteProgress<'_>>) -> Result<()> {
+	let mut archive = open_reader(source)?;
+	let picks: Vec<_> = unpack::zip_names(&mut archive)?
+		.into_iter()
+		.map(|entry| (entry.index, directory.join(entry.name)))
+		.collect();
+	write(&mut archive, &picks, directory, progress)?;
 	Ok(())
 }
 
-pub fn override_folders(archive_bytes: &[u8], prefixes: &[String]) -> Result<BTreeSet<String>> {
-	let mut archive = open(archive_bytes)?;
+pub fn override_folders(source: impl Read + Seek, prefixes: &[String]) -> Result<BTreeSet<String>> {
+	let mut archive = open_reader(source)?;
+	let names = unpack::zip_names(&mut archive)?;
 	let mut folders = BTreeSet::new();
 	for prefix in prefixes {
-		for index in 0..archive.len() {
-			let Ok(entry) = archive.by_index(index) else {
-				continue;
-			};
-			let Some(name) = entry.enclosed_name() else {
-				continue;
-			};
-			let Ok(relative) = name.strip_prefix(prefix) else {
+		for entry in &names {
+			let Ok(relative) = entry.name.strip_prefix(prefix) else {
 				continue;
 			};
 			let mut parts = relative.components();
@@ -145,32 +166,30 @@ pub fn override_folders(archive_bytes: &[u8], prefixes: &[String]) -> Result<BTr
 	Ok(folders)
 }
 
-fn write_entry(entry: &mut impl Read, is_dir: bool, target: &Path) -> Result<()> {
-	if is_dir {
-		std::fs::create_dir_all(target)?;
-		return Ok(());
+fn write<R: Read + Seek>(
+	archive: &mut ZipArchive<R>,
+	picks: &[(usize, PathBuf)],
+	directory: &Path,
+	progress: Option<ByteProgress<'_>>,
+) -> Result<usize> {
+	let mut unpacker = Unpacker::new(directory, Limits::default())?;
+	if let Some(progress) = progress {
+		unpacker = unpacker.reporting(progress);
 	}
-	if let Some(parent) = target.parent() {
-		std::fs::create_dir_all(parent)?;
-	}
-	std::io::copy(entry, &mut std::fs::File::create(target)?)?;
-	Ok(())
+	unpack::unpack_zip(archive, picks, unpacker)
 }
 
-fn pack_root(archive: &mut Archive<'_>) -> Option<String> {
-	let names: Vec<PathBuf> = (0..archive.len())
-		.filter_map(|index| archive.by_index(index).ok()?.enclosed_name())
-		.collect();
-	let roots: BTreeSet<String> = names
+fn pack_root(names: &[ZipName]) -> Option<PathBuf> {
+	let roots: BTreeSet<&std::ffi::OsStr> = names
 		.iter()
-		.filter_map(|name| name.components().next())
-		.map(|component| component.as_os_str().to_string_lossy().into_owned())
+		.filter_map(|entry| entry.name.components().next())
+		.map(|component| component.as_os_str())
 		.collect();
-	let root = roots.iter().next()?.clone();
+	let root = *roots.iter().next()?;
 	let single = roots.len() == 1
-		&& !PACK_FOLDERS.contains(&root.as_str())
-		&& names.iter().all(|name| name.components().count() > 1);
-	single.then_some(root)
+		&& !PACK_FOLDERS.contains(&root.to_string_lossy().as_ref())
+		&& names.iter().all(|entry| entry.is_dir || entry.name.components().count() > 1);
+	single.then(|| PathBuf::from(root))
 }
 
 fn is_loader_artifact(relative: &Path) -> bool {

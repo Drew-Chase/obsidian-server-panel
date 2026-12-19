@@ -15,6 +15,7 @@ pub use relations::{ContentRelations, DependencyEntry, DependentEntry};
 pub use sources::ContentSource;
 pub use resource_packs::{PublicBase, ResourcePack, ResourcePackList};
 pub use targets::InstalledWorld;
+pub use update::{ServerActivity, StagedFailure, StagedReport};
 mod compat;
 mod quick;
 mod records;
@@ -24,7 +25,7 @@ mod update;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use moka::sync::Cache;
@@ -40,7 +41,9 @@ use crate::platforms::{CurseForge, Hangar, Modrinth, Spiget};
 use crate::serverpack::DraftStore;
 use crate::{CURSEFORGE_API_KEY, http, icon};
 
-pub(crate) use install::{content_filename, jar_filename, safe_filename, verify_checksums};
+pub(crate) use install::{content_filename, jar_filename, safe_filename};
+#[cfg(test)]
+pub(crate) use install::verify_checksums;
 pub(crate) use store::{DISABLED_SUFFIX, NewRecord};
 
 pub(crate) const LEVEL_NAME_KEY: &str = "level-name";
@@ -60,6 +63,7 @@ pub struct ContentManager {
 	caches: ContentCache,
 	files: Arc<Mutex<()>>,
 	pub(crate) drafts: DraftStore,
+	activity: Arc<OnceLock<Arc<dyn ServerActivity>>>,
 }
 
 impl ContentManager {
@@ -73,6 +77,7 @@ impl ContentManager {
 		if let Some(key) = CURSEFORGE_API_KEY.filter(|key| !key.is_empty()) {
 			platforms.push(Arc::new(CurseForge::new(http.clone(), key)));
 		}
+		let _ = std::fs::remove_dir_all(paths.cache_dir.join(install::DOWNLOADS));
 		Self::assemble(db, paths, tasks, http, platforms)
 	}
 
@@ -96,6 +101,7 @@ impl ContentManager {
 			caches: ContentCache::new(),
 			files: Arc::new(Mutex::new(())),
 			drafts: DraftStore::new(),
+			activity: Arc::new(OnceLock::new()),
 		}
 	}
 
@@ -187,7 +193,8 @@ impl ContentManager {
 			Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
 			_ => {}
 		}
-		store::delete(self.db.pool(), item.id).await
+		store::delete(self.db.pool(), item.id).await?;
+		self.forget_files(instance_id, item.id).await
 	}
 
 	pub async fn toggle(&self, instance_id: i64, filename: &str, enabled: bool) -> Result<InstalledContent> {

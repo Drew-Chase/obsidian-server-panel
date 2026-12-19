@@ -1,3 +1,5 @@
+use std::io::{Read, Seek};
+
 use obsidian_common::{CommonError, Result};
 use serde::Deserialize;
 
@@ -39,8 +41,8 @@ struct ManifestFile {
 	file_id: u64,
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Pack> {
-	let mut archive = archive::open(bytes)?;
+pub fn parse(source: impl Read + Seek) -> Result<Pack> {
+	let mut archive = archive::open_reader(source)?;
 	let text = archive::read_text(&mut archive, MANIFEST_FILE)
 		.ok_or_else(|| CommonError::Invalid(format!("modpack is missing {MANIFEST_FILE}")))?;
 	let manifest: Manifest = serde_json::from_str(&text)?;

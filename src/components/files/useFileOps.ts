@@ -19,7 +19,8 @@ export interface FileOps {
   remove: (paths: string[]) => Promise<void>;
   /** Starts a background zip and resolves with its task id. */
   archive: (paths: string[], dest: string) => Promise<number>;
-  extract: (path: string) => Promise<void>;
+  /** Starts a background extraction and resolves with its task id. */
+  extract: (path: string) => Promise<number>;
   save: (path: string, content: string) => Promise<void>;
 }
 
@@ -47,7 +48,7 @@ export function useFileOps(instanceId: number): FileOps {
         }),
       remove: (paths) => mutate(() => deleteEntries(instanceId, paths)),
       archive: (paths, dest) => archiveEntries(instanceId, paths, dest).then((started) => started.task_id),
-      extract: (path) => mutate(() => extractArchive(instanceId, path)),
+      extract: (path) => extractArchive(instanceId, path).then((started) => started.task_id),
       save: (path, content) => mutate(() => writeText(instanceId, path, content)),
     };
   }, [instanceId, queryClient]);

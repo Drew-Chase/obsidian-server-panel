@@ -1,9 +1,11 @@
+use std::io::{Read, Seek};
 use std::path::Path;
 
 use obsidian_common::Result;
 use obsidian_loaders::import::{BOOTSTRAP_SCRIPTS, installed_scripts, scan_script, scripts_digest, sha256_hex};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zip::ZipArchive;
 
 use crate::archive;
 
@@ -29,13 +31,12 @@ pub struct ScriptView {
 	pub unpinned: bool,
 }
 
-pub fn zip_report(bytes: &[u8]) -> Result<Option<ScriptReport>> {
-	let mut zip = archive::open(bytes)?;
+pub fn zip_report<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Option<ScriptReport> {
 	let scripts = BOOTSTRAP_SCRIPTS
 		.into_iter()
-		.filter_map(|name| archive::read(&mut zip, name, SCRIPT_LIMIT).map(|content| (name.to_owned(), content)))
+		.filter_map(|name| archive::read(zip, name, SCRIPT_LIMIT).map(|content| (name.to_owned(), content)))
 		.collect();
-	Ok(build(scripts))
+	build(scripts)
 }
 
 pub fn dir_report(dir: &Path) -> Result<Option<ScriptReport>> {
@@ -46,12 +47,9 @@ pub fn dir_report(dir: &Path) -> Result<Option<ScriptReport>> {
 	Ok(build(scripts))
 }
 
-pub fn is_bootstrapper(bytes: &[u8]) -> Result<bool> {
-	if zip_report(bytes)?.is_none() {
-		return Ok(false);
-	}
-	let zip = archive::open(bytes)?;
-	Ok(!zip.file_names().any(|name| name.is_ok_and(|name| is_launch_file(&name))))
+/// A zip with an install script and nothing to launch the server with.
+pub fn is_bootstrapper<R: Read + Seek>(zip: &ZipArchive<R>, report: Option<&ScriptReport>) -> bool {
+	report.is_some() && !zip.file_names().any(|name| name.is_ok_and(|name| is_launch_file(&name)))
 }
 
 fn is_launch_file(name: &str) -> bool {

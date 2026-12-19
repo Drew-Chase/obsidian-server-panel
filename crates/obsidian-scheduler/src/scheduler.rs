@@ -351,7 +351,7 @@ impl Scheduler {
 				return None;
 			}
 		};
-		let (status, mut message) = self.run_steps(record.instance_id, &record.schedule.steps).await;
+		let (status, mut message) = self.run_steps(record.instance_id, &record.schedule.name, &record.schedule.steps).await;
 		if let Some(note) = note {
 			message = format!("{note}. {message}");
 		}
@@ -416,7 +416,7 @@ impl Scheduler {
 		store::get(self.pool(), *schedule_id).await.ok().map(|record| record.schedule.name)
 	}
 
-	async fn run_steps(&self, instance: InstanceId, steps: &[Step]) -> (RunStatus, String) {
+	async fn run_steps(&self, instance: InstanceId, schedule: &str, steps: &[Step]) -> (RunStatus, String) {
 		let mut log = Vec::with_capacity(steps.len());
 		let mut failed = false;
 		for step in steps {
@@ -424,7 +424,7 @@ impl Scheduler {
 			if step.delay_secs > 0 {
 				tokio::time::sleep(Duration::from_secs(step.delay_secs)).await;
 			}
-			match self.run_step(instance, step).await {
+			match self.run_step(instance, schedule, step).await {
 				Ok(true) => log.push(format!("{label}: ok")),
 				Ok(false) => log.push(format!("{label}: skipped, not running")),
 				Err(error) => {
@@ -439,11 +439,11 @@ impl Scheduler {
 		(if failed { RunStatus::Failed } else { RunStatus::Succeeded }, log.join("; "))
 	}
 
-	async fn run_step(&self, instance: InstanceId, step: &Step) -> Result<bool> {
+	async fn run_step(&self, instance: InstanceId, schedule: &str, step: &Step) -> Result<bool> {
 		if step.only_if_running && !self.executor.is_running(instance).await? {
 			return Ok(false);
 		}
-		self.executor.execute(instance, step).await?;
+		self.executor.execute(instance, schedule, step).await?;
 		Ok(true)
 	}
 }

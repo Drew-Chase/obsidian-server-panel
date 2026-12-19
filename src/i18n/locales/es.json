@@ -43,6 +43,14 @@
     "unreachableBody": "La API de Obsidian no respondió. Comprueba que el servidor esté en marcha e inténtalo de nuevo.",
     "sessionErrorTitle": "No se pudo cargar tu sesión"
   },
+  "errorPage": {
+    "title": "Algo salió mal",
+    "body": "No se pudo cargar esta página. Recargar suele solucionarlo.",
+    "staleTitle": "Obsidian se actualizó",
+    "staleBody": "Hay una versión más reciente del panel. Recarga para usarla.",
+    "reload": "Recargar",
+    "home": "Ir al panel"
+  },
   "setup": {
     "headline": "Configurar Obsidian",
     "subtitle": "Crea la cuenta de administrador. Puedes cambiar todo esto más tarde en Ajustes.",
@@ -63,7 +71,7 @@
     },
     "code": "Código de configuración",
     "codeHint": "Aparece en el registro del panel al iniciar, o ejecuta `obsidian setup-code` en el servidor.",
-    "adminEmailHint": "Opcional. Necesario para restablecer contraseñas y para códigos de acceso por correo.",
+    "adminEmailHint": "Opcional. Para códigos de acceso por correo y, cuando lo confirmes en Ajustes, Cuenta, para restablecer contraseñas.",
     "smtpToggle": "Configurar correo saliente",
     "smtpToggleHint": "Permite restablecer contraseñas y enviar códigos de acceso por correo. Puedes omitirlo y añadirlo después.",
     "smtpHost": "Host SMTP",
@@ -81,8 +89,8 @@
   },
   "reset": {
     "requestHeadline": "Restablecer contraseña",
-    "requestSubtitle": "Introduce el correo de tu cuenta y te enviaremos un enlace.",
-    "requestSent": "Si alguna cuenta coincide con esa dirección, el enlace va en camino. Caduca en poco tiempo.",
+    "requestSubtitle": "Introduce el correo confirmado de tu cuenta y te enviaremos un enlace.",
+    "requestSent": "Si alguna cuenta ha confirmado esa dirección, el enlace va en camino. Caduca en poco tiempo.",
     "send": "Enviar enlace",
     "chooseHeadline": "Elige una nueva contraseña",
     "chooseSubtitle": "Al cambiar la contraseña se cierra tu sesión en todas partes.",
@@ -99,7 +107,7 @@
     "expiredBody": "Las invitaciones son de un solo uso y caducan en pocos días. Pide un nuevo enlace a un administrador.",
     "headline": "Únete al panel",
     "subtitle": "Crea tu cuenta para empezar a gestionar servidores.",
-    "emailHint": "Opcional. Para restablecer contraseñas y códigos de acceso.",
+    "emailHint": "Opcional. Para códigos de acceso y, cuando lo confirmes en Ajustes, Cuenta, para restablecer contraseñas.",
     "create": "Crear cuenta"
   }
 }

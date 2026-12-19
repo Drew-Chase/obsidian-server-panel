@@ -20,7 +20,7 @@ fn mrpack_reads_loader_and_skips_server_unsupported_files() {
 	let index = br#"{"name":"Pack","dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.9"},"files":[
 		{"path":"mods/a.jar","hashes":{"sha1":"abc"},"env":{"client":"required","server":"required"},"downloads":["https://cdn.modrinth.com/a.jar"]},
 		{"path":"mods/client.jar","hashes":{},"env":{"server":"unsupported"},"downloads":["https://example.test/c.jar"]}]}"#;
-	let pack = mrpack::parse(&archive(&[("modrinth.index.json", index)])).unwrap();
+	let pack = mrpack::parse(Cursor::new(archive(&[("modrinth.index.json", index)]))).unwrap();
 	assert_eq!(pack.name, "Pack");
 	assert_eq!(pack.mc_version, "1.21.1");
 	assert_eq!(pack.loader, Loader::Fabric);
@@ -34,7 +34,7 @@ fn curseforge_manifest_reads_primary_loader() {
 	let manifest =
 		br#"{"name":"CF","minecraft":{"version":"1.20.1","modLoaders":[{"id":"forge-47.2.0","primary":true}]},
 		"files":[{"projectID":238222,"fileID":4630234,"required":true}],"overrides":"overrides"}"#;
-	let pack = manifest::parse(&archive(&[("manifest.json", manifest)])).unwrap();
+	let pack = manifest::parse(Cursor::new(archive(&[("manifest.json", manifest)]))).unwrap();
 	assert_eq!(pack.loader, Loader::Forge);
 	assert_eq!(pack.loader_version.as_deref(), Some("1.20.1-47.2.0"));
 	assert_eq!(pack.overrides, vec!["overrides".to_owned()]);
@@ -55,7 +55,7 @@ fn overrides_extract_only_prefixed_entries_and_refuse_escape() {
 	std::fs::create_dir_all(&root).unwrap();
 	let target = root.join("instance");
 	std::fs::create_dir_all(&target).unwrap();
-	apply_overrides(&bytes, &["overrides".to_owned()], &target).unwrap();
+	apply_overrides(Cursor::new(bytes), &["overrides".to_owned()], &target, None).unwrap();
 	assert_eq!(std::fs::read_to_string(target.join("config/a.toml")).unwrap(), "x = 1");
 	assert!(!target.join("ignored.txt").exists());
 	assert!(!root.join("escape.txt").exists());

@@ -431,6 +431,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_TRUSTED_PROXIES`   | *empty*    | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted, for example `127.0.0.1,10.0.0.0/8`. |
 | `OBSIDIAN_UPNP_DEFAULT`      | *unset*    | `true` or `false`: whether new instances have UPnP port forwarding on. Overrides the panel setting on every boot. |
 | `OBSIDIAN_STOP_TIMEOUT_SECS` | `30`       | Seconds to wait after sending `stop` before killing a server, from 5 to 600. Overrides the panel setting on every boot. |
+| `OBSIDIAN_ACTIVITY_RETENTION_DAYS` | `90` | Days each server's activity log is kept, from 1 to 3650. Overrides the panel setting on every boot. |
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |
@@ -446,6 +447,22 @@ SMTP is optional. With it, users can reset forgotten passwords and receive
 emailed codes when they sign in from a new IP. Without it, a login from a new
 IP is allowed and the user and admins get an in-panel security notification,
 unless the user has TOTP enabled.
+
+If SMTP is configured but the mail setup cannot work at all (the server is
+unreachable, times out, fails TLS, or refuses the panel's credentials), the
+panel does not lock anyone out. A sign-in from a new IP that needed an emailed
+code is allowed as if SMTP were off: the address is trusted, the user gets a
+security notification, and every admin gets a "Sign-in email failed"
+notification with the mail server's reason. If the server works but refuses
+that one message (a sending limit, a throttled account, a rejected recipient),
+the sign-in is refused with a "try again later" error and admins are notified,
+because anyone holding a password could otherwise exhaust the mail account on
+purpose to skip the code. Accounts with TOTP are unaffected, because they never
+use email. A failed password reset email is not shown to the requester, so the
+answer cannot reveal which addresses have an account; admins get a "Password
+reset email failed" notification instead. **Send test email** in Settings shows
+the mail server's own error, such as a refused login, an unreachable host or a
+TLS mismatch. Connections to the mail server time out after 15 seconds.
 
 ### config.toml
 
@@ -770,12 +787,22 @@ Requirements:
 | `just docker-build`   | Build the Docker image as `obsidian-server-panel:dev`              |
 | `just docker-run`     | Build and run the image on ports 1421 and 2022                     |
 | `just docker-smoke`   | Set up the image and run test servers in it (see below)            |
-| `just ci`             | Clippy, tests, type check, frontend build and the line limit       |
+| `just test-frontend`  | Frontend unit tests (Vitest)                                       |
+| `just e2e`            | Browser tests (Playwright) against a debug build (see below)       |
+| `just ci`             | Clippy, tests, type checks, frontend build, line limit, browser tests |
 
 `just docker-smoke` downloads and runs real Minecraft servers, so it only works
 with `MINECRAFT_EULA=true`, which accepts the
 [Minecraft EULA](https://aka.ms/MinecraftEULA). Releases run the same test on
 every platform and need a repository variable with that name and value.
+
+`just e2e` starts a fresh panel with a throwaway data dir and drives it in
+Chromium: setup, sign-in, creating, starting and using a server, uploads, and a
+backup and restore. The server is a stand-in script, so no Minecraft or Java is
+downloaded, but creating it still accepts the EULA, so those tests are skipped
+unless `MINECRAFT_EULA=true`. Run `pnpm exec playwright install chromium`
+once first, or point `OBSIDIAN_E2E_CHROME` at an installed Chrome. CI runs
+them on Linux with the same repository variable.
 
 Builds go to `target/release/obsidian`. The Vite dev server for `just dev`
 needs port 3000 free.

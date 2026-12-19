@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::{Read, Seek};
 
 use obsidian_common::{CommonError, Loader, Result};
 use reqwest::Url;
@@ -43,8 +44,8 @@ pub(super) struct Env {
 	pub server: Option<String>,
 }
 
-pub(super) fn index(bytes: &[u8]) -> Result<Index> {
-	let mut archive = archive::open(bytes)?;
+pub(super) fn index(source: impl Read + Seek) -> Result<Index> {
+	let mut archive = archive::open_reader(source)?;
 	let text = archive::read_text(&mut archive, INDEX_FILE)
 		.ok_or_else(|| CommonError::Invalid(format!("modpack is missing {INDEX_FILE}")))?;
 	Ok(serde_json::from_str(&text)?)
@@ -66,8 +67,8 @@ pub(super) fn download_url(file: &IndexFile) -> Option<String> {
 	file.downloads.get(trusted).cloned()
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Pack> {
-	let index = index(bytes)?;
+pub fn parse(source: impl Read + Seek) -> Result<Pack> {
+	let index = index(source)?;
 	let (mc_version, loader, loader_version) = metadata(&index)?;
 	let files = index
 		.files

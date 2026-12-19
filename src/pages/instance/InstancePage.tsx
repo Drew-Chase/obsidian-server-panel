@@ -10,6 +10,7 @@ import { CrashHints } from "../../components/instance/CrashHints";
 import { InstanceBannerArea, InstanceIdentity } from "../../components/instance/InstanceHero";
 import { RunnerNotice } from "../../components/instance/RunnerNotice";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ActivityTab } from "./tabs/ActivityTab";
 import { BackupsAndSchedulesTab } from "./tabs/BackupsAndSchedulesTab";
 import { ConsoleTab } from "./tabs/ConsoleTab";
 import { ContentTab } from "./tabs/ContentTab";
@@ -29,6 +30,7 @@ const TABS: Record<string, TabEntry> = {
   content: { label: "Content", permission: "files.read", component: ContentTab },
   backups: { label: "Backups & schedules", permission: "backups.download", component: BackupsAndSchedulesTab },
   properties: { label: "Properties", permission: "settings.edit", component: PropertiesTab },
+  activity: { label: "Activity", permission: "activity.read", component: ActivityTab },
   settings: { label: "Settings", permission: "settings.edit", component: SettingsTab },
 };
 

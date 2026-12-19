@@ -318,9 +318,9 @@ fn world_root_finds_the_shallowest_level_dat() {
 		("Skyblock/region/r.0.0.mca", b"mca"),
 		("Skyblock/backup/level.dat", b"old"),
 	]);
-	assert_eq!(world_root(&nested).unwrap(), "Skyblock/");
-	assert_eq!(world_root(&jar(&[("level.dat", b"nbt")])).unwrap(), "");
-	assert!(world_root(&jar(&[("readme.txt", b"hi")])).is_err());
+	assert_eq!(world_root(Cursor::new(nested)).unwrap(), "Skyblock/");
+	assert_eq!(world_root(Cursor::new(jar(&[("level.dat", b"nbt")]))).unwrap(), "");
+	assert!(world_root(Cursor::new(jar(&[("readme.txt", b"hi")]))).is_err());
 }
 
 #[tokio::test]

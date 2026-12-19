@@ -15,6 +15,9 @@ export interface CurrentUser {
   id: number;
   username: string;
   email: string | null;
+  email_verified: boolean;
+  /** An address waiting for its emailed code; `email` changes once it is confirmed. */
+  pending_email: string | null;
   is_admin: boolean;
   totp_enabled: boolean;
 }

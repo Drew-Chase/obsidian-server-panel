@@ -1,4 +1,5 @@
-use actix_web::{HttpResponse, get, post, put, web};
+use actix_web::{HttpResponse, get, post, web};
+use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
 use obsidian_common::{CommonError, InstanceId};
 use obsidian_instances::file_search::MAX_TEXT_BYTES;
@@ -7,10 +8,14 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 use utoipa::{IntoParams, ToSchema};
 
-use super::util::{authorize, ensure_not_root, child_path, io_err, modified_secs, resolve};
+use super::util::{authorize, child_path, display_path, ensure_not_root, io_err, modified_secs, record_change, resolve};
 use crate::auth::AuthUser;
 use crate::error::ApiResult;
 use crate::state::AppState;
+
+/// Room for the largest text the editor opens even when JSON escapes every byte as `\u00XX`.
+pub const WRITE_TEXT_BODY_LIMIT: usize = MAX_TEXT_BYTES as usize * 6 + 64 * 1024;
+const TOO_LARGE: &str = "file is larger than 2 MiB and cannot be edited as text";
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -127,7 +132,7 @@ pub async fn read_text(
 		return Err(CommonError::Invalid("path is a directory".into()).into());
 	}
 	if metadata.len() > MAX_TEXT_BYTES {
-		return Err(CommonError::Invalid("file is larger than 2 MiB and cannot be opened as text".into()).into());
+		return Err(CommonError::Invalid(TOO_LARGE.into()).into());
 	}
 	let bytes = fs::read(&path).await.map_err(io_err)?;
 	let content = String::from_utf8(bytes)
@@ -142,9 +147,12 @@ pub async fn read_text(
 	tag = "files",
 	params(("id" = i64, Path, description = "Instance id")),
 	request_body = WriteTextRequest,
-	responses((status = 204, description = "File written"), (status = 403, description = "Missing files.write"))
+	responses(
+		(status = 204, description = "File written"),
+		(status = 400, description = "Content larger than 2 MiB, the most the editor opens"),
+		(status = 403, description = "Missing files.write"),
+	)
 )]
-#[put("/content")]
 pub async fn write_text(
 	state: web::Data<AppState>,
 	user: AuthUser,
@@ -152,9 +160,13 @@ pub async fn write_text(
 	body: web::Json<WriteTextRequest>,
 ) -> ApiResult<HttpResponse> {
 	let root = authorize(&state, &user, *id, Permission::FILES_WRITE).await?;
+	if body.content.len() as u64 > MAX_TEXT_BYTES {
+		return Err(CommonError::Invalid(TOO_LARGE.into()).into());
+	}
 	let path = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &path)?;
 	fs::write(&path, body.content.as_bytes()).await.map_err(io_err)?;
+	record_change(&state, &user, *id, Action::FilesWrite, &body.path, "");
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -177,6 +189,7 @@ pub async fn make_dir(
 	let path = resolve(&root, &body.path).await?;
 	ensure_not_root(&root, &path)?;
 	fs::create_dir(&path).await.map_err(io_err)?;
+	record_change(&state, &user, *id, Action::FilesMkdir, &body.path, "");
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -204,6 +217,7 @@ pub async fn rename_entry(
 		return Err(CommonError::Conflict("target already exists".into()).into());
 	}
 	fs::rename(&from, &to).await.map_err(io_err)?;
+	record_change(&state, &user, *id, Action::FilesRename, &body.to, &format!("From {}", display_path(&body.from)));
 	Ok(HttpResponse::NoContent().finish())
 }
 
@@ -237,5 +251,19 @@ pub async fn delete_entries(
 			fs::remove_file(path).await.map_err(io_err)?;
 		}
 	}
+	let deleted: Vec<String> = body.paths.iter().map(|path| display_path(path)).collect();
+	state.activity.record(NewActivity::new(*id, user.actor(), Action::FilesDelete).target(deleted.join(", ")));
 	Ok(web::Json(DeleteResult { deleted: targets.len() }))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_largest_editable_file_fits_in_a_save_request() {
+		let content = "\u{1}".repeat(MAX_TEXT_BYTES as usize);
+		let body = serde_json::to_vec(&serde_json::json!({ "path": "a/b/config.txt", "content": content })).unwrap();
+		assert!(body.len() <= WRITE_TEXT_BODY_LIMIT);
+	}
 }

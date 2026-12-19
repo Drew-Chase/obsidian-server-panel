@@ -15,12 +15,14 @@ use crate::chunks::{ChunkStore, dir_size};
 use crate::manifest;
 use crate::model::{BackupPolicy, PruneReport, RetentionPolicy, SnapshotInfo, StoreStats, TreeEntry};
 use crate::safe_restore::{self, Files, SAFETY_LABEL};
-use crate::{index, relocate, restore, retention, snapshot};
+use crate::{archive, index, relocate, restore, retention, snapshot};
 
-const CHUNKS_DIR: &str = "chunks";
-const SNAPSHOTS_DIR: &str = "snapshots";
+mod archived;
+
+pub(crate) const CHUNKS_DIR: &str = "chunks";
+pub(crate) const SNAPSHOTS_DIR: &str = "snapshots";
 const SAFETY_SNAPSHOTS_KEPT: usize = 3;
-const SNAPSHOT_STAMP: &str = "%Y%m%d%H%M%S";
+pub(crate) const SNAPSHOT_STAMP: &str = "%Y%m%d%H%M%S";
 
 #[derive(Clone)]
 pub struct BackupStore {
@@ -31,6 +33,7 @@ pub struct BackupStore {
 	db: Db,
 	locks: Arc<Mutex<HashMap<InstanceId, Locks>>>,
 	damaged: Arc<Mutex<HashMap<InstanceId, Vec<SnapshotInfo>>>>,
+	archives: Arc<Mutex<HashMap<String, Arc<RwLock<()>>>>>,
 }
 
 #[derive(Clone, Default)]
@@ -66,6 +69,7 @@ impl BackupStore {
 			db,
 			locks: Arc::default(),
 			damaged: Arc::default(),
+			archives: Arc::default(),
 		};
 		store.reconcile(&root).await?;
 		Ok(store)
@@ -73,6 +77,13 @@ impl BackupStore {
 
 	pub async fn exclusive(&self, instance: InstanceId) -> OwnedMutexGuard<()> {
 		self.locks(instance).operations.lock_owned().await
+	}
+
+	pub fn try_exclusive(&self, instance: InstanceId) -> Result<OwnedMutexGuard<()>> {
+		self.locks(instance)
+			.operations
+			.try_lock_owned()
+			.map_err(|_| CommonError::Conflict("a backup or restore of this server is running".into()))
 	}
 
 	pub async fn snapshot(
@@ -334,6 +345,9 @@ impl BackupStore {
 	}
 
 	async fn reconcile(&self, root: &Path) -> Result<()> {
+		let live = index::live_instances(self.db.pool()).await?;
+		let adopting = root.to_path_buf();
+		blocking(move || archive::adopt_orphans(&adopting, &live)).await?;
 		let indexed = index::indexed_ids(self.db.pool()).await?;
 		let scanned = root.to_path_buf();
 		let on_disk = blocking(move || disk_snapshots(&scanned)).await?;
@@ -421,7 +435,7 @@ fn new_snapshot_id() -> String {
 	format!("{}-{:08x}", now.format(SNAPSHOT_STAMP), now.timestamp_subsec_nanos())
 }
 
-fn damaged_info(id: String) -> SnapshotInfo {
+pub(crate) fn damaged_info(id: String) -> SnapshotInfo {
 	let created_at = id
 		.split('-')
 		.next()

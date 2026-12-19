@@ -1,7 +1,18 @@
 import { useMemo, useState } from "react";
-import { hasPermission, useInstance, usePlayerAction, usePlayers, type Player } from "../../../api/instances";
+import {
+  hasPermission,
+  useInstance,
+  useIpBanAction,
+  useIpBans,
+  usePlayerAction,
+  usePlayers,
+  type BanOptions,
+  type Player,
+} from "../../../api/instances";
 import { useInstanceId } from "../../../components/instance/useInstanceId";
 import { AddPlayerForm } from "../../../components/instance/players/AddPlayerForm";
+import { BanDialog } from "../../../components/instance/players/BanDialog";
+import { IpBansPanel } from "../../../components/instance/players/IpBansPanel";
 import { PlayerRow } from "../../../components/instance/players/PlayerRow";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Panel } from "../../../components/ui/Panel";
@@ -10,13 +21,18 @@ function byOnlineThenName(a: Player, b: Player): number {
   return Number(b.online) - Number(a.online) || a.name.localeCompare(b.name);
 }
 
+type BanTarget = { kind: "player"; name: string } | { kind: "ip"; ip: string };
+
 export function PlayersPanels() {
   const id = useInstanceId();
   const players = usePlayers(id);
   const action = usePlayerAction(id);
   const instance = useInstance(id);
   const canManage = instance.data ? hasPermission(instance.data, "players.manage") : false;
+  const ipBans = useIpBans(id, canManage);
+  const ipAction = useIpBanAction(id);
   const [search, setSearch] = useState("");
+  const [banTarget, setBanTarget] = useState<BanTarget | null>(null);
 
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -24,6 +40,15 @@ export function PlayersPanels() {
   }, [players.data, search]);
 
   const error = players.error ?? action.error;
+
+  const confirmBan = async (options: BanOptions) => {
+    if (!banTarget) return;
+    if (banTarget.kind === "player") {
+      await action.mutateAsync({ name: banTarget.name, action: "ban", ...options });
+    } else {
+      await ipAction.mutateAsync({ ip: banTarget.ip, ...options });
+    }
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-5">
@@ -58,17 +83,42 @@ export function PlayersPanels() {
               player={player}
               disabled={!canManage || action.isPending}
               onAction={(next) => action.mutate({ name: player.name, action: next })}
+              onBan={() => setBanTarget({ kind: "player", name: player.name })}
             />
           ))}
         </div>
       </Panel>
       {canManage && (
-        <Panel title="Add player">
-          <AddPlayerForm disabled={action.isPending} onAction={(name, next) => action.mutate({ name, action: next })} />
-          <p className="mt-4 text-xs text-ink-3">
-            Changes apply immediately while the server runs, and edit the JSON lists while it is stopped.
-          </p>
-        </Panel>
+        <>
+          <Panel title="Add player">
+            <AddPlayerForm
+              instanceId={id}
+              disabled={action.isPending}
+              onAction={(name, next) => action.mutate({ name, action: next })}
+              onBan={(name) => setBanTarget({ kind: "player", name })}
+            />
+            <p className="mt-4 text-xs text-ink-3">
+              Names are checked against Mojang, so players who never joined can be added while the server is stopped. A server
+              with online-mode off uses offline UUIDs, which depend on the exact capitalisation, unless it sits behind an
+              online-mode BungeeCord or Velocity proxy, which forwards Mojang UUIDs.
+            </p>
+          </Panel>
+          <IpBansPanel
+            bans={ipBans.data ?? []}
+            busy={ipAction.isPending}
+            error={ipBans.error ?? ipAction.error}
+            onBan={(ip) => setBanTarget({ kind: "ip", ip })}
+            onPardon={(ip) => ipAction.mutate({ ip, pardon: true })}
+          />
+        </>
+      )}
+      {banTarget && (
+        <BanDialog
+          title={banTarget.kind === "player" ? "Ban player" : "Ban IP address"}
+          subject={banTarget.kind === "player" ? banTarget.name : banTarget.ip}
+          onConfirm={confirmBan}
+          onClose={() => setBanTarget(null)}
+        />
       )}
     </div>
   );

@@ -135,7 +135,7 @@ fn parse_yaml(text: &str) -> Result<YamlFile> {
 		.map_err(|error| CommonError::Invalid(format!("config is not valid YAML: {error}")))
 }
 
-fn yaml_scalar(text: &str, path: &[&str]) -> Result<Option<String>> {
+pub fn yaml_scalar(text: &str, path: &[&str]) -> Result<Option<String>> {
 	let file = parse_yaml(text)?;
 	let Some(document) = file.document() else { return Ok(None) };
 	let Some(mut node) = document.get(path[0]) else { return Ok(None) };

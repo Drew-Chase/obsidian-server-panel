@@ -32,10 +32,10 @@ pub(crate) fn now() -> i64 {
 	chrono::Utc::now().timestamp()
 }
 
-pub(crate) async fn save_prepared(cache: &Path, id: &str, server: &PreparedServer, archive: &[u8]) -> Result<()> {
+/// The archive is downloaded straight to [`archive_path`] first.
+pub(crate) async fn save_prepared(cache: &Path, id: &str, server: &PreparedServer) -> Result<()> {
 	let dir = folder(cache, id)?;
 	tokio::fs::create_dir_all(&dir).await?;
-	tokio::fs::write(dir.join(ARCHIVE), archive).await?;
 	tokio::fs::write(dir.join(META), serde_json::to_vec(server)?).await?;
 	Ok(())
 }

@@ -8,6 +8,7 @@ const GROUP_LABELS: Record<string, string> = {
   players: "Players",
   settings: "Settings",
   members: "Members",
+  activity: "Activity",
 };
 
 const ROLE_LABELS: Record<string, string> = {

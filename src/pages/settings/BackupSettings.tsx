@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { settingsKey, useChangeBackupsDir, useSettings, type SettingsView } from "../../api/settings";
 import { useCancelTask, useTaskById, wasCancelled, type TaskView } from "../../api/tasks";
 import { BackupMoveDialog } from "../../components/backups/BackupMoveDialog";
+import { DeletedServersPanel } from "../../components/backups/DeletedServersPanel";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { Panel } from "../../components/ui/Panel";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
@@ -14,7 +15,12 @@ export function BackupSettings() {
   const settings = useSettings();
   if (settings.isPending) return <div className="h-48 animate-shimmer rounded-panel bg-raised" />;
   if (settings.isError) return <p className="text-sm text-rose">{settings.error.message}</p>;
-  return <BackupLocationForm settings={settings.data} />;
+  return (
+    <div className="space-y-8">
+      <BackupLocationForm settings={settings.data} />
+      <DeletedServersPanel />
+    </div>
+  );
 }
 
 function BackupLocationForm({ settings }: { settings: SettingsView }) {

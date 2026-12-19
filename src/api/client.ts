@@ -8,6 +8,12 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | undefined;
+
+export function onUnauthorized(handler: () => void) {
+  unauthorizedHandler = handler;
+}
+
 export const BASE = "/api/v1";
 const CSRF_COOKIE = "obsidian_csrf";
 export const CSRF_HEADER = "X-CSRF-Token";
@@ -24,6 +30,11 @@ export function messageFrom(text: string, fallback: string): string {
   } catch {
     return fallback;
   }
+}
+
+export function responseError(path: string, status: number, text: string, statusText: string): ApiError {
+  if (status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
+  return new ApiError(status, messageFrom(text, statusText || `HTTP ${status}`));
 }
 
 function parseBody<T>(text: string): T {
@@ -43,7 +54,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  if (!res.ok) throw new ApiError(res.status, messageFrom(text, res.statusText || `HTTP ${res.status}`));
+  if (!res.ok) throw responseError(path, res.status, text, res.statusText);
   return parseBody<T>(text);
 }
 
@@ -75,7 +86,7 @@ export function upload<T>(
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(parseBody<T>(xhr.responseText));
       } else {
-        reject(new ApiError(xhr.status, messageFrom(xhr.responseText, xhr.statusText)));
+        reject(responseError(path, xhr.status, xhr.responseText, xhr.statusText));
       }
     };
     xhr.onerror = () => reject(new ApiError(0, "Network error"));

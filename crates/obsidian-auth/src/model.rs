@@ -27,6 +27,9 @@ pub struct UserProfile {
 	pub id: i64,
 	pub username: String,
 	pub email: Option<String>,
+	pub email_verified: bool,
+	/// An address waiting for its emailed code; `email` changes once it is confirmed.
+	pub pending_email: Option<String>,
 	pub is_admin: bool,
 	pub instance_limit: i64,
 	pub totp_enabled: bool,
@@ -141,4 +144,17 @@ pub struct TotpSetup {
 	pub secret: String,
 	pub otpauth_url: String,
 	pub qr_svg: String,
+}
+
+/// A duplicate username or email that the unique-account migration had to change.
+#[derive(Debug, Clone, FromRow)]
+pub struct AccountConflict {
+	pub id: i64,
+	pub user_id: i64,
+	pub kept_by: Option<i64>,
+	/// `username` or `email`.
+	pub field: String,
+	pub previous: String,
+	/// The new username; `None` when the email address was removed.
+	pub replacement: Option<String>,
 }

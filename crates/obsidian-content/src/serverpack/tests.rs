@@ -92,7 +92,7 @@ fn server_pack_extraction_strips_the_root_and_skips_loader_artifacts() {
 		("ServerPack/server.jar", b"server"),
 	]);
 	let dir = tempfile::tempdir().unwrap();
-	let written = archive::extract_server_pack(&bytes, dir.path()).unwrap();
+	let written = archive::extract_server_pack(Cursor::new(bytes), dir.path(), None).unwrap();
 	assert_eq!(written, vec!["mods/a.jar".to_owned(), "config/c.toml".to_owned()]);
 	assert!(dir.path().join("mods/a.jar").is_file());
 	assert!(!dir.path().join("libraries").exists());
@@ -107,7 +107,7 @@ fn overrides_respect_the_folder_filter() {
 		("overrides/options.txt", b"z"),
 	]);
 	let dir = tempfile::tempdir().unwrap();
-	archive::extract_prefixes_where(&bytes, &["overrides/".to_owned()], dir.path(), |relative| {
+	archive::extract_prefixes_where(Cursor::new(bytes), &["overrides/".to_owned()], dir.path(), None, |relative| {
 		!relative.starts_with("resourcepacks")
 	})
 	.unwrap();
@@ -123,9 +123,24 @@ fn override_folders_list_only_folders_with_contents() {
 		("overrides/resourcepacks/pack.zip", b"y"),
 		("overrides/options.txt", b"z"),
 	]);
-	let folders: Vec<String> = archive::override_folders(&bytes, &["overrides/".to_owned()])
+	let folders: Vec<String> = archive::override_folders(Cursor::new(bytes), &["overrides/".to_owned()])
 		.unwrap()
 		.into_iter()
 		.collect();
 	assert_eq!(folders, vec!["config".to_owned(), "resourcepacks".to_owned()]);
+}
+
+#[test]
+fn server_pack_root_is_stripped_when_the_zip_lists_its_folders() {
+	let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+	let options = SimpleFileOptions::default();
+	writer.add_directory("ServerPack/", options).unwrap();
+	writer.add_directory("ServerPack/mods/", options).unwrap();
+	writer.start_file("ServerPack/mods/a.jar", options).unwrap();
+	writer.write_all(b"jar").unwrap();
+	let bytes = writer.finish().unwrap().into_inner();
+	let dir = tempfile::tempdir().unwrap();
+	let written = archive::extract_server_pack(Cursor::new(bytes), dir.path(), None).unwrap();
+	assert_eq!(written, vec!["mods/a.jar".to_owned()]);
+	assert!(dir.path().join("mods/a.jar").is_file());
 }

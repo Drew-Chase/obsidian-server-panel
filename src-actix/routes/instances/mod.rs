@@ -32,5 +32,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 		.service(upnp::upnp_status)
 		.service(launch::launch_preview)
 		.service(players::list_players)
+		.service(players::player_lookup)
+		.service(players::list_ip_bans)
+		.service(players::ban_ip)
+		.service(players::pardon_ip)
 		.service(players::player_action);
 }

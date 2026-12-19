@@ -177,6 +177,20 @@ export interface InstalledContent {
   kind: ContentKind;
   enabled: boolean;
   instance_id: number;
+  pinned: boolean;
+  staged: StagedChange | null;
+  previous: PreviousVersion | null;
+}
+
+export interface StagedChange {
+  filename: string;
+  version_id: string | null;
+  revert: boolean;
+}
+
+export interface PreviousVersion {
+  filename: string;
+  version_id: string | null;
 }
 
 export interface MatchSummary {
@@ -188,6 +202,7 @@ export interface ContentUpdate {
   mod_id: number;
   filename: string;
   current_version_id: string;
+  current_version_number: string;
   latest: ProjectVersion;
 }
 

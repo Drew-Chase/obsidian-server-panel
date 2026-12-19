@@ -1,10 +1,11 @@
 use chrono::{DateTime, Utc};
+use obsidian_common::{InstanceId, UserId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 pub(crate) const PROGRESS_STEP: usize = 32;
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SnapshotInfo {
 	pub id: String,
 	pub label: String,
@@ -12,6 +13,7 @@ pub struct SnapshotInfo {
 	pub size_bytes: u64,
 	pub created_at: DateTime<Utc>,
 	/// The manifest on disk cannot be read, so the snapshot can only be deleted.
+	#[serde(default)]
 	pub damaged: bool,
 }
 
@@ -63,4 +65,32 @@ pub struct StoreStats {
 	pub total_bytes: u64,
 	pub stored_bytes: u64,
 	pub dedup_ratio: f64,
+}
+
+/// What a deleted server was, saved next to its kept backups so they can become a new server.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ServerRecord {
+	pub name: String,
+	pub owner_id: Option<UserId>,
+	pub loader: Option<String>,
+	pub mc_version: Option<String>,
+	pub loader_version: Option<String>,
+	pub imported: bool,
+	pub memory_min_mb: Option<u32>,
+	pub memory_max_mb: Option<u32>,
+	pub jvm_args: Option<String>,
+	pub minecraft_args: Option<String>,
+}
+
+/// The backups a deleted server left behind.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ArchivedServer {
+	pub key: String,
+	pub instance_id: InstanceId,
+	pub deleted_at: DateTime<Utc>,
+	/// Missing for servers deleted before the panel kept this record.
+	pub server: Option<ServerRecord>,
+	pub snapshots: Vec<SnapshotInfo>,
+	pub stored_bytes: u64,
 }

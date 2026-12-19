@@ -267,6 +267,9 @@ mod tests {
 			kind: Kind::Mod,
 			enabled: true,
 			instance_id: 1,
+			pinned: false,
+			staged: None,
+			previous: None,
 		}
 	}
 

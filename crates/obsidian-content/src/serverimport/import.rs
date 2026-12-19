@@ -39,11 +39,7 @@ impl ContentManager {
 
 	pub async fn analyze_import(&self, owner: UserId, id: &str) -> Result<ImportAnalysis> {
 		let dir = draft_dir(&self.paths.cache_dir, id, owner).await?;
-		let bytes = Arc::new(read_zip(&dir).await?);
-		let draft = id.to_owned();
-		tokio::task::spawn_blocking(move || analyze_zip(&bytes, &draft))
-			.await
-			.map_err(|error| CommonError::Other(error.to_string()))?
+		analyze(uploaded_zip(&dir).await?, id).await
 	}
 
 	pub async fn discard_import(&self, owner: UserId, id: &str) -> Result<()> {
@@ -80,14 +76,8 @@ impl ContentManager {
 	) -> Result<Value> {
 		task.progress(0.02, "Reading the server zip");
 		let dir = draft_dir(&self.paths.cache_dir, id, owner).await?;
-		let bytes = Arc::new(read_zip(&dir).await?);
-		let draft = id.to_owned();
-		let analysis = {
-			let bytes = Arc::clone(&bytes);
-			tokio::task::spawn_blocking(move || analyze_zip(&bytes, &draft))
-				.await
-				.map_err(|error| CommonError::Other(error.to_string()))??
-		};
+		let zip = uploaded_zip(&dir).await?;
+		let analysis = analyze(zip.clone(), id).await?;
 		let name = text_or(request.name.as_deref(), analysis.name.as_deref()).unwrap_or_else(|| "Imported server".to_owned());
 		let mc_version = text_or(request.mc_version.as_deref(), analysis.mc_version.as_deref())
 			.ok_or_else(|| CommonError::Conflict("choose the Minecraft version for this server".into()))?;
@@ -137,9 +127,8 @@ impl ContentManager {
 		}
 		task.progress(0.2, "Extracting server files");
 		let target = directory.clone();
-		task.shield(tokio::task::spawn_blocking(move || archive::extract_all(&bytes, &target)))
-			.await
-			.map_err(|error| CommonError::Other(error.to_string()))??;
+		archive::on_task(task, 0.2, 0.3, move |progress| archive::extract_all(archive::file_reader(&zip)?, &target, Some(progress)))
+			.await?;
 		if let Some(args) = &launch {
 			obsidian_loaders::import::write_launch_override(&directory, args).await?;
 		}
@@ -175,8 +164,15 @@ fn text_or(first: Option<&str>, second: Option<&str>) -> Option<String> {
 		.map(str::to_owned)
 }
 
-async fn read_zip(dir: &Path) -> Result<Vec<u8>> {
-	tokio::fs::read(zip_path(dir))
-		.await
-		.map_err(|_| CommonError::Conflict("upload the server zip first".into()))
+async fn uploaded_zip(dir: &Path) -> Result<PathBuf> {
+	let zip = zip_path(dir);
+	if !tokio::fs::try_exists(&zip).await? {
+		return Err(CommonError::Conflict("upload the server zip first".into()));
+	}
+	Ok(zip)
+}
+
+async fn analyze(zip: PathBuf, id: &str) -> Result<ImportAnalysis> {
+	let draft = id.to_owned();
+	archive::blocking(move || analyze_zip(archive::file_reader(&zip)?, &draft)).await
 }

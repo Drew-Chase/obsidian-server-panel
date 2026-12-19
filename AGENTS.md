@@ -216,18 +216,49 @@ Examples of what to record:
     them.
   - A missed one-off with `skip` becomes `expired` and disabled. Enabling a
     one-off whose date has passed is rejected.
+- **Backups of deleted servers:** `obsidian-backups/src/archive.rs`.
+  - Deleting a server keeps its backups by default (`?backups=delete` drops
+    them). They move to `<backups>/deleted/<id>-<time>/` with a
+    `server.json` record, so a new server never inherits them, and relocation
+    carries them along.
+  - Every boot and relocation sets aside instance folders whose server no
+    longer exists. Sets from before the record existed have no `server.json`,
+    so only admins see them and restoring asks for the type and version.
+  - `src-actix/deleted_recovery.rs` restores a snapshot into a new server and
+    runs the loader install only when the snapshot has no `launch.json`.
 - **Panel database copies:** `obsidian-db/src/copies.rs` keeps them in
   `data/database-copies/`, and `boot.rs` replaces a damaged database with the
   newest usable one. A restore is staged, then applied at the next start.
+- **Mail failures:** `src-actix/email.rs` returns `MailError`, whose message names the SMTP server and carries its reply, and the settings test shows it as a 424 (`ApiError::Upstream`). `MailError::is_setup` splits a mail setup that cannot work (unreachable, TLS, timeout, permanent auth refusal) from a refused message (4xx, quota, recipient). Only the first lets a new-IP login through `AuthService::login_without_email`, which behaves like a panel without SMTP and tells the user and admins; a refused message refuses the login, so a password holder cannot throttle the mail account to skip the code. A failed password reset email only notifies admins, because the requester must not learn whether the address exists. SMTP calls time out after 15 s.
 - **Access log:** `src-actix/lib.rs` excludes `/map/<kind>/t/` from
   `middleware::Logger`, because the map proxy's token sits in the path. Exclude
   any new route that carries a secret in its path the same way.
+- **Unique accounts:**
+  - Usernames and emails are unique regardless of case through `COLLATE NOCASE`
+    indexes (migration 0023). Look them up with `= ? COLLATE NOCASE`, or the
+    index is skipped and case variants miss.
+  - With SMTP set up, a new address waits in `email_verifications` until its
+    emailed code is confirmed (`obsidian-auth/src/service/email.rs`). Password
+    resets go only to confirmed addresses (`email_verified_at`). An entered
+    sign-in code confirms the address too.
+  - Duplicates the migration resolved are kept in `account_conflicts` and
+    reported once at boot (`announce_account_conflicts` in `src-actix/lib.rs`).
+- **Port allocation:** `obsidian-instances/src/ports/` and the
+  `port_allocations` table (primary key `port, protocol`) hold every port:
+  game, RCON and web map ports per server, plus the panel and SFTP listeners,
+  which `reserve_system_ports` records at boot and which win over a server on
+  the same port. A claim reads before it writes, so a transaction around one
+  starts with `BEGIN_WRITE` (`BEGIN IMMEDIATE`); a deferred one can fail with
+  `SQLITE_BUSY` on the lock upgrade. Map plugins write their own configs, so
+  `InstanceManager::maps` records map ports whenever it detects them and
+  reports a clash as `port_conflict`. Hand-picked and automatic ports are
+  bound once on the host before they are assigned.
 - **RCON and the tick probe:**
   - `obsidian-instances/src/rcon_config.rs` owns `enable-rcon`, `rcon.port`,
     `rcon.password`, `broadcast-rcon-to-ops` and `server-port`. It rewrites
     them before every launch, and the Properties PUT keeps the stored values.
   - RCON ports come from `obsidian_rcon::RCON_PORTS` (25600–25699).
-    `ports.rs` keeps game and map ports out of that range, and
+    `ports/` keeps game and map ports out of that range, and
     `UpnpManager::map` refuses it.
   - `rcon.password` is redacted on every read path: Properties, file read,
     download, zip, and backup download. SFTP refuses to read
@@ -280,10 +311,68 @@ Examples of what to record:
   backslashes of values saved before quoting existed.
   `POST /instances/{id}/launch-preview` feeds the General settings preview and
   never installs Java. `quotes.ts` mirrors the quote check in the browser.
+- **Players and bans:**
+  - `obsidian-instances/src/identity.rs` resolves a name for a stopped server: `usercache.json` first, then a
+    derived offline UUID when `online-mode=false` and no online-mode BungeeCord or Velocity forwarding is set in `spigot.yml`,
+    `config/paper-global.yml` or `paper.yml`, otherwise Mojang through `mojang.rs` (cached, and limited to 30
+    lookups a minute so the host IP stays under Mojang's limit). Offline UUIDs depend on the exact capitalisation.
+  - Vanilla has no timed bans and rewrites its ban lists from memory, so temporary bans live in the
+    `temporary_bans` table and a 30 s sweeper (`bans::spawn_sweeper`, started with the monitor) pardons them. A
+    stopped server also gets the native `expires` field. A crash within 30 s of the DB flush loses the expiry and
+    leaves the ban permanent.
+  - IP bans are `banned-ips.json` edits, or `ban-ip` and `pardon-ip` while running, under `/instances/{id}/ip-bans`.
+  - `tests/reattach.rs` fails in a checkout whose path makes the runner socket longer than 108 bytes, for example
+    a deep worktree.
+- **Content updates:** `crates/obsidian-content/src/manager/update/`.
+  - While a server is active (`ServerActivity`, set from `InstanceManager` in
+    `state.rs`), an update or undo is only staged. The new jar waits in
+    `<instance>/.obsidian/content/staged/<mod id>/`, and `src-actix/start_hook.rs`
+    applies it before every start. A stopped server takes it at once.
+  - Each applied update keeps the replaced jar in `.obsidian/content/previous/<mod
+    id>/` for one-click undo. Only one step back is kept.
+  - Pinned items and builds less stable than both the instance channel and the
+    installed build are skipped, and so are builds older than the installed
+    one. Explicit version switches and migration plans ignore pins.
+  - Migrations discard staged changes first, and `ContentRecord` carries the
+    pin, staged and previous columns so a rollback restores them.
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
+- **Past logs and sharing:** `obsidian-instances/src/logbook/` (not `logs/`, which `.gitignore` swallows) lists `logs/*` and `crash-reports/*.txt` plus `hs_err_pid*.log`. It reads `.gz` archives, and filters, searches and pages lines in one pass. Levels come from the header line, and stack trace lines inherit it. `crash.rs` holds the plain-language hint rules. `redact.rs` strips IPs, emails, secrets and user folders, and sharing to mclo.gs always runs it on the server. The upload route needs `confirmed: true`, so the UI shows the preview first. Add a redaction rule with a test in `redact.rs`. `instances-reattach` fails in worktrees whose path is long, because the runner socket path exceeds the 108-byte limit.
+- **Activity log:** the `obsidian-activity` crate, `state.activity` in Actix.
+  - Every mutating instance route records an entry after it succeeds:
+    `state.activity.record(NewActivity::new(id, user.actor(), Action::…))`.
+    The write runs in the background, so it never fails the action. Add one
+    to any new mutating route.
+  - `AuthUser::actor()` carries the source (panel or API token) and the
+    client IP. SFTP changes arrive through `SftpLogin::record`, with a file
+    write logged once when its handle closes. Scheduled steps are logged in
+    `ScheduleExecutor`, and servers made by a background task (modpack,
+    import) when the task finishes (`record_created_by_task`).
+  - Reading needs `activity.read`. Migration 0025 granted it to existing
+    moderator, admin and co-owner members. The panel-wide log is admin-only,
+    under Settings, Activity.
+  - Entries keep the server and user names, so they outlive deletion.
+    `activity_retention_days` (`OBSIDIAN_ACTIVITY_RETENTION_DAYS`, default
+    90) is pruned hourly.
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
+- **Archives and large downloads:**
+  - `obsidian_common::unpack` is the only extractor. `Unpacker` checks entry
+    count, total size and free disk (keeping `disk::DISK_RESERVE` free), writes
+    each entry beside its target and renames it in, and removes what it created
+    when dropped unfinished. Pass a `ByteProgress` to make it report and stop on
+    cancel; `obsidian-content`'s `archive::on_task` does that for creation tasks.
+  - Content downloads that can be large go through `http::download_to`
+    (streamed to a part file, checksummed, then renamed). `http::download` holds
+    the whole body in memory, so keep it for icons and single jars.
+  - File-manager extraction is the `file_extract` task. The editor's save route
+    has its own JSON limit (`WRITE_TEXT_BODY_LIMIT`), because escaping can make a
+    2 MiB file several times larger.
+- **Frontend and browser tests:**
+  - Unit tests are Vitest `src/**/*.test.ts` (`vitest.config.ts`, node environment). Keep them on pure modules.
+  - Browser tests are Playwright in `e2e/`. `e2e/support/panel.ts` starts the debug binary on a free port with a temp data dir, `OBSIDIAN_EMBEDDED_UI=1` (debug builds otherwise proxy to Vite on 3000) and a `JAVA_HOME` whose `bin/java` is a shell script that answers the version probe, prints `Done (`, and replies to `list`, `save-all` and `stop`. Inherited `OBSIDIAN_*` vars are dropped.
+  - `server.spec.ts` creates a server, which accepts the EULA, so it is skipped unless `MINECRAFT_EULA=true`. CI passes the repository variable. Never run it with that set unless Drew agrees.
+  - The console is `getByRole("log", { name: "Server console" })`; toasts are also `role="log"`.
 
 ---
 
@@ -356,6 +445,7 @@ Workspace crates in `crates/`:
 | `obsidian-rcon`       | Minecraft RCON client and reconnecting link, shared by the world map and the tick probe                                            |
 | `obsidian-sftp`       | Embedded SFTP server (`russh` + `russh-sftp`)                                                                                      |
 | `obsidian-migration`  | Server software migration: compatibility scan, guarded upgrade with optional backup, rollback                                      |
+| `obsidian-activity`   | Per-server activity log: who did what and when, filters, age-based pruning                                                       |
 
 Other folders in the monorepo are not part of the panel build:
 
@@ -818,7 +908,9 @@ Port those designs to HeroUI v3 tokens and Tailwind v4 in `src/css/index.css`.
 
 - **`.github/workflows/ci.yml`** (push / PR): `cargo clippy --workspace -- -D warnings`,
   `cargo test --workspace`, `pnpm tsc --noEmit`, and the frontend build, on
-  Linux, Windows, and macOS. It also runs `cargo audit` and `pnpm audit`.
+  Linux, Windows, and macOS. It also runs `cargo audit` and `pnpm audit`, the
+  Vitest unit tests (`pnpm test`), the 750-line limit (`just lines`), and the
+  Playwright browser tests (`pnpm run test:e2e`) on Linux.
   Exceptions live in `.cargo/audit.toml`, each with its reason.
 - **`.github/workflows/release.yml`** (on `v*` tags) builds and publishes:
   - **Windows:** x86_64 `.msi` installer (`cargo-wix`).

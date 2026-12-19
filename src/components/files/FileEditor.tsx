@@ -1,7 +1,7 @@
 import type { EditorProps } from "@monaco-editor/react";
 import { Icon } from "@iconify-icon/react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { downloadUrl, useTextFile } from "../../api/files";
+import { downloadUrl, MAX_TEXT_BYTES, useTextFile } from "../../api/files";
 import { Chip } from "../ui/Chip";
 import { EmptyState } from "../ui/EmptyState";
 import { GhostButton } from "../ui/GhostButton";
@@ -95,6 +95,10 @@ function EditorBody({ path, initial, line, ops, onClose, onDownload }: EditorBod
   const save = useCallback(async () => {
     if (!dirty || saving) return;
     const content = draft;
+    if (new TextEncoder().encode(content).length > MAX_TEXT_BYTES) {
+      setError("The editor saves files up to 2 MiB. Download this one, edit it on your computer and upload it again.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {

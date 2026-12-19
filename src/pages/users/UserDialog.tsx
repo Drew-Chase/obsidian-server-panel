@@ -118,7 +118,7 @@ function UserForm({ user, onClose }: { user: UserProfile | null; onClose: () => 
           value={email}
           onChange={setEmail}
           autoComplete="off"
-          description={user ? "Leave blank to remove the address." : "Optional."}
+          description={`${user ? "Leave blank to remove the address." : "Optional."} The user confirms a new address before it can receive password resets.`}
         />
         <FormField
           label="Instance limit"

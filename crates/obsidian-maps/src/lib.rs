@@ -8,7 +8,7 @@ use utoipa::ToSchema;
 
 pub use settings::{
 	ConfigEntry, EntryKind, MapSettings, MapSettingsUpdate, accept_download, apply_settings, port_path, read_download_accepted, read_settings,
-	scalar_entries, set_scalar_entry,
+	scalar_entries, set_scalar_entry, yaml_scalar,
 };
 
 const BLUEMAP_CORE_CONFIG: &str = "core.conf";
@@ -92,6 +92,8 @@ pub struct DetectedMap {
 	pub download_accepted: Option<bool>,
 	/// Set when the config exists but cannot be read; the settings then show the defaults.
 	pub error: Option<String>,
+	/// Set when another server or the panel already holds the map's port.
+	pub port_conflict: Option<String>,
 }
 
 pub async fn detect(server_dir: &Path) -> Result<Vec<DetectedMap>> {
@@ -121,6 +123,7 @@ pub async fn detect(server_dir: &Path) -> Result<Vec<DetectedMap>> {
 			editable: kind.editable(),
 			download_accepted,
 			error,
+			port_conflict: None,
 		});
 	}
 	Ok(maps)

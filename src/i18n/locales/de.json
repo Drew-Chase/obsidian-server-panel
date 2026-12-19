@@ -43,6 +43,14 @@
     "unreachableBody": "Die Obsidian-API hat nicht geantwortet. Prüfe, ob der Server läuft, und versuche es erneut.",
     "sessionErrorTitle": "Sitzung konnte nicht geladen werden"
   },
+  "errorPage": {
+    "title": "Etwas ist schiefgelaufen",
+    "body": "Diese Seite konnte nicht geladen werden. Meist hilft ein Neuladen.",
+    "staleTitle": "Obsidian wurde aktualisiert",
+    "staleBody": "Eine neuere Version des Panels ist verfügbar. Lade die Seite neu, um sie zu verwenden.",
+    "reload": "Neu laden",
+    "home": "Zum Dashboard"
+  },
   "setup": {
     "headline": "Obsidian einrichten",
     "subtitle": "Lege das Administratorkonto an. Alles hier lässt sich später in den Einstellungen ändern.",
@@ -63,7 +71,7 @@
     },
     "code": "Einrichtungscode",
     "codeHint": "Steht beim Start im Protokoll des Panels. Alternativ `obsidian setup-code` auf dem Server ausführen.",
-    "adminEmailHint": "Optional. Wird für Passwort-Resets und Anmeldecodes per E-Mail benötigt.",
+    "adminEmailHint": "Optional. Für Anmeldecodes per E-Mail und, sobald du sie unter Einstellungen, Konto bestätigt hast, für Passwort-Resets.",
     "smtpToggle": "Ausgehende E-Mail einrichten",
     "smtpToggleHint": "Aktiviert Passwort-Resets und Anmeldecodes per E-Mail. Du kannst das überspringen und später hinzufügen.",
     "smtpHost": "SMTP-Host",
@@ -81,8 +89,8 @@
   },
   "reset": {
     "requestHeadline": "Passwort zurücksetzen",
-    "requestSubtitle": "Gib die E-Mail-Adresse deines Kontos ein, dann senden wir dir einen Link.",
-    "requestSent": "Falls ein Konto zu dieser Adresse passt, ist ein Link unterwegs. Er läuft nach kurzer Zeit ab.",
+    "requestSubtitle": "Gib die bestätigte E-Mail-Adresse deines Kontos ein, dann senden wir dir einen Link.",
+    "requestSent": "Falls ein Konto diese Adresse bestätigt hat, ist ein Link unterwegs. Er läuft nach kurzer Zeit ab.",
     "send": "Link senden",
     "chooseHeadline": "Neues Passwort wählen",
     "chooseSubtitle": "Ein neues Passwort meldet dich überall ab.",
@@ -99,7 +107,7 @@
     "expiredBody": "Einladungen sind einmalig und laufen nach wenigen Tagen ab. Bitte einen Administrator um einen neuen Link.",
     "headline": "Dem Panel beitreten",
     "subtitle": "Erstelle dein Konto, um Server zu verwalten.",
-    "emailHint": "Optional. Für Passwort-Resets und Anmeldecodes.",
+    "emailHint": "Optional. Für Anmeldecodes und, sobald du sie unter Einstellungen, Konto bestätigt hast, für Passwort-Resets.",
     "create": "Konto erstellen"
   }
 }

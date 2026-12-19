@@ -4,11 +4,13 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use obsidian_auth::{ClientInfo, Permission, SftpLogin as Credentials};
 use obsidian_common::{CommonError, InstanceId, Result};
-use obsidian_sftp::{SftpAccess, SftpAuth, SftpInstance, SftpLogin};
+use obsidian_activity::{Action, Actor, NewActivity, Source};
+use obsidian_sftp::{FileChange, SftpAccess, SftpAuth, SftpInstance, SftpLogin};
 use sqlx::FromRow;
 use tracing::{debug, warn};
 
 use crate::email;
+use crate::routes::files::util::display_path;
 use crate::state::AppState;
 
 const CLIENT_NAME: &str = "SFTP";
@@ -47,8 +49,12 @@ impl PanelSftpAuth {
 #[async_trait]
 impl SftpAuth for PanelSftpAuth {
 	async fn authenticate(&self, username: &str, password: &str, peer: Option<SocketAddr>) -> Option<Arc<dyn SftpLogin>> {
-		match self.verify(username, password, peer?).await {
-			Ok(credentials) => Some(Arc::new(PanelSftpLogin { state: self.state.clone(), credentials })),
+		let peer = peer?;
+		match self.verify(username, password, peer).await {
+			Ok(credentials) => {
+				let ip = peer.ip().to_canonical().to_string();
+				Some(Arc::new(PanelSftpLogin { state: self.state.clone(), credentials, ip }))
+			}
 			Err(CommonError::Unauthorized(reason)) => {
 				debug!(reason, "sftp sign-in refused");
 				None
@@ -64,6 +70,7 @@ impl SftpAuth for PanelSftpAuth {
 struct PanelSftpLogin {
 	state: AppState,
 	credentials: Credentials,
+	ip: String,
 }
 
 impl PanelSftpLogin {
@@ -97,5 +104,18 @@ impl SftpLogin for PanelSftpLogin {
 			warn!(%error, "failed to load sftp instances");
 			SftpAccess::Unknown
 		})
+	}
+
+	fn record(&self, instance: InstanceId, change: FileChange) {
+		let user = &self.credentials.user;
+		let actor = Actor::user(user.id, user.username.clone(), Source::Sftp, Some(self.ip.clone()));
+		let (action, path, details) = match change {
+			FileChange::Written(path) => (Action::FilesWrite, path, String::new()),
+			FileChange::CreatedDir(path) => (Action::FilesMkdir, path, String::new()),
+			FileChange::Removed(path) => (Action::FilesDelete, path, String::new()),
+			FileChange::Renamed { from, to } => (Action::FilesRename, to, format!("From {}", display_path(&from))),
+		};
+		let entry = NewActivity::new(instance, actor, action).target(display_path(&path)).details(details);
+		self.state.activity.record(entry);
 	}
 }
