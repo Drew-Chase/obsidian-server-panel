@@ -237,14 +237,16 @@ impl BackupStore {
 
 	pub async fn delete(&self, instance: InstanceId, id: &str) -> Result<()> {
 		manifest::check_id(id)?;
-		if !self.is_damaged(instance, id) {
+		let damaged = self.is_damaged(instance, id);
+		if !damaged {
 			index::find(self.db.pool(), instance, id).await?;
 		}
 		let repo = self.repo(instance).await;
 		let owned = id.to_owned();
 		blocking(move || {
 			let _guard = write_guard(&repo.lock);
-			if manifest::is_locked(&repo.snapshots, &owned) {
+			// A damaged snapshot cannot be restored or unlocked, so its lock protects nothing.
+			if !damaged && manifest::is_locked(&repo.snapshots, &owned) {
 				return Err(CommonError::Conflict("this backup is locked. Unlock it before deleting it".into()));
 			}
 			manifest::remove(&repo.snapshots, &owned)?;

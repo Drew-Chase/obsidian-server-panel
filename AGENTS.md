@@ -249,7 +249,8 @@ Examples of what to record:
   - A lock is a `<id>.locked` file beside the manifest. It wins over
     `backup_snapshots.locked`, which `reconcile` resets from disk. Delete,
     retention, pre-restore pruning and limit cleanup all skip locked snapshots.
-    Discarding a deleted server's backups ignores locks.
+    Discarding a deleted server's backups ignores locks, and so does deleting a
+    damaged snapshot, which cannot be unlocked.
   - Limits are per server (`backup_limits`) and per owner
     (`user_backup_limits`, summed over every server they own). The count leaves
     out pre-restore snapshots, and the size is stored bytes after dedup.

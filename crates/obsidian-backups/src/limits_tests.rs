@@ -148,7 +148,25 @@ async fn owner_limits_cover_every_server_they_own() -> Result<()> {
 	let quota = f.store.user_quota(1).await?;
 	assert_eq!(quota.limits.max_count, Some(1));
 	assert_eq!(quota.usage.count, 1);
-	assert_eq!(f.store.quota(2).await?.owner_usage.count, 1);
+	assert_eq!(f.store.quota(2).await?.owner_usage.map(|usage| usage.count), Some(1));
 	assert!(f.store.user_quota(99).await.is_err());
+	Ok(())
+}
+
+#[tokio::test]
+async fn a_damaged_locked_backup_can_still_be_deleted() -> Result<()> {
+	let f = fixture(&[1]).await?;
+	world(&f.source, "a", 2000);
+	let id = f.backup(1, "manual", OverLimit::Refuse).await?;
+	f.store.set_locked(1, &id, true).await?;
+	sqlx::query("DELETE FROM backup_snapshots").execute(f.db.pool()).await?;
+	let snapshots = f.paths.backups_dir.join("1").join("snapshots");
+	fs::write(snapshots.join(format!("{id}.json")), b"{ truncated")?;
+
+	let reopened = BackupStore::open(&f.paths.backups_dir, f.db.clone()).await?;
+	assert!(reopened.list(1).await?.iter().any(|snapshot| snapshot.id == id && snapshot.damaged));
+	reopened.delete(1, &id).await?;
+	assert!(reopened.list(1).await?.is_empty());
+	assert!(!snapshots.join(format!("{id}.locked")).exists());
 	Ok(())
 }
