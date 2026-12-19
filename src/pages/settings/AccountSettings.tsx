@@ -1,6 +1,7 @@
 import { Icon } from "@iconify-icon/react";
 import { useNavigate } from "react-router";
 import { useLogout } from "../../api/auth";
+import { usePasskeySupport } from "../../api/passkeys";
 import { useCurrentUser } from "../../api/session";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { GhostButton } from "../../components/ui/GhostButton";
@@ -9,6 +10,7 @@ import { ApiTokensPanel } from "../account/ApiTokensPanel";
 import { SshKeysPanel } from "../account/SshKeysPanel";
 import { EmailPanel } from "../account/EmailPanel";
 import { PasswordPanel } from "../account/PasswordPanel";
+import { PasskeysPanel } from "../account/PasskeysPanel";
 import { SecurityEventsPanel } from "../account/SecurityEventsPanel";
 import { SessionsPanel } from "../account/SessionsPanel";
 import { TotpPanel } from "../account/TotpPanel";
@@ -18,6 +20,7 @@ export function AccountSettings() {
   const me = useCurrentUser();
   const logout = useLogout();
   const navigate = useNavigate();
+  const passkeys = usePasskeySupport();
 
   if (me.isPending) return <div className="h-64 animate-shimmer rounded-panel bg-raised" />;
   if (me.isError) {
@@ -52,6 +55,11 @@ export function AccountSettings() {
         <Panel title="Trusted addresses">
           <TrustedIpsPanel />
         </Panel>
+        {passkeys.blocker !== "insecure" && (
+          <Panel title="Passkeys" className="md:col-span-2">
+            <PasskeysPanel blocker={passkeys.blocker} origin={passkeys.origin} />
+          </Panel>
+        )}
         <Panel title="Signed-in sessions" className="md:col-span-2">
           <SessionsPanel />
         </Panel>

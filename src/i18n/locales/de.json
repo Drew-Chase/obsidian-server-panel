@@ -25,7 +25,10 @@
     "authCode": "Authentifizierungscode",
     "emailCode": "E-Mail-Code",
     "authCodePlaceholder": "123456 oder Wiederherstellungscode",
-    "emailCodePlaceholder": "123456"
+    "emailCodePlaceholder": "123456",
+    "or": "oder",
+    "passkey": "Mit einem Passkey anmelden",
+    "passkeyCancelled": "Die Passkey-Abfrage wurde abgebrochen oder ist abgelaufen."
   },
   "common": {
     "username": "Benutzername",

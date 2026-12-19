@@ -1,8 +1,11 @@
+import { Icon } from "@iconify-icon/react";
+import { WebAuthnError } from "@simplewebauthn/browser";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useLogin, type LoginBody } from "../../api/auth";
 import { ApiError } from "../../api/client";
+import { usePasskeySignIn, usePasskeySupport } from "../../api/passkeys";
 import { useHealth } from "../../api/session";
 import { AuthCard } from "../../components/ui/AuthCard";
 import { GhostButton } from "../../components/ui/GhostButton";
@@ -18,6 +21,8 @@ export function LoginPage() {
   const from = (location.state as { from?: string } | null)?.from ?? "/";
   const { data: health } = useHealth();
   const login = useLogin();
+  const passkey = usePasskeySignIn();
+  const passkeys = usePasskeySupport();
   const [step, setStep] = useState<Step>("credentials");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -41,6 +46,20 @@ export function LoginPage() {
       setCode("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t("auth.unreachable"));
+    }
+  };
+
+  const signInWithPasskey = async () => {
+    setError(null);
+    try {
+      const result = await passkey.mutateAsync();
+      if (result.status === "authenticated") navigate(from, { replace: true });
+    } catch (err) {
+      if (err instanceof WebAuthnError) {
+        setError(err.name === "NotAllowedError" ? t("login.passkeyCancelled") : err.message);
+      } else {
+        setError(err instanceof ApiError ? err.message : t("auth.unreachable"));
+      }
     }
   };
 
@@ -121,10 +140,28 @@ export function LoginPage() {
               {t("auth.back")}
             </GhostButton>
           )}
-          <PrimaryButton type="submit" className="h-11 flex-1" isPending={login.isPending}>
+          <PrimaryButton type="submit" className="h-11 flex-1" isPending={login.isPending} isDisabled={passkey.isPending}>
             {verifying ? t("auth.verify") : t("auth.signIn")}
           </PrimaryButton>
         </div>
+        {!verifying && !passkeys.blocker && (
+          <>
+            <div className="flex items-center gap-3 font-mono text-[11px] text-ink-4 uppercase">
+              <span className="h-px flex-1 bg-line" />
+              {t("login.or")}
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            <GhostButton
+              className="h-11 w-full"
+              onPress={signInWithPasskey}
+              isPending={passkey.isPending}
+              isDisabled={login.isPending}
+            >
+              <Icon icon="lucide:key-round" width={16} height={16} />
+              {t("login.passkey")}
+            </GhostButton>
+          </>
+        )}
       </form>
     </AuthCard>
   );

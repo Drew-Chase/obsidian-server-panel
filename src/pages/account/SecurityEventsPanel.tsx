@@ -22,6 +22,8 @@ const LABELS: Record<string, string> = {
   api_token_revoked: "API token revoked",
   ssh_key_added: "SSH key added",
   ssh_key_removed: "SSH key removed",
+  passkey_added: "Passkey added",
+  passkey_removed: "Passkey removed",
   trusted_ip_revoked: "Trusted address removed",
   session_revoked: "Signed out a session",
   sessions_revoked: "Signed out every other session",

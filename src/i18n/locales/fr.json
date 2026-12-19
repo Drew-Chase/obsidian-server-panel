@@ -25,7 +25,10 @@
     "authCode": "Code d'authentification",
     "emailCode": "Code reçu par e-mail",
     "authCodePlaceholder": "123456 ou code de récupération",
-    "emailCodePlaceholder": "123456"
+    "emailCodePlaceholder": "123456",
+    "or": "ou",
+    "passkey": "Se connecter avec une clé d’accès",
+    "passkeyCancelled": "La demande de clé d’accès a été annulée ou a expiré."
   },
   "twoFactorSetup": {
     "headline": "Sécurisez votre <accent>compte</accent>",

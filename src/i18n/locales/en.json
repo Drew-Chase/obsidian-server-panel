@@ -25,7 +25,10 @@
     "authCode": "Authentication code",
     "emailCode": "Email code",
     "authCodePlaceholder": "123456 or recovery code",
-    "emailCodePlaceholder": "123456"
+    "emailCodePlaceholder": "123456",
+    "or": "or",
+    "passkey": "Sign in with a passkey",
+    "passkeyCancelled": "The passkey prompt was cancelled or timed out."
   },
   "common": {
     "username": "Username",

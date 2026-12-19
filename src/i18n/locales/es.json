@@ -25,7 +25,10 @@
     "authCode": "Código de autenticación",
     "emailCode": "Código del correo",
     "authCodePlaceholder": "123456 o código de recuperación",
-    "emailCodePlaceholder": "123456"
+    "emailCodePlaceholder": "123456",
+    "or": "o",
+    "passkey": "Iniciar sesión con una llave de acceso",
+    "passkeyCancelled": "La solicitud de llave de acceso se canceló o caducó."
   },
   "common": {
     "username": "Usuario",

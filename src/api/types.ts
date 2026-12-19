@@ -4,6 +4,8 @@ export interface Health {
   setup_required: boolean;
   build: string;
   smtp_enabled: boolean;
+  /** The page origin passkeys work on; `null` while the public URL is not HTTPS on a domain name. */
+  passkey_origin: string | null;
   running_instances: number;
   sftp_port: number | null;
   sftp_running: boolean;
