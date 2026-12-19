@@ -2,6 +2,7 @@ mod boot;
 mod copies;
 mod db;
 mod retention;
+pub mod slugs;
 
 pub use boot::{Preparation, Recovery};
 pub use copies::{Copies, CopyKind, DatabaseCopy};

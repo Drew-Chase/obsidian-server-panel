@@ -83,6 +83,7 @@ impl Db {
 			}
 		}
 		MIGRATOR.run(&pool).await.map_err(|error| migration_error(&error, &copies))?;
+		crate::slugs::backfill(&pool).await?;
 		if preparation.rewound {
 			sqlx::query("DELETE FROM sessions").execute(&pool).await?;
 		}
