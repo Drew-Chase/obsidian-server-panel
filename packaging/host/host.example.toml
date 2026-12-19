@@ -4,7 +4,7 @@
 #   OBSIDIAN_HOST_SERVICE_TOKEN   bearer token the billing system sends (32+ characters)
 #   CF_API_TOKEN                  Cloudflare token limited to Zone.DNS:Edit on the zone
 
-domain = "example.net"
+domain = "playobsidianservers.com"
 data_dir = "/var/lib/obsidian-host"
 tiers = "tiers.toml"
 # public_ipv4 = "203.0.113.10"   # set when the host sits behind NAT
@@ -38,7 +38,7 @@ drift_interval_secs = 900
 
 [tls]
 mode = "acme"
-acme_email = "ops@example.net"
+acme_email = "ops@playobsidianservers.com"
 # Setting this accepts the Let's Encrypt Subscriber Agreement.
 acme_terms_agreed = false
 renew_before_days = 30

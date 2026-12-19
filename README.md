@@ -868,7 +868,8 @@ Self-hosted panels need none of this.
 ### What to set up
 
 1. **A domain.** Panels live at `{account}.{domain}`. It can be a subdomain such
-   as `mc.example.com`. Set it as `domain` in `host.toml`.
+   as `mc.example.com`. Set it as `domain` in `host.toml`. The official
+   hosting uses `playobsidianservers.com`.
 2. **A Cloudflare zone** for that domain, and an API token limited to
    **Zone → DNS → Edit** on that one zone. The token goes in `CF_API_TOKEN` on
    the host, never in a file in the repository. Put the zone ID in
