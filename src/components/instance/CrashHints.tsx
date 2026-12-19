@@ -1,9 +1,12 @@
 import { Icon } from "@iconify-icon/react";
 import { useState } from "react";
 import type { InstanceStatus } from "../../api/instances";
+import { Link } from "react-router";
 import { GhostButton } from "../ui/GhostButton";
+import { useInstanceId } from "./useInstanceId";
 
 export function CrashHints({ status }: { status: InstanceStatus }) {
+  const id = useInstanceId();
   const hints = status.crash_hints ?? [];
   const key = hints.join("\n");
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -19,6 +22,10 @@ export function CrashHints({ status }: { status: InstanceStatus }) {
             <li key={index}>{hint}</li>
           ))}
         </ul>
+        <Link to={`/instances/${id}/console?view=logs`} className="inline-flex items-center gap-1.5 text-sm text-accent hover:underline">
+          <Icon icon="lucide:file-search" width={14} height={14} />
+          Open the logs and crash reports
+        </Link>
       </div>
       <GhostButton isIconOnly size="sm" aria-label="Dismiss crash hints" onPress={() => setDismissed(key)}>
         <Icon icon="lucide:x" width={14} height={14} />
