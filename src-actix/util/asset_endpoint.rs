@@ -9,6 +9,7 @@ use crate::DEBUG;
 
 static WWWROOT: Dir = include_dir!("target/wwwroot");
 const IMMUTABLE_MAX_AGE: u32 = 31_536_000;
+const PUBLIC_MAX_AGE: u32 = 86_400;
 const API_PREFIX: &str = "/api/";
 
 async fn index(req: HttpRequest) -> HttpResponse {
@@ -39,6 +40,16 @@ async fn asset(path: web::Path<String>) -> HttpResponse {
 		.body(file.contents())
 }
 
+async fn favicon() -> HttpResponse {
+	match WWWROOT.get_file("favicon.svg") {
+		Some(file) => HttpResponse::Ok()
+			.content_type("image/svg+xml")
+			.insert_header(CacheControl(vec![CacheDirective::Public, CacheDirective::MaxAge(PUBLIC_MAX_AGE)]))
+			.body(file.contents()),
+		None => HttpResponse::NotFound().finish(),
+	}
+}
+
 pub trait AssetsAppConfig {
 	fn configure_frontend_routes(self) -> Self;
 }
@@ -51,6 +62,8 @@ where
 		if DEBUG {
 			return self.configure_vite();
 		}
-		self.route("/assets/{file:.*}", web::get().to(asset)).default_service(web::route().to(index))
+		self.route("/assets/{file:.*}", web::get().to(asset))
+			.route("/favicon.svg", web::get().to(favicon))
+			.default_service(web::route().to(index))
 	}
 }
