@@ -28,6 +28,12 @@ pub enum Action {
 	#[serde(rename = "instance.template")]
 	#[strum(serialize = "instance.template")]
 	InstanceTemplate,
+	#[serde(rename = "instance.suspend")]
+	#[strum(serialize = "instance.suspend")]
+	InstanceSuspend,
+	#[serde(rename = "instance.unsuspend")]
+	#[strum(serialize = "instance.unsuspend")]
+	InstanceUnsuspend,
 	#[serde(rename = "power.start")]
 	#[strum(serialize = "power.start")]
 	PowerStart,

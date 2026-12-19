@@ -86,6 +86,10 @@ impl ActionExecutor for ScheduleExecutor {
 	async fn is_running(&self, instance_id: InstanceId) -> Result<bool> {
 		Ok(self.instances.status(instance_id).await?.state == RunState::Running)
 	}
+
+	async fn is_suspended(&self, instance_id: InstanceId) -> Result<bool> {
+		Ok(self.instances.suspension(instance_id).await?.is_some())
+	}
 }
 
 fn activity_for(action: &Action) -> Activity {

@@ -80,6 +80,11 @@ impl AppState {
 		let databases = Arc::new(DatabaseManager::new(db.clone(), secrets.clone(), paths.clone(), config.database_limit));
 		databases.sync_managed_host(config.database_host.as_deref()).await?;
 		let auth = Arc::new(AuthService::new(db.clone(), bus.clone(), secrets));
+		if let Some(token) = config.service_token.as_deref()
+			&& let Err(error) = auth.pin_service_token(token)
+		{
+			tracing::error!(%error, "the service token from the environment is ignored");
+		}
 		let backups_dir = match &config.backups_dir {
 			Some(dir) => paths.data_dir.join(dir),
 			None => BackupStore::saved_location(&db).await?.unwrap_or_else(|| paths.backups_dir.clone()),

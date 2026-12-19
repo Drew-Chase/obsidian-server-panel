@@ -70,6 +70,7 @@ impl InstanceManager {
 
 	pub async fn start(&self, id: InstanceId) -> Result<()> {
 		self.ensure_startable(id)?;
+		self.ensure_not_suspended(id).await?;
 		if !self.is_active_instance(id) && RunnerClient::connect(&self.paths, id).await.is_ok() {
 			return Err(CommonError::Conflict("the server is still stopping".into()));
 		}
@@ -83,7 +84,12 @@ impl InstanceManager {
 		self.ensure_game_port(id, instance.owner_id, instance.port).await?;
 		let ping_readiness = readiness::ping_proves_readiness(instance.loader) && ports::bindable(instance.port);
 		self.reserve(id, instance.port, ping_readiness)?;
-		if let Err(error) = self.ensure_startable(id) {
+		// Checked again once the server counts as active, so a suspension made meanwhile either refuses this start or halts it.
+		let startable = match self.ensure_startable(id) {
+			Ok(()) => self.ensure_not_suspended(id).await,
+			Err(error) => Err(error),
+		};
+		if let Err(error) = startable {
 			self.set_status(id, InstanceStatus::default());
 			return Err(error);
 		}
@@ -136,16 +142,21 @@ impl InstanceManager {
 	pub async fn stop_all(&self) {
 		let ids: Vec<InstanceId> =
 			self.live().iter().filter(|(_, live)| live::is_active(live.status.state)).map(|(id, _)| *id).collect();
-		let limit = Duration::from_secs(self.stop_timeout().await.unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)) + RESTART_GRACE;
 		futures_util::future::join_all(ids.into_iter().map(|id| async move {
-			if let Err(error) = self.stop(id).await {
-				tracing::warn!(%error, instance = id, "failed to stop server");
-			}
-			if self.wait_runner_exit(id, limit).await.is_err() {
-				tracing::warn!(instance = id, "server did not stop before shutdown");
+			if let Err(error) = self.halt(id).await {
+				tracing::warn!(%error, instance = id, "server did not stop before shutdown");
 			}
 		}))
 		.await;
+	}
+
+	/// Stops the server if it runs and waits until its runner has exited, cancelling any pending restart.
+	pub async fn halt(&self, id: InstanceId) -> Result<()> {
+		self.restarts.cancel(id);
+		let stopped = if self.is_active_instance(id) { self.request_stop(id).await } else { Ok(()) };
+		let limit = Duration::from_secs(self.stop_timeout().await.unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)) + RESTART_GRACE;
+		let exited = self.wait_runner_exit(id, limit).await;
+		stopped.and(exited)
 	}
 
 	pub async fn kill(&self, id: InstanceId) -> Result<()> {
@@ -201,9 +212,12 @@ impl InstanceManager {
 	}
 
 	pub async fn start_auto_start(&self) -> Result<()> {
-		let ids: Vec<InstanceId> = sqlx::query_scalar("SELECT id FROM instances WHERE auto_start = 1")
-			.fetch_all(self.db.pool())
-			.await?;
+		let ids: Vec<InstanceId> = sqlx::query_scalar(
+			"SELECT i.id FROM instances i JOIN users o ON o.id = i.owner_id \
+			 WHERE i.auto_start = 1 AND i.suspended_at IS NULL AND o.suspended_at IS NULL",
+		)
+		.fetch_all(self.db.pool())
+		.await?;
 		for id in ids {
 			if self.is_active_instance(id) {
 				continue;

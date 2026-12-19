@@ -442,3 +442,46 @@ async fn startup_keeps_overdue_and_interval_runs() -> Result<()> {
 	assert_eq!(scheduler.get(hourly.id).await?.next_run_at, hourly_next);
 	Ok(())
 }
+
+#[derive(Default)]
+struct Suspended(Recorder);
+
+#[async_trait]
+impl ActionExecutor for Suspended {
+	async fn execute(&self, instance: InstanceId, schedule: &str, step: &Step) -> Result<()> {
+		self.0.execute(instance, schedule, step).await
+	}
+
+	async fn is_running(&self, _instance: InstanceId) -> Result<bool> {
+		Ok(false)
+	}
+
+	async fn is_suspended(&self, _instance: InstanceId) -> Result<bool> {
+		Ok(true)
+	}
+}
+
+#[tokio::test]
+async fn suspended_servers_skip_their_schedules() -> Result<()> {
+	let dir = tempfile::tempdir()?;
+	let paths = Paths::new(dir.path())?;
+	let db = Db::open(&paths).await?;
+	sqlx::query("INSERT INTO users (username, password_hash) VALUES ('owner', 'hash')").execute(db.pool()).await?;
+	sqlx::query(
+		"INSERT INTO instances (id, owner_id, name, loader, mc_version, directory) \
+		 VALUES (1, 1, 'test', 'vanilla', '1.21.4', 'instances/1')",
+	)
+	.execute(db.pool())
+	.await?;
+	let executor = Arc::new(Suspended::default());
+	let scheduler = Arc::new(Scheduler::new(db, EventBus::new(), executor.clone(), Arc::new(Notices::default()), UTC));
+	let created = scheduler.create(1, schedule(Trigger::Interval { every: 1, unit: IntervalUnit::Hours })).await?;
+	scheduler.run_now(created.id).await?;
+	tokio::time::sleep(Duration::from_millis(300)).await;
+	let runs = scheduler.runs(created.id, 10).await?;
+	assert_eq!(runs.len(), 1);
+	assert_eq!(runs[0].status, RunStatus::Missed);
+	assert!(runs[0].message.contains("suspended"));
+	assert!(executor.0.0.lock().expect("recorder lock").is_empty());
+	Ok(())
+}

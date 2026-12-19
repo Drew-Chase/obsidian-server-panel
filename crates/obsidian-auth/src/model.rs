@@ -10,11 +10,11 @@ fn to_rfc3339(timestamp: i64) -> String {
 		.unwrap_or_default()
 }
 
-fn serialize_timestamp<S: Serializer>(timestamp: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn serialize_timestamp<S: Serializer>(timestamp: &i64, serializer: S) -> Result<S::Ok, S::Error> {
 	serializer.serialize_str(&to_rfc3339(*timestamp))
 }
 
-fn serialize_optional_timestamp<S: Serializer>(timestamp: &Option<i64>, serializer: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn serialize_optional_timestamp<S: Serializer>(timestamp: &Option<i64>, serializer: S) -> Result<S::Ok, S::Error> {
 	Serialize::serialize(&timestamp.map(to_rfc3339), serializer)
 }
 
@@ -43,6 +43,13 @@ pub struct UserProfile {
 	#[serde(serialize_with = "serialize_timestamp")]
 	#[schema(value_type = String)]
 	pub created_at: i64,
+	/// The id a billing system gave this account through the provisioning API.
+	pub external_id: Option<String>,
+	/// Set while the account is suspended: its servers stay stopped and it can only look.
+	#[serde(serialize_with = "serialize_optional_timestamp")]
+	#[schema(value_type = Option<String>)]
+	pub suspended_at: Option<i64>,
+	pub suspension_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, ToSchema)]

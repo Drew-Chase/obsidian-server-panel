@@ -35,6 +35,7 @@ mod saves;
 pub mod settings;
 mod software;
 mod store;
+mod suspension;
 mod usage;
 mod ticks;
 mod transfer;
@@ -60,4 +61,5 @@ pub use model::{
 	BanDetails, BanOptions, CreateInstance, Instance, InstanceStats, InstanceStatus, IpBan, Player, PlayerAction, PlayerLookup,
 	RunnerVersion, SoftwareState, UpdateInstance, UuidSource,
 };
+pub use suspension::{Suspension, SuspensionScope};
 pub use ticks::{MsptStat, TickSample, TickSource, TickStats, TickStatus};

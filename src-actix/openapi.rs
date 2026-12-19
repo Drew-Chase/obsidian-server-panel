@@ -643,8 +643,8 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 }
 
 fn document() -> utoipa::openapi::OpenApi {
-	#[cfg_attr(not(feature = "updater"), allow(unused_mut))]
 	let mut doc = ApiDoc::openapi();
+	doc.merge(crate::routes::provisioning::ProvisioningApi::openapi());
 	#[cfg(feature = "updater")]
 	doc.merge(crate::updater::UpdaterApi::openapi());
 	doc

@@ -5,12 +5,15 @@ mod events;
 mod invites;
 mod login;
 mod notifications;
+mod provisioning;
 mod recovery;
 mod revoke;
+mod service_tokens;
 mod settings;
 mod sessions;
 mod sftp;
 mod ssh_keys;
+mod suspension;
 mod token_auth;
 mod tokens;
 mod totp;
@@ -18,6 +21,8 @@ mod trusted;
 mod two_factor;
 mod users;
 mod validate;
+
+use std::sync::{Arc, RwLock};
 
 use obsidian_common::{CommonError, EventBus, InstanceId, Result, UserId};
 use obsidian_db::Db;
@@ -32,8 +37,11 @@ use revoke::Keep;
 
 pub use email::{EmailChange, EmailVerification};
 pub use login::LoginOutcome;
+pub use provisioning::{AccountSpec, Provisioned};
 pub use recovery::PasswordResetRequest;
+pub use service_tokens::{ENVIRONMENT_TOKEN_NAME, NewServiceToken, SERVICE_TOKEN_PREFIX, ServiceClient, ServiceTokenInfo};
 pub use sftp::{SftpCredential, SftpLogin};
+pub use suspension::suspension_reason;
 
 pub const SESSION_TTL_SECS: i64 = 30 * 24 * 60 * 60;
 const DEFAULT_INSTANCE_LIMIT: i64 = 5;
@@ -45,7 +53,7 @@ macro_rules! profile_select {
 			"SELECT id, username, email, email_verified_at IS NOT NULL AS email_verified, ",
 			"(SELECT v.email FROM email_verifications v WHERE v.user_id = users.id AND v.used_at IS NULL ",
 			"ORDER BY v.id DESC LIMIT 1) AS pending_email, ",
-			"is_admin, instance_limit, totp_enabled, totp_every_login, created_at, ",
+			"is_admin, instance_limit, totp_enabled, totp_every_login, created_at, external_id, suspended_at, suspension_reason, ",
 			crate::policy::policy_sql!(),
 			" AS two_factor_policy FROM users ",
 			$tail
@@ -59,11 +67,12 @@ pub struct AuthService {
 	db: Db,
 	bus: EventBus,
 	secrets: SecretBox,
+	environment_token: Arc<RwLock<Option<blake3::Hash>>>,
 }
 
 impl AuthService {
 	pub fn new(db: Db, bus: EventBus, secrets: SecretBox) -> Self {
-		Self { db, bus, secrets }
+		Self { db, bus, secrets, environment_token: Arc::default() }
 	}
 
 	fn pool(&self) -> &SqlitePool {
@@ -162,6 +171,8 @@ impl AuthService {
 	}
 
 	/// What `user` may do on `instance`, narrowed to the token's limits when the request used a limited API token.
+	/// While the server, its owner or `user` is suspended, members keep only [`Permission::SUSPENDED`]; administrators keep
+	/// everything, but a suspended server still cannot start.
 	pub async fn instance_permission(&self, user: &AuthUser, instance: InstanceId) -> Result<Permission> {
 		match &user.scope {
 			Some(scope) if !scope.reaches(instance) => Ok(Permission::empty()),
@@ -174,24 +185,22 @@ impl AuthService {
 		if is_admin {
 			return Ok(Permission::all());
 		}
-		let owner: Option<i64> = sqlx::query_scalar("SELECT owner_id FROM instances WHERE id = ?")
-			.bind(instance)
-			.fetch_optional(self.pool())
-			.await?;
-		match owner {
-			None => Err(CommonError::NotFound(format!("instance {instance}"))),
-			Some(owner) if owner == user_id => Ok(Permission::all()),
-			Some(_) => {
-				let bits: Option<i64> = sqlx::query_scalar(
-					"SELECT permissions FROM instance_members WHERE instance_id = ? AND user_id = ?",
-				)
-				.bind(instance)
-				.bind(user_id)
-				.fetch_optional(self.pool())
-				.await?;
-				Ok(Permission::from_bits_truncate(bits.unwrap_or(0) as u32))
-			}
-		}
+		let row: Option<(UserId, bool, Option<i64>)> = sqlx::query_as(
+			"SELECT i.owner_id, \
+			 i.suspended_at IS NOT NULL OR o.suspended_at IS NOT NULL OR EXISTS (SELECT 1 FROM users me WHERE me.id = ? AND me.suspended_at IS NOT NULL), \
+			 (SELECT m.permissions FROM instance_members m WHERE m.instance_id = i.id AND m.user_id = ?) \
+			 FROM instances i JOIN users o ON o.id = i.owner_id WHERE i.id = ?",
+		)
+		.bind(user_id)
+		.bind(user_id)
+		.bind(instance)
+		.fetch_optional(self.pool())
+		.await?;
+		let Some((owner, suspended, bits)) = row else {
+			return Err(CommonError::NotFound(format!("instance {instance}")));
+		};
+		let granted = if owner == user_id { Permission::all() } else { Permission::from_bits_truncate(bits.unwrap_or(0) as u32) };
+		Ok(if suspended { granted & Permission::SUSPENDED } else { granted })
 	}
 
 	/// Replaces a password from the CLI, signs the user out everywhere and revokes their API tokens.

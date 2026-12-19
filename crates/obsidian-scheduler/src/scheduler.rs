@@ -343,6 +343,17 @@ impl Scheduler {
 	}
 
 	async fn execute(&self, record: &ScheduleRecord, note: Option<String>) -> Option<RunStatus> {
+		match self.executor.is_suspended(record.instance_id).await {
+			Ok(false) => {}
+			Ok(true) => {
+				let message = "Skipped, because the server is suspended";
+				if let Err(error) = store::record_missed(self.pool(), record.id, message, Utc::now()).await {
+					tracing::error!(%error, schedule = record.id, "failed to record a skipped run");
+				}
+				return None;
+			}
+			Err(error) => tracing::warn!(%error, schedule = record.id, "could not check whether the server is suspended"),
+		}
 		let run = match store::start_run(self.pool(), record.id, Utc::now()).await {
 			Ok(run) => run,
 			Err(error) => {

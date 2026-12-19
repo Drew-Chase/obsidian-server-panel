@@ -48,6 +48,9 @@ pub async fn transfer_instance(
 	if instance.owner_id != user.id && !user.is_admin {
 		return Err(CommonError::Forbidden("only the owner can transfer this server".into()).into());
 	}
+	if !user.is_admin {
+		super::crud::ensure_not_suspended(&state, id).await?;
+	}
 	let keep_as = body
 		.keep_access_as
 		.as_deref()

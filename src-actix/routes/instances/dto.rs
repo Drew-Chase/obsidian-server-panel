@@ -1,4 +1,4 @@
-use obsidian_instances::{Instance, InstanceStatus, PowerAction};
+use obsidian_instances::{Instance, InstanceStatus, PowerAction, Suspension};
 use obsidian_net::UpnpStatus;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -9,6 +9,8 @@ pub struct InstanceView {
 	pub instance: Instance,
 	pub status: InstanceStatus,
 	pub permissions: Vec<&'static str>,
+	/// Set while the server, or its owner's account, is suspended. It can't start until the suspension is lifted.
+	pub suspension: Option<Suspension>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

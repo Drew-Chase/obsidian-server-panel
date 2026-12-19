@@ -32,10 +32,20 @@ impl AuthService {
 	}
 
 	pub async fn update_user(&self, actor: UserId, id: UserId, update: &UserUpdate) -> Result<UserProfile> {
+		let (username, profile) = self.apply_user_update(id, update).await?;
+		self.record_event(Some(actor), "user_updated", None, Some(&username)).await?;
+		Ok(profile)
+	}
+
+	/// Applies an update without recording who made it. Returns the username before the update and the new profile.
+	pub(crate) async fn apply_user_update(&self, id: UserId, update: &UserUpdate) -> Result<(String, UserProfile)> {
 		let current = self.profile(id).await?;
 		let is_admin = update.is_admin.unwrap_or(current.is_admin);
 		if current.is_admin && !is_admin {
 			self.ensure_other_admin(id).await?;
+		}
+		if is_admin && !current.is_admin && current.suspended_at.is_some() {
+			return Err(CommonError::Conflict("lift the suspension before making this account an administrator".into()));
 		}
 		let email = match &update.email {
 			Some(email) => validate::normalize_email(Some(email))?,
@@ -57,9 +67,7 @@ impl AuthService {
 		.execute(self.pool())
 		.await
 		.map_err(taken)?;
-		self.record_event(Some(actor), "user_updated", None, Some(&current.username))
-			.await?;
-		self.profile(id).await
+		Ok((current.username, self.profile(id).await?))
 	}
 
 	/// Admin-initiated reset. Signs the user out everywhere and revokes their API tokens.
@@ -82,6 +90,12 @@ impl AuthService {
 		if actor == id {
 			return Err(CommonError::Conflict("you cannot delete your own account".into()));
 		}
+		let username = self.remove_user(id).await?;
+		self.record_event(Some(actor), "user_deleted", None, Some(&username)).await
+	}
+
+	/// Deletes an account that owns no servers and is not the last administrator. Returns its username.
+	pub(crate) async fn remove_user(&self, id: UserId) -> Result<String> {
 		let owned: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM instances WHERE owner_id = ?")
 			.bind(id)
 			.fetch_one(self.pool())
@@ -99,8 +113,7 @@ impl AuthService {
 			.bind(id)
 			.execute(self.pool())
 			.await?;
-		self.record_event(Some(actor), "user_deleted", None, Some(&profile.username))
-			.await
+		Ok(profile.username)
 	}
 
 	async fn ensure_other_admin(&self, id: UserId) -> Result<()> {

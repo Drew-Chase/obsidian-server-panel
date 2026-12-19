@@ -400,11 +400,15 @@ impl InstanceManager {
 
 	pub async fn ensure_quota(&self, owner: UserId) -> Result<()> {
 		let pool = self.db.pool();
-		let (is_admin, limit): (bool, i64) = sqlx::query_as("SELECT is_admin, instance_limit FROM users WHERE id = ?")
-			.bind(owner)
-			.fetch_optional(pool)
-			.await?
-			.ok_or_else(|| CommonError::NotFound(format!("user {owner}")))?;
+		let (is_admin, limit, suspended): (bool, i64, bool) =
+			sqlx::query_as("SELECT is_admin, instance_limit, suspended_at IS NOT NULL FROM users WHERE id = ?")
+				.bind(owner)
+				.fetch_optional(pool)
+				.await?
+				.ok_or_else(|| CommonError::NotFound(format!("user {owner}")))?;
+		if suspended {
+			return Err(CommonError::Forbidden("your account is suspended, so it can't create servers".into()));
+		}
 		if is_admin {
 			return Ok(());
 		}

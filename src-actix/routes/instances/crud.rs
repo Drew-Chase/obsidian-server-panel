@@ -1,10 +1,10 @@
 use actix_web::{HttpResponse, delete, get, patch, post, web};
 use futures_util::future::try_join_all;
-use obsidian_activity::{Action, NewActivity};
+use obsidian_activity::{Action, Actor, NewActivity};
 use obsidian_auth::{AuthUser as User, Permission};
 use obsidian_backups::ServerRecord;
 use obsidian_common::{CommonError, InstanceId};
-use obsidian_instances::{CreateInstance, Instance, UpdateInstance};
+use obsidian_instances::{CreateInstance, Instance, Suspension, UpdateInstance};
 use serde::Deserialize;
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
@@ -26,13 +26,18 @@ async fn access(state: &AppState, user: &User, id: InstanceId, required: Permiss
 }
 
 async fn view(state: &AppState, instance: Instance, permissions: Permission) -> ApiResult<InstanceView> {
-	let status = state.instances.status(instance.id).await?;
-	Ok(InstanceView { instance, status, permissions: permissions.names() })
+	let suspension = state.instances.suspension(instance.id).await?;
+	view_with(state, instance, permissions, suspension).await
 }
 
-async fn view_for(state: &AppState, user: &User, instance: Instance) -> ApiResult<InstanceView> {
-	let permissions = state.auth.instance_permission(user, instance.id).await?;
-	view(state, instance, permissions).await
+async fn view_with(
+	state: &AppState,
+	instance: Instance,
+	permissions: Permission,
+	suspension: Option<Suspension>,
+) -> ApiResult<InstanceView> {
+	let status = state.instances.status(instance.id).await?;
+	Ok(InstanceView { instance, status, permissions: permissions.names(), suspension })
 }
 
 #[utoipa::path(
@@ -44,7 +49,15 @@ async fn view_for(state: &AppState, user: &User, instance: Instance) -> ApiResul
 #[get("/instances")]
 pub async fn list_instances(state: web::Data<AppState>, user: AuthUser) -> ApiResult<HttpResponse> {
 	let instances = state.instances.list_for(user.id).await?;
-	let mut views = try_join_all(instances.into_iter().map(|instance| view_for(&state, &user, instance))).await?;
+	let suspensions = state.instances.suspensions().await?;
+	let mut views = try_join_all(instances.into_iter().map(|instance| {
+		let suspension = suspensions.get(&instance.id).cloned();
+		async {
+			let permissions = state.auth.instance_permission(&user, instance.id).await?;
+			view_with(&state, instance, permissions, suspension).await
+		}
+	}))
+	.await?;
 	if user.is_limited() {
 		views.retain(|view| !view.permissions.is_empty());
 	}
@@ -157,14 +170,32 @@ pub async fn delete_instance(
 	if instance.owner_id != user.id && !user.is_admin {
 		return Err(ApiError::from(CommonError::Forbidden("only the owner can delete this server".into())));
 	}
+	if !user.is_admin {
+		ensure_not_suspended(&state, id).await?;
+	}
+	remove_server(&state, &instance, query.backups, user.actor()).await?;
+	Ok(HttpResponse::NoContent().finish())
+}
+
+/// Refuses owner actions on a suspended server, which only an administrator may still change.
+pub(crate) async fn ensure_not_suspended(state: &AppState, id: InstanceId) -> ApiResult<()> {
+	match state.instances.suspension(id).await? {
+		Some(_) => Err(CommonError::Forbidden("this server is suspended".into()).into()),
+		None => Ok(()),
+	}
+}
+
+/// Deletes a server, then keeps or removes its backups as asked.
+pub(crate) async fn remove_server(state: &AppState, instance: &Instance, backups: BackupsOnDelete, actor: Actor) -> ApiResult<()> {
+	let id = instance.id;
 	let _backups = state.backups.try_exclusive(id)?;
 	// Once the row is gone the server is deleted even if removing its files failed, so its backups are still handled.
 	let deleted = match state.instances.delete(id).await {
 		Err(error) if !matches!(state.instances.get(id).await, Err(CommonError::NotFound(_))) => return Err(error.into()),
 		deleted => deleted,
 	};
-	let outcome = match query.backups {
-		BackupsOnDelete::Keep => state.backups.keep_deleted(id, &server_record(&instance)).await.map(drop),
+	let outcome = match backups {
+		BackupsOnDelete::Keep => state.backups.keep_deleted(id, &server_record(instance)).await.map(drop),
 		BackupsOnDelete::Delete => state.backups.discard_deleted(id).await,
 	};
 	outcome.map_err(|error| {
@@ -172,8 +203,8 @@ pub async fn delete_instance(
 		CommonError::Other(format!("the server was deleted, but its backups could not be handled: {error}"))
 	})?;
 	deleted?;
-	state.activity.record(NewActivity::detached(instance.name, user.actor(), Action::InstanceDelete));
-	Ok(HttpResponse::NoContent().finish())
+	state.activity.record(NewActivity::detached(instance.name.clone(), actor, Action::InstanceDelete));
+	Ok(())
 }
 
 fn server_record(instance: &Instance) -> ServerRecord {

@@ -58,6 +58,9 @@ pub const PERMISSION_NAMES: [(&str, Permission); 24] = [
 ];
 
 impl Permission {
+	/// What members keep on a suspended server: enough to see it and why, nothing that runs it or touches its files.
+	pub const SUSPENDED: Self = Self::CONSOLE_READ.union(Self::ACTIVITY_READ);
+
 	pub fn by_name(name: &str) -> Option<Self> {
 		PERMISSION_NAMES
 			.iter()

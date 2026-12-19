@@ -30,6 +30,7 @@ pub mod serverpack;
 pub mod streaming;
 pub mod notifications;
 pub mod ports;
+pub mod provisioning;
 pub mod schedules;
 pub mod retention;
 pub mod settings;
@@ -54,6 +55,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(auth::configure)
 			.configure(account::configure)
 			.configure(users::configure)
+			.configure(provisioning::configure)
 			.configure(invites::configure)
 			.configure(settings::configure)
 			.configure(notifications::configure)

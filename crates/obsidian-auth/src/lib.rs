@@ -20,8 +20,9 @@ pub use role::Role;
 pub use scope::TokenScope;
 pub use secrets::SecretBox;
 pub use service::{
-	AuthService, EmailChange, EmailVerification, LoginOutcome, PasswordResetRequest, SESSION_TTL_SECS, SftpCredential,
-	SftpLogin,
+	AccountSpec, AuthService, ENVIRONMENT_TOKEN_NAME, EmailChange, EmailVerification, LoginOutcome, NewServiceToken,
+	PasswordResetRequest, Provisioned, SERVICE_TOKEN_PREFIX, SESSION_TTL_SECS, ServiceClient, ServiceTokenInfo, SftpCredential,
+	SftpLogin, suspension_reason,
 };
 pub use token::{generate_code, generate_recovery_code, generate_token, hash_token};
 pub use user::AuthUser;

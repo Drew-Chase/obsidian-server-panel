@@ -65,6 +65,8 @@ pub struct Config {
 	pub port_ranges: Vec<(String, PortRange)>,
 	/// Environment override for the Prometheus endpoint toggle. `None` defers to the settings table.
 	pub metrics_enabled: Option<bool>,
+	/// A service token for billing and provisioning systems, at least 32 characters. It can't be revoked in the panel.
+	pub service_token: Option<String>,
 }
 
 impl Default for Config {
@@ -94,6 +96,7 @@ impl Default for Config {
 			two_factor: None,
 			port_ranges: Vec::new(),
 			metrics_enabled: None,
+			service_token: None,
 		}
 	}
 }
@@ -246,6 +249,7 @@ mod tests {
 			jail.set_env("OBSIDIAN_PORT_RANGES", "alice=30000-30019,bob=30020");
 			jail.set_env("OBSIDIAN_METRICS_ENABLED", "true");
 			jail.set_env("OBSIDIAN_DISK_WARN_GB", "20");
+			jail.set_env("OBSIDIAN_SERVICE_TOKEN", "billing-token-from-the-environment");
 			let config = Config::load().map_err(|e| e.to_string())?;
 			assert_eq!(config.port, 3000);
 			assert_eq!(config.timezone, "Europe/Berlin");
@@ -271,6 +275,7 @@ mod tests {
 			assert_eq!(config.port_ranges.len(), 2);
 			assert_eq!(config.port_ranges[1], ("bob".to_owned(), PortRange { start: 30020, end: 30020 }));
 			assert_eq!(config.metrics_enabled, Some(true));
+			assert_eq!(config.service_token.as_deref(), Some("billing-token-from-the-environment"));
 			Ok(())
 		});
 	}

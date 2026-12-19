@@ -456,6 +456,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_ADMIN_USERNAME`    | *unset*    | Creates the first admin on boot. Used only while no account exists. Requires `OBSIDIAN_ADMIN_PASSWORD`. |
 | `OBSIDIAN_ADMIN_EMAIL`       | *unset*    | Email for the bootstrapped admin. |
 | `OBSIDIAN_ADMIN_PASSWORD`    | *unset*    | Password for the bootstrapped admin. |
+| `OBSIDIAN_SERVICE_TOKEN`     | *unset*    | Service token for a billing system, at least 32 characters. It works on the provisioning API (`/api/v1/provisioning`, `/users/{id}/suspension`, `/instances/{id}/suspension`) and can't be revoked in the panel. More tokens can be created under Settings, Provisioning. |
 | `OBSIDIAN_SETUP_CODE`        | random     | Setup code for the first-run wizard, for images that can't show the log. Not needed when the admin is created from `OBSIDIAN_ADMIN_*`. |
 | `OBSIDIAN_SMTP_HOST`         | *unset*    | SMTP server. Setting it together with `OBSIDIAN_SMTP_FROM` enables email. |
 | `OBSIDIAN_SMTP_PORT`         | `587`      | SMTP port. |
