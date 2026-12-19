@@ -824,6 +824,15 @@ Examples of what to record:
     plain hyper-util client through `AcmeClient::with_http` to a wiremock CA
     that signs the CSR with rcgen.
   - Docker-daemon tests are `#[ignore]` and need `busybox:latest` locally.
+  - The image is `packaging/host/Dockerfile`, with the placeholder
+    `tiers.toml` baked in at `/etc/obsidian-host/`. `release.yml` publishes it
+    as `ghcr.io/<owner>/obsidian-host` (`docker-host` jobs), and CI builds it
+    and runs `check-config` with an environment-only config. A missing
+    `host.toml` is fine, because figment skips absent files.
+  - The crate stays at version 0.0.0: `stamp-version.sh` stamps only the panel.
+  - The README env tables list the `OBSIDIAN_HOST_*` names by hand. figment
+    reads every `HostConfig` field, so a new field needs no code for its
+    variable, only a README row.
 
 - **Hosted mode (panel side):** on when `OBSIDIAN_HOSTED_DOMAIN` and
   `OBSIDIAN_HOSTED_ACCOUNT` are both set. `src-actix/hosting.rs` reads the

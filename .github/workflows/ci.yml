@@ -173,3 +173,26 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Set up the panel in the container
         run: node packaging/smoke-test.mjs --image obsidian-server-panel:ci --skip-server
+
+  docker-host:
+    name: Hosting agent image
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packaging/host/Dockerfile
+          load: true
+          tags: obsidian-host:ci
+          cache-from: type=gha,scope=ci-host
+          cache-to: type=gha,scope=ci-host,mode=max
+      - name: Validate the shipped tiers with an environment-only config
+        run: |
+          docker run --rm \
+            -e OBSIDIAN_HOST_DOMAIN=example.net \
+            -e OBSIDIAN_HOST_SERVICE_TOKEN=ci-billing-token-0123456789abcdef \
+            -e OBSIDIAN_HOST_TLS__MODE=self-signed \
+            obsidian-host:ci check-config
