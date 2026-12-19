@@ -101,6 +101,7 @@ export function formatRange(range: PortRange): string {
 export function purposeLabel(purpose: string): string {
   if (purpose === "game") return "Server";
   if (purpose === "panel") return "Panel";
+  if (purpose === "panel-https") return "Panel HTTPS";
   if (purpose === "sftp") return "SFTP";
   if (purpose === "rcon") return "RCON";
   if (purpose === "bedrock-v6") return "Bedrock IPv6";

@@ -15,7 +15,7 @@ function holder(used: UsedPort): string {
   const label = used.name ?? purposeLabel(used.purpose);
   const what = used.purpose === "game" ? "" : ` · ${label}`;
   if (used.instance_name) return `${used.instance_name}${what}`;
-  if (used.instance_id === null && (used.purpose === "panel" || used.purpose === "sftp")) return purposeLabel(used.purpose);
+  if (used.instance_id === null && (["panel", "panel-https", "sftp"].includes(used.purpose))) return purposeLabel(used.purpose);
   return `Another server${what}`;
 }
 

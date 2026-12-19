@@ -12,6 +12,8 @@ pub enum PortUse {
 	Rcon,
 	Map(MapKind),
 	Panel,
+	/// The port built-in HTTPS listens on, next to the plain panel port that redirects to it.
+	PanelHttps,
 	Sftp,
 	/// The IPv6 port Bedrock Dedicated Server listens on next to its game port, over UDP.
 	BedrockV6,
@@ -29,6 +31,7 @@ impl PortUse {
 			Self::Map(MapKind::Squaremap) => "map:squaremap",
 			Self::Map(MapKind::Pl3xmap) => "map:pl3xmap",
 			Self::Panel => "panel",
+			Self::PanelHttps => "panel-https",
 			Self::Sftp => "sftp",
 			Self::BedrockV6 => "bedrock-v6",
 			Self::Extra(id) => return Cow::Owned(format!("{EXTRA_PREFIX}{id}")),
@@ -39,7 +42,7 @@ impl PortUse {
 		if let Some(id) = key.strip_prefix(EXTRA_PREFIX) {
 			return id.parse().ok().map(Self::Extra);
 		}
-		[Self::Game, Self::Rcon, Self::Panel, Self::Sftp, Self::BedrockV6]
+		[Self::Game, Self::Rcon, Self::Panel, Self::PanelHttps, Self::Sftp, Self::BedrockV6]
 			.into_iter()
 			.chain(MapKind::ALL.map(Self::Map))
 			.find(|purpose| purpose.key() == key)
@@ -51,6 +54,7 @@ impl PortUse {
 			Self::Rcon => "RCON port".into(),
 			Self::Map(kind) => format!("{} web server", kind.label()),
 			Self::Panel => "panel".into(),
+			Self::PanelHttps => "HTTPS port".into(),
 			Self::Sftp => "SFTP server".into(),
 			Self::BedrockV6 => "Bedrock IPv6 port".into(),
 			Self::Extra(_) => "extra port".into(),
