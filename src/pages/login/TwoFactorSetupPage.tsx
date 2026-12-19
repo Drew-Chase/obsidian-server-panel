@@ -7,7 +7,7 @@ import { useLogout, useTotpConfirm, useTotpSetup, type TotpSetup } from "../../a
 import { currentUserKey } from "../../api/session";
 import { AuthCard } from "../../components/ui/AuthCard";
 import { PrimaryButton } from "../../components/ui/PrimaryButton";
-import { CopyButton } from "../account/CopyButton";
+import { CopyButton } from "../../components/ui/CopyButton";
 import { errorMessage } from "../account/errorMessage";
 import { FormField } from "../account/FormField";
 
