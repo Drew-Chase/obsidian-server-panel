@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use actix_multipart::Multipart;
-use actix_web::{HttpResponse, delete, get, put, web};
+use actix_files::NamedFile;
+use actix_web::http::header::{self, HeaderValue};
+use actix_web::{HttpRequest, HttpResponse, Responder, delete, get, put, web};
 use futures_util::TryStreamExt;
 use obsidian_activity::{Action, NewActivity};
 use obsidian_auth::Permission;
@@ -113,11 +115,16 @@ async fn serve_image(path: Option<PathBuf>, content_type: &'static str, id: Inst
 	)
 )]
 #[get("/instances/{id}/icon")]
-pub async fn get_icon(state: web::Data<AppState>, user: AuthUser, path: web::Path<InstanceId>) -> ApiResult<HttpResponse> {
+pub async fn get_icon(req: HttpRequest, state: web::Data<AppState>, user: AuthUser, path: web::Path<InstanceId>) -> ApiResult<HttpResponse> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::CONSOLE_READ).await?;
-	let instance = state.instances.get(id).await?;
-	serve_image(instance.icon_path, "image/png", id, "icon").await
+	let missing = || ApiError::from(CommonError::NotFound(format!("icon for instance {id}")));
+	let location = state.instances.get(id).await?.icon_path.ok_or_else(missing)?;
+	let file = NamedFile::open(location).map_err(|_| missing())?;
+	// The file can be replaced through the file manager or SFTP, so the browser checks its ETag every time.
+	let mut response = file.respond_to(&req);
+	response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+	Ok(response)
 }
 
 #[utoipa::path(

@@ -11,7 +11,7 @@ macro_rules! instance_select {
 	($tail:literal) => {
 		concat!(
 			"SELECT id, owner_id, name, slug, loader, mc_version, loader_version, java_runtime_id, jvm_args, minecraft_args, ",
-			"memory_min, memory_max, port, upnp_enabled, rcon_enabled, rcon_port, auto_start, crash_restart, wake_on_join, memory_limit_mb, disk_limit_gb, imported, script_ack_digest, icon_path, banner_path, directory, created_at, updated_at ",
+			"memory_min, memory_max, port, upnp_enabled, rcon_enabled, rcon_port, auto_start, crash_restart, wake_on_join, memory_limit_mb, disk_limit_gb, imported, script_ack_digest, banner_path, directory, created_at, updated_at ",
 			"FROM instances ",
 			$tail
 		)
@@ -44,7 +44,6 @@ minecraft_args: String,
 	disk_limit_gb: Option<i64>,
 	imported: bool,
 	script_ack_digest: Option<String>,
-	icon_path: Option<String>,
 	banner_path: Option<String>,
 	directory: String,
 	created_at: i64,
@@ -57,6 +56,9 @@ impl TryFrom<InstanceRow> for Instance {
 	fn try_from(row: InstanceRow) -> Result<Self> {
 		let loader = Loader::from_str(&row.loader)
 			.map_err(|_| CommonError::Other(format!("unknown loader {} on instance {}", row.loader, row.id)))?;
+		let directory = PathBuf::from(row.directory);
+		// The game reads this file whoever put it there, so the panel shows it too.
+		let icon = directory.join(crate::icon::ICON_FILE);
 		Ok(Self {
 			id: row.id,
 			owner_id: row.owner_id,
@@ -81,9 +83,9 @@ minecraft_args: row.minecraft_args,
 			disk_limit_gb: row.disk_limit_gb.and_then(|gb| u32::try_from(gb).ok()),
 			imported: row.imported,
 			script_ack_digest: row.script_ack_digest,
-			icon_path: row.icon_path.map(PathBuf::from),
+			icon_path: icon.is_file().then_some(icon),
 			banner_path: row.banner_path.map(PathBuf::from),
-			directory: PathBuf::from(row.directory),
+			directory,
 			created_at: DateTime::from_timestamp(row.created_at, 0).unwrap_or_default(),
 			updated_at: DateTime::from_timestamp(row.updated_at, 0).unwrap_or_default(),
 		})
