@@ -6,24 +6,36 @@ import { ConsoleLine } from "./ConsoleLine";
 
 const PIN_THRESHOLD_PX = 24;
 
+/**
+ * The scroll position that shows the last line. scrollHeight cannot be trusted here: OverlayScrollbars moves its bars
+ * inside this element with a transform, so after old lines are trimmed the bar still holds the old height, and pinning
+ * to scrollHeight would climb past the content every batch until the console shows nothing.
+ */
+function bottomOf(element: HTMLElement, end: HTMLElement): number {
+  const padding = parseFloat(getComputedStyle(element).paddingBottom) || 0;
+  const top = end.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientTop + element.scrollTop;
+  return Math.max(0, top + padding - element.clientHeight);
+}
+
 export function ConsoleView({ lines }: { lines: ConsoleEntry[] }) {
   const viewport = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
 
   useLayoutEffect(() => {
     const element = viewport.current;
-    if (pinned && element) element.scrollTo({ top: element.scrollHeight, behavior: "instant" });
+    if (pinned && element && end.current) element.scrollTo({ top: bottomOf(element, end.current), behavior: "instant" });
   }, [lines, pinned]);
 
   const onScroll = () => {
     const element = viewport.current;
-    if (!element) return;
-    setPinned(element.scrollHeight - element.scrollTop - element.clientHeight < PIN_THRESHOLD_PX);
+    if (!element || !end.current) return;
+    setPinned(bottomOf(element, end.current) - element.scrollTop < PIN_THRESHOLD_PX);
   };
 
   const jumpToLatest = () => {
     const element = viewport.current;
-    if (element) element.scrollTo({ top: element.scrollHeight, behavior: "instant" });
+    if (element && end.current) element.scrollTo({ top: bottomOf(element, end.current), behavior: "instant" });
     setPinned(true);
   };
 
@@ -43,6 +55,7 @@ export function ConsoleView({ lines }: { lines: ConsoleEntry[] }) {
         ) : (
           lines.map((entry) => <ConsoleLine key={entry.seq} text={entry.text} />)
         )}
+        <div ref={end} aria-hidden />
       </div>
       {!pinned && (
         <Button

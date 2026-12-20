@@ -148,6 +148,10 @@ Examples of what to record:
   - It skips Monaco and anything with `scrollbar-width: none`.
   - The theme is `.os-scrollbar.os-theme-obsidian` in `src/css/index.css`. The
     double class is required, because the library's own defaults load later.
+  - The bars sit inside the scroll element and follow it with a transform, which
+    counts toward `scrollHeight`. When content shrinks while scrolled to the
+    bottom, the bar keeps the old height. Code that pins to the end must measure
+    its last child, not `scrollHeight` (`ConsoleView`'s `bottomOf`).
 - **Bundled icons:** `vite-icons.ts` scans `src/` for `"lucide:name"` and `"simple-icons:name"` string literals and
   emits them through `virtual:bundled-icons` (imported in `main.tsx`). It clears iconify-icon's API module, so a
   name missing from the bundle renders nothing instead of fetching. Icon names must be literals, and an unknown name
