@@ -24,10 +24,14 @@ import "monaco-editor/languages/definitions/xml/register";
 import "monaco-editor/languages/definitions/yaml/register";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/languages/features/json/json.worker?worker";
+import { LOG_LANGUAGE, logGrammar } from "./logLanguage";
 
 self.MonacoEnvironment = {
   getWorker: (_id, label) => (label === "json" ? new JsonWorker() : new EditorWorker()),
 };
+
+monaco.languages.register({ id: LOG_LANGUAGE });
+monaco.languages.setMonarchTokensProvider(LOG_LANGUAGE, logGrammar);
 
 loader.config({ monaco });
 

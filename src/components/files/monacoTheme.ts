@@ -1,4 +1,5 @@
 import type { Monaco } from "@monaco-editor/react";
+import { logThemeRules } from "./logLanguage";
 
 export const OBSIDIAN_THEME = "obsidian";
 
@@ -11,6 +12,7 @@ export function defineObsidianTheme(monaco: Monaco): void {
       { token: "keyword", foreground: "D9A8FF" },
       { token: "string", foreground: "FFB545" },
       { token: "number", foreground: "FF6B3A" },
+      ...logThemeRules,
     ],
     colors: {
       "editor.background": "#151517",

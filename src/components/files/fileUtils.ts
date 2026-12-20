@@ -62,7 +62,11 @@ const EDITOR_LANGUAGES: Record<string, string> = {
   sh: "shell",
 };
 
+/** Crash reports are .txt files, and JVM fatal error logs are hs_err_pid<n>.log. */
+const LOG_NAME = /\.log(\.\d+)?$|^crash-.*\.txt$|^hs_err_pid\d+/i;
+
 export function editorLanguage(name: string): string {
+  if (LOG_NAME.test(name)) return "log";
   const dot = name.lastIndexOf(".");
   const extension = dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
   return EDITOR_LANGUAGES[extension] ?? "plaintext";

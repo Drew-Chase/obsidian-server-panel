@@ -52,6 +52,10 @@ describe("file kinds", () => {
     expect(editorLanguage("server.properties")).toBe("ini");
     expect(editorLanguage("config.YML")).toBe("yaml");
     expect(editorLanguage("README")).toBe("plaintext");
+    expect(editorLanguage("latest.log")).toBe("log");
+    expect(editorLanguage("crash-2026-12-19_21.07.13-server.txt")).toBe("log");
+    expect(editorLanguage("hs_err_pid4242.log")).toBe("log");
+    expect(editorLanguage("notes.txt")).toBe("plaintext");
   });
 
   it("formats sizes in binary units", () => {
