@@ -52,7 +52,7 @@ async fn respond(state: &AppState, id: InstanceId, world: &str) -> ApiResult<web
 
 #[utoipa::path(
 	get,
-	path = "/api/v1/instances/{id}/worlds",
+	path = "/api/v1/instances/{id}/datapacks/worlds",
 	tag = "content",
 	params(("id" = i64, Path, description = "Instance id")),
 	responses(
@@ -60,7 +60,7 @@ async fn respond(state: &AppState, id: InstanceId, world: &str) -> ApiResult<web
 		(status = 403, description = "Missing files.read permission"),
 	)
 )]
-#[get("/instances/{id}/worlds")]
+#[get("/instances/{id}/datapacks/worlds")]
 pub async fn list_worlds(state: web::Data<AppState>, user: AuthUser, path: web::Path<InstanceId>) -> ApiResult<web::Json<Vec<WorldInfo>>> {
 	let id = path.into_inner();
 	require_instance_perm(&state, &user, id, Permission::FILES_READ).await?;

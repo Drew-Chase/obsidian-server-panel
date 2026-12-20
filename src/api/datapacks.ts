@@ -29,14 +29,15 @@ export interface DataPackList {
   packs: DataPack[];
 }
 
-const worldsKey = (instanceId: number) => ["instances", instanceId, "worlds"] as const;
+/** Under the Worlds tab's key, so its changes refresh this list; an object can never equal a world name. */
+const worldsKey = (instanceId: number) => ["instances", instanceId, "worlds", { folders: true }] as const;
 const packsKey = (instanceId: number, world: string) => ["instances", instanceId, "worlds", world, "datapacks"] as const;
 const packsPath = (instanceId: number, world: string) => `/instances/${instanceId}/worlds/${encodeURIComponent(world)}/datapacks`;
 
 export function useWorlds(instanceId: number, enabled = true) {
   return useQuery({
     queryKey: worldsKey(instanceId),
-    queryFn: () => api.get<WorldInfo[]>(`/instances/${instanceId}/worlds`),
+    queryFn: () => api.get<WorldInfo[]>(`/instances/${instanceId}/datapacks/worlds`),
     enabled,
   });
 }
