@@ -9,6 +9,31 @@ Release notes for each version are also published on the
 
 ## [Unreleased]
 
+### Fixed
+
+- New servers start with the panel's "Forward server ports with UPnP by default" setting. The create form used to send UPnP off unless its switch was flipped. `GET /api/v1/health` now reports the default as `upnp_default`.
+
+## [0.4.1] - 2026-12-19
+
+### Added
+
+- The file editor highlights logs (`*.log`), crash reports (`crash-*.txt`) and JVM fatal error logs (`hs_err_pid*`).
+  - Log lines from vanilla, Fabric, Paper, Forge, NeoForge, Velocity, BungeeCord, Waterfall and Bedrock show a muted time, thread and logger and a coloured level. Warning and error lines are coloured to the end of the message.
+  - Stack traces highlight exception classes, `at` frames with their file and line, `Caused by:` and `... N more`.
+  - Crash reports highlight their title, sections and details.
+  - Quoted text, links, player names in chat, UUIDs, addresses and numbers are highlighted too.
+
+### Changed
+
+- On large screens the file manager fills the height below the server header. The file list and the editor scroll inside their own panes, so the page itself no longer scrolls.
+- API: the world folders listed for data packs moved from `GET /api/v1/instances/{id}/worlds` to `GET /api/v1/instances/{id}/datapacks/worlds`. `GET /api/v1/instances/{id}/worlds` now always answers with the Worlds tab's list.
+
+### Fixed
+
+- The Worlds tab no longer fails with "list.worlds is undefined". It shared its address with the data packs world list.
+- A server's icon is now read from the `server-icon.png` in its folder, so icons from imported servers, or added through the file manager or SFTP, show without uploading them again. A replaced icon shows at once.
+- The console no longer goes blank when a server prints output very quickly. It now stays on the newest lines.
+
 ## [0.4.0] - 2026-12-19
 
 Back up your data folder before upgrading. Servers keep running through the update, and a restart is suggested for servers started by 0.3.x so they pick up the new sandbox.
@@ -120,5 +145,6 @@ Back up your data folder before upgrading. Servers keep running through the upda
 - **Webhooks:** non-admins can't send them to private network addresses.
 - **Docs:** a trust model for Landlock and hosted containers is documented in `SECURITY.md`.
 
-[Unreleased]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.3.4...v0.4.0
