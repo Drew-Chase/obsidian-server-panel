@@ -212,10 +212,14 @@ export function FilesTab() {
   }
 
   return (
-    <div className="grid grid-cols-1 items-start gap-5 px-4 sm:px-8 pb-8 xl:grid-cols-[1fr_20rem]">
-      <FileDropZone prompt={`Drop files or folders to upload into ${dir ? `/${dir}` : "the instance root"}`} onFiles={upload}>
-        <section className="overflow-hidden rounded-panel border border-line bg-panel">
-          <div className="space-y-3 border-b border-line p-4">
+    <div className="grid grid-cols-1 items-start gap-5 px-4 sm:px-8 pb-8 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)_auto] lg:items-stretch xl:grid-cols-[1fr_20rem] xl:grid-rows-1">
+      <FileDropZone
+        prompt={`Drop files or folders to upload into ${dir ? `/${dir}` : "the instance root"}`}
+        onFiles={upload}
+        className="lg:flex lg:min-h-0 lg:flex-col"
+      >
+        <section className="overflow-hidden rounded-panel border border-line bg-panel lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+          <div className="shrink-0 space-y-3 border-b border-line p-4">
             <FileToolbar
               actions={toolbarActions}
               refreshing={listing.isFetching}
@@ -234,42 +238,44 @@ export function FilesTab() {
             />
             <Breadcrumbs path={dir} onNavigate={navigate} />
           </div>
-          {error && <p className="border-b border-line px-4 py-2 text-sm text-rose">{error}</p>}
-          {notice && <p className="border-b border-line px-4 py-2 text-sm text-ink-2">{notice}</p>}
-          {showingResults ? (
-            <FileSearchResults
-              query={query}
-              contents={scope.contents}
-              result={remoteSearch.data}
-              isFetching={remoteSearch.isFetching}
-              error={remoteSearch.isError ? errorMessage(remoteSearch.error) : null}
-              onOpen={openMatch}
-            />
-          ) : (
-            <Listing
-              isPending={listing.isPending}
-              error={listing.isError ? errorMessage(listing.error) : null}
-              isEmpty={listing.isSuccess && entries.length === 0}
-              parent={dir ? parentPath(dir) : null}
-              onNavigate={navigate}
-            >
-              {filtering && listed.length === 0 ? (
-                <EmptyState
-                  icon="lucide:search-x"
-                  title="Nothing matches"
-                  description={`No file or folder here matches "${query}".`}
-                />
-              ) : (
-                <FileTable
-                  entries={listed}
-                  selected={selected}
-                  onPick={pick}
-                  onOpen={onOpen}
-                  onContextMenu={onContextMenu}
-                />
-              )}
-            </Listing>
-          )}
+          {error && <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-rose">{error}</p>}
+          {notice && <p className="shrink-0 border-b border-line px-4 py-2 text-sm text-ink-2">{notice}</p>}
+          <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            {showingResults ? (
+              <FileSearchResults
+                query={query}
+                contents={scope.contents}
+                result={remoteSearch.data}
+                isFetching={remoteSearch.isFetching}
+                error={remoteSearch.isError ? errorMessage(remoteSearch.error) : null}
+                onOpen={openMatch}
+              />
+            ) : (
+              <Listing
+                isPending={listing.isPending}
+                error={listing.isError ? errorMessage(listing.error) : null}
+                isEmpty={listing.isSuccess && entries.length === 0}
+                parent={dir ? parentPath(dir) : null}
+                onNavigate={navigate}
+              >
+                {filtering && listed.length === 0 ? (
+                  <EmptyState
+                    icon="lucide:search-x"
+                    title="Nothing matches"
+                    description={`No file or folder here matches "${query}".`}
+                  />
+                ) : (
+                  <FileTable
+                    entries={listed}
+                    selected={selected}
+                    onPick={pick}
+                    onOpen={onOpen}
+                    onContextMenu={onContextMenu}
+                  />
+                )}
+              </Listing>
+            )}
+          </div>
         </section>
       </FileDropZone>
 

@@ -1,3 +1,4 @@
+import { cn } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { readUploadEntries, type UploadEntry } from "./uploadEntries";
@@ -6,13 +7,14 @@ interface FileDropZoneProps {
   prompt: string;
   onFiles: (entries: UploadEntry[]) => void;
   children: ReactNode;
+  className?: string;
 }
 
 function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes("Files");
 }
 
-export function FileDropZone({ prompt, onFiles, children }: FileDropZoneProps) {
+export function FileDropZone({ prompt, onFiles, children, className }: FileDropZoneProps) {
   const [depth, setDepth] = useState(0);
 
   const enter = (event: DragEvent) => {
@@ -37,7 +39,7 @@ export function FileDropZone({ prompt, onFiles, children }: FileDropZoneProps) {
 
   return (
     <div
-      className="relative"
+      className={cn("relative", className)}
       onDragEnter={enter}
       onDragOver={(event) => hasFiles(event) && event.preventDefault()}
       onDragLeave={leave}
