@@ -9,6 +9,8 @@ Release notes for each version are also published on the
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-19
+
 ### Fixed
 
 - New servers start with the panel's "Forward server ports with UPnP by default" setting. The create form used to send UPnP off unless its switch was flipped. `GET /api/v1/health` now reports the default as `upnp_default`.
@@ -145,6 +147,7 @@ Back up your data folder before upgrading. Servers keep running through the upda
 - **Webhooks:** non-admins can't send them to private network addresses.
 - **Docs:** a trust model for Landlock and hosted containers is documented in `SECURITY.md`.
 
-[Unreleased]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.3.4...v0.4.0
