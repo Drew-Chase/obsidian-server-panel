@@ -16,6 +16,7 @@ import { MemoryAdviceList } from "../startup/MemoryAdviceList";
 import { quotesError } from "../settings/quotes";
 import { isCustom, isMemoryRange, isPortValid, type CreateDraft } from "./draft";
 import { useHostingInfo, useVisibility } from "../../../api/hosting";
+import { useHealth } from "../../../api/session";
 import { hostedAddress, publishedPorts } from "../../hosting/address";
 import { SlugField, type SlugStatus } from "../../hosting/SlugField";
 import { showsGamePort, showsSlug } from "../../hosting/visibility";
@@ -219,6 +220,7 @@ function JavaFields({ draft, patch }: SectionProps) {
 
 export function OptionsSection({ draft, patch }: SectionProps) {
   const { upnp } = useVisibility();
+  const upnpDefault = useHealth().data?.upnp_default ?? false;
   return (
     <FormSection index={4} title="Options">
       <SwitchGroup>
@@ -226,7 +228,7 @@ export function OptionsSection({ draft, patch }: SectionProps) {
           <SwitchRow
             label="Forward the port with UPnP"
             description="Opens the port on your router while the server runs."
-            isSelected={draft.upnpEnabled}
+            isSelected={draft.upnpEnabled ?? upnpDefault}
             onChange={(upnpEnabled) => patch({ upnpEnabled })}
           />
         )}

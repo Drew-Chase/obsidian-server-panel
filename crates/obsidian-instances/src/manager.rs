@@ -470,7 +470,7 @@ impl InstanceManager {
 		self.installing().contains_key(&id)
 	}
 
-	async fn upnp_default(&self) -> Result<bool> {
+	pub async fn upnp_default(&self) -> Result<bool> {
 		let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
 			.bind(UPNP_DEFAULT_KEY)
 			.fetch_optional(self.db.pool())

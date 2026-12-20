@@ -15,6 +15,8 @@ export interface Health {
   /** The panel runs in a hosting account, behind the host agent. */
   hosted: boolean;
   hosting: HostingInfo | null;
+  /** Whether new servers forward their port with UPnP unless the creator chooses. */
+  upnp_default: boolean;
   started_at: string;
 }
 

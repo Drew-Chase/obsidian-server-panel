@@ -18,7 +18,8 @@ export interface CreateDraft {
   memoryMinMb: number;
   memoryMaxMb: number;
   jvmArgs: string;
-  upnpEnabled: boolean;
+  /** `null` until the creator flips the switch, so the server takes the panel's UPnP default. */
+  upnpEnabled: boolean | null;
   autoStart: boolean;
   acceptEula: boolean;
 }
@@ -35,7 +36,7 @@ export const INITIAL_DRAFT: CreateDraft = {
   memoryMinMb: 1024,
   memoryMaxMb: 4096,
   jvmArgs: "",
-  upnpEnabled: false,
+  upnpEnabled: null,
   autoStart: false,
   acceptEula: false,
 };

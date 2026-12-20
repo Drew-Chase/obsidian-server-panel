@@ -113,4 +113,9 @@ describe("hosted drafts", () => {
   it("send UPnP and the port as chosen on a self-hosted panel", () => {
     expect(createBody({ ...ready, port: "25570", upnpEnabled: true })).toMatchObject({ port: 25570, upnp_enabled: true });
   });
+
+  it("leave UPnP to the panel default until the switch is flipped", () => {
+    expect(createBody({ ...ready, upnpEnabled: null })).toMatchObject({ upnp_enabled: null });
+    expect(createBody({ ...ready, upnpEnabled: false })).toMatchObject({ upnp_enabled: false });
+  });
 });

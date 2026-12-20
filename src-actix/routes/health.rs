@@ -28,6 +28,8 @@ pub struct HealthResponse {
 	/// The panel runs in a hosting account, behind the host agent.
 	pub hosted: bool,
 	pub hosting: Option<crate::hosting::HostingInfo>,
+	/// Whether new servers forward their port with UPnP unless the creator chooses. Always false when hosted.
+	pub upnp_default: bool,
 	/// Changes whenever the panel restarts.
 	pub started_at: DateTime<Utc>,
 }
@@ -57,6 +59,7 @@ pub async fn health(state: web::Data<AppState>) -> ApiResult<HttpResponse> {
 		updater_enabled: cfg!(feature = "updater"),
 		hosted: state.instances.is_hosted(),
 		hosting: crate::hosting::info(&state),
+		upnp_default: !state.instances.is_hosted() && state.instances.upnp_default().await?,
 		started_at: *STARTED_AT,
 	}))
 }
