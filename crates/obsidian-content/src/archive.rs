@@ -23,6 +23,8 @@ const PACK_FOLDERS: [&str; 12] = [
 	"server-overrides",
 ];
 const LOADER_FOLDERS: [&str; 4] = ["libraries", "versions", ".fabric", ".quilt"];
+/// The folder macOS adds beside the content when it zips a folder.
+const MAC_METADATA: &str = "__MACOSX";
 
 pub type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
@@ -112,21 +114,41 @@ pub fn extract_prefixes_where(
 	Ok(())
 }
 
+/// The one folder a zip keeps everything in, as a prefix ending in a slash. Empty when the files sit at the top, or
+/// when that folder is itself part of a server, such as `mods`.
+pub fn wrapper<R: Read + Seek>(archive: &ZipArchive<R>) -> String {
+	let mut roots = BTreeSet::new();
+	for name in archive.file_names().filter_map(|name| name.ok()) {
+		match name.split_once('/') {
+			Some((MAC_METADATA, _)) => {}
+			Some((root, _)) => drop(roots.insert(root.to_owned())),
+			None => return String::new(),
+		}
+	}
+	match (roots.pop_first(), roots.is_empty()) {
+		(Some(root), true) if !PACK_FOLDERS.contains(&root.as_str()) && !LOADER_FOLDERS.contains(&root.as_str()) => root + "/",
+		_ => String::new(),
+	}
+}
+
+/// Entries inside the zip's wrapper folder, each with its path below that folder.
+fn unwrapped<'a>(names: &'a [ZipName], wrapper: &str) -> impl Iterator<Item = (&'a ZipName, &'a Path)> {
+	let root = PathBuf::from(wrapper);
+	names.iter().filter_map(move |entry| {
+		let relative = entry.name.strip_prefix(&root).ok()?;
+		let metadata = wrapper.is_empty() && relative.starts_with(MAC_METADATA);
+		(!relative.as_os_str().is_empty() && !metadata).then_some((entry, relative))
+	})
+}
+
 pub fn extract_server_pack(source: impl Read + Seek, directory: &Path, progress: Option<ByteProgress<'_>>) -> Result<Vec<String>> {
 	let mut archive = open_reader(source)?;
+	let root = wrapper(&archive);
 	let names = unpack::zip_names(&mut archive)?;
-	let root = pack_root(&names);
 	let mut picks = Vec::new();
 	let mut written = Vec::new();
-	for entry in &names {
-		let relative = match &root {
-			Some(root) => match entry.name.strip_prefix(root) {
-				Ok(rest) => rest,
-				Err(_) => continue,
-			},
-			None => entry.name.as_path(),
-		};
-		if relative.as_os_str().is_empty() || is_loader_artifact(relative) {
+	for (entry, relative) in unwrapped(&names, &root) {
+		if is_loader_artifact(relative) {
 			continue;
 		}
 		picks.push((entry.index, directory.join(relative)));
@@ -138,12 +160,12 @@ pub fn extract_server_pack(source: impl Read + Seek, directory: &Path, progress:
 	Ok(written)
 }
 
+/// Everything in the zip, with the folder that wraps it all left out, so the server's files land in `directory`.
 pub fn extract_all(source: impl Read + Seek, directory: &Path, progress: Option<ByteProgress<'_>>) -> Result<()> {
 	let mut archive = open_reader(source)?;
-	let picks: Vec<_> = unpack::zip_names(&mut archive)?
-		.into_iter()
-		.map(|entry| (entry.index, directory.join(entry.name)))
-		.collect();
+	let root = wrapper(&archive);
+	let names = unpack::zip_names(&mut archive)?;
+	let picks: Vec<_> = unwrapped(&names, &root).map(|(entry, relative)| (entry.index, directory.join(relative))).collect();
 	write(&mut archive, &picks, directory, progress)?;
 	Ok(())
 }
@@ -177,19 +199,6 @@ fn write<R: Read + Seek>(
 		unpacker = unpacker.reporting(progress);
 	}
 	unpack::unpack_zip(archive, picks, unpacker)
-}
-
-fn pack_root(names: &[ZipName]) -> Option<PathBuf> {
-	let roots: BTreeSet<&std::ffi::OsStr> = names
-		.iter()
-		.filter_map(|entry| entry.name.components().next())
-		.map(|component| component.as_os_str())
-		.collect();
-	let root = *roots.iter().next()?;
-	let single = roots.len() == 1
-		&& !PACK_FOLDERS.contains(&root.to_string_lossy().as_ref())
-		&& names.iter().all(|entry| entry.is_dir || entry.name.components().count() > 1);
-	single.then(|| PathBuf::from(root))
 }
 
 fn is_loader_artifact(relative: &Path) -> bool {

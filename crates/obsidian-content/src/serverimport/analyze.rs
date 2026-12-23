@@ -12,6 +12,8 @@ use crate::modpack::loader_named;
 
 const JSON_LIMIT: u64 = 4 << 20;
 const JAR_LIMIT: u64 = 64 << 20;
+/// Forge named its server jar `minecraftforge-universal-…` until Minecraft 1.7.
+const FORGE_JARS: &[&str] = &["forge-", "minecraftforge-universal-"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LaunchCandidate {
@@ -57,16 +59,17 @@ impl Found {
 
 pub fn analyze_zip(source: impl Read + Seek, draft_id: &str) -> Result<ImportAnalysis> {
 	let mut zip = archive::open_reader(source)?;
+	let root = archive::wrapper(&zip);
 	let names: Vec<String> = zip
 		.file_names()
 		.filter_map(|name| name.ok())
-		.map(|name| name.into_owned())
+		.filter_map(|name| name.strip_prefix(root.as_str()).filter(|rest| !rest.is_empty()).map(str::to_owned))
 		.collect();
 	let mut found = Found::default();
-	read_manifests(&mut zip, &mut found);
+	read_manifests(&mut zip, &root, &mut found);
 	read_layout(&names, &mut found);
 	if found.mc_version.is_none() {
-		found.set_mc(server_jar_version(&mut zip, &names));
+		found.set_mc(server_jar_version(&mut zip, &root, &names));
 	}
 	if found.loader.is_none() && names.iter().any(|name| name == "server.jar") {
 		found.set_loader(Loader::Vanilla, None);
@@ -88,15 +91,18 @@ pub fn analyze_zip(source: impl Read + Seek, draft_id: &str) -> Result<ImportAna
 	})
 }
 
-fn read_manifests<R: Read + Seek>(zip: &mut ZipArchive<R>, found: &mut Found) {
-	if let Some(value) = json(zip, "manifest.json") {
+fn read_manifests<R: Read + Seek>(zip: &mut ZipArchive<R>, root: &str, found: &mut Found) {
+	if let Some(value) = json(zip, &format!("{root}manifest.json")) {
 		read_curseforge(&value, found);
 	}
-	if let Some(value) = json(zip, "modrinth.index.json") {
+	if let Some(value) = json(zip, &format!("{root}modrinth.index.json")) {
 		read_modrinth(&value, found);
 	}
-	if let Some(value) = json(zip, "mmc-pack.json") {
+	if let Some(value) = json(zip, &format!("{root}mmc-pack.json")) {
 		read_mmc(&value, found);
+	}
+	if found.name.is_none() {
+		found.name = Some(root.trim_end_matches('/').to_owned()).filter(|name| !name.is_empty());
 	}
 }
 
@@ -184,7 +190,7 @@ fn read_root_file(file: &str, found: &mut Found) {
 		found.set_loader(Loader::Quilt, None);
 	} else if file.starts_with("neoforge-") && file.ends_with(".jar") {
 		found.set_loader(Loader::NeoForge, None);
-	} else if file.starts_with("forge-") && file.ends_with(".jar") {
+	} else if FORGE_JARS.iter().any(|prefix| file.starts_with(prefix)) && file.ends_with(".jar") {
 		found.set_loader(Loader::Forge, None);
 	} else if file.starts_with("paper-") && file.ends_with(".jar") {
 		found.set_loader(Loader::Paper, None);
@@ -197,11 +203,11 @@ fn read_root_file(file: &str, found: &mut Found) {
 	}
 }
 
-fn server_jar_version<R: Read + Seek>(zip: &mut ZipArchive<R>, names: &[String]) -> Option<String> {
+fn server_jar_version<R: Read + Seek>(zip: &mut ZipArchive<R>, root: &str, names: &[String]) -> Option<String> {
 	if !names.iter().any(|name| name == "server.jar") {
 		return None;
 	}
-	let jar = archive::read(zip, "server.jar", JAR_LIMIT)?;
+	let jar = archive::read(zip, &format!("{root}server.jar"), JAR_LIMIT)?;
 	let mut nested = archive::open(&jar).ok()?;
 	let version: Value = serde_json::from_str(&archive::read_text(&mut nested, "version.json")?).ok()?;
 	version.get("id").and_then(Value::as_str).map(str::to_owned)
@@ -229,7 +235,7 @@ fn is_root_jar(name: &str) -> bool {
 		&& (name == "server.jar"
 			|| name == "fabric-server-launch.jar"
 			|| name == "quilt-server-launch.jar"
-			|| ["neoforge-", "forge-", "paper-", "purpur-", "spigot-"].iter().any(|prefix| name.starts_with(prefix)))
+			|| ["neoforge-", "paper-", "purpur-", "folia-", "spigot-"].iter().chain(FORGE_JARS).any(|prefix| name.starts_with(prefix)))
 }
 
 fn missing_fields(found: &Found, bootstrap: bool, no_launch: bool) -> Vec<String> {

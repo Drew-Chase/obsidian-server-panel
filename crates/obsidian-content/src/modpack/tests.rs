@@ -3,7 +3,8 @@ use std::io::{Cursor, Write};
 use obsidian_common::Loader;
 use zip::write::SimpleFileOptions;
 
-use super::{Source, manifest, mrpack};
+use super::{Source, manifest, mrpack, parse_pack};
+use crate::platform::Platform;
 use crate::archive::extract_prefixes as apply_overrides;
 
 fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -27,6 +28,18 @@ fn mrpack_reads_loader_and_skips_server_unsupported_files() {
 	assert_eq!(pack.loader_version.as_deref(), Some("0.16.9"));
 	assert_eq!(pack.files.len(), 1);
 	assert!(matches!(&pack.files[0].source, Source::Direct { sha1: Some(sha), .. } if sha == "abc"));
+}
+
+#[tokio::test]
+async fn a_pack_is_read_in_its_own_platforms_format() {
+	let index = br#"{"name":"Pack","dependencies":{"minecraft":"1.21.1","neoforge":"21.1.90"},"files":[]}"#;
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("pack.mrpack");
+	std::fs::write(&file, archive(&[("modrinth.index.json", index)])).unwrap();
+
+	let pack = parse_pack(Platform::Modrinth, file.clone()).await.unwrap();
+	assert_eq!((pack.loader, pack.loader_version.as_deref()), (Loader::NeoForge, Some("21.1.90")));
+	assert!(parse_pack(Platform::CurseForge, file).await.is_err());
 }
 
 #[test]

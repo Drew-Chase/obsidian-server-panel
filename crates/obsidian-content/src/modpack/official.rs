@@ -4,7 +4,7 @@ use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished, UserI
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
-use super::{InstallSource, InstallStep, Progress, loader_named, manifest};
+use super::{InstallSource, InstallStep, Progress, loader_named, parse_pack};
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::ContentManager;
@@ -225,8 +225,7 @@ impl ContentManager {
 		let provider = self.provider(request.platform)?;
 		task.progress(0.02, "Reading modpack metadata");
 		let staged = self.download_pack(request.platform, &request.project_id, &request.version_id).await?;
-		let manifest_file = staged.path().to_owned();
-		let pack = archive::blocking(move || manifest::parse(archive::file_reader(&manifest_file)?)).await?;
+		let pack = parse_pack(request.platform, staged.path().to_owned()).await?;
 		drop(staged);
 		let name = request
 			.name

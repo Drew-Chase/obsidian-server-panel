@@ -32,9 +32,10 @@ pub struct ScriptView {
 }
 
 pub fn zip_report<R: Read + Seek>(zip: &mut ZipArchive<R>) -> Option<ScriptReport> {
+	let root = archive::wrapper(zip);
 	let scripts = BOOTSTRAP_SCRIPTS
 		.into_iter()
-		.filter_map(|name| archive::read(zip, name, SCRIPT_LIMIT).map(|content| (name.to_owned(), content)))
+		.filter_map(|name| archive::read(zip, &format!("{root}{name}"), SCRIPT_LIMIT).map(|content| (name.to_owned(), content)))
 		.collect();
 	build(scripts)
 }
@@ -49,7 +50,8 @@ pub fn dir_report(dir: &Path) -> Result<Option<ScriptReport>> {
 
 /// A zip with an install script and nothing to launch the server with.
 pub fn is_bootstrapper<R: Read + Seek>(zip: &ZipArchive<R>, report: Option<&ScriptReport>) -> bool {
-	report.is_some() && !zip.file_names().any(|name| name.is_ok_and(|name| is_launch_file(&name)))
+	let root = archive::wrapper(zip);
+	report.is_some() && !zip.file_names().any(|name| name.is_ok_and(|name| name.strip_prefix(root.as_str()).is_some_and(is_launch_file)))
 }
 
 fn is_launch_file(name: &str) -> bool {

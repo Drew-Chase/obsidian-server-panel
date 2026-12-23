@@ -17,6 +17,43 @@ fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 #[test]
+fn a_zip_that_wraps_the_server_in_one_folder_is_read_from_inside_it() {
+	let inner = zip(&[("version.json", br#"{"id":"1.20.1"}"#)]);
+	let bytes = zip(&[
+		("My Server/server.jar", &inner),
+		("My Server/mods/a.jar", b"jar"),
+		("My Server/install.sh", b"#!/bin/sh\njava -jar server.jar\n"),
+		("__MACOSX/My Server/._server.jar", b"finder"),
+	]);
+	let analysis = analyze_zip(Cursor::new(bytes.clone()), ID).unwrap();
+	assert_eq!(analysis.name.as_deref(), Some("My Server"));
+	assert_eq!(analysis.mc_version.as_deref(), Some("1.20.1"));
+	assert_eq!(analysis.launch_candidates[0].args, ["-jar", "server.jar"]);
+	assert!(analysis.report.is_some() && !analysis.bootstrap && analysis.missing.is_empty());
+
+	let dir = tempfile::tempdir().unwrap();
+	crate::archive::extract_all(Cursor::new(bytes), dir.path(), None).unwrap();
+	assert!(dir.path().join("server.jar").is_file() && dir.path().join("mods/a.jar").is_file());
+	assert!(!dir.path().join("My Server").exists() && !dir.path().join("__MACOSX").exists());
+}
+
+#[test]
+fn a_zip_holding_only_a_server_folder_is_not_unwrapped() {
+	let bytes = zip(&[("mods/a.jar", b"jar"), ("mods/b.jar", b"jar")]);
+	let dir = tempfile::tempdir().unwrap();
+	crate::archive::extract_all(Cursor::new(bytes), dir.path(), None).unwrap();
+	assert!(dir.path().join("mods/a.jar").is_file());
+}
+
+#[test]
+fn an_old_forge_jar_is_a_forge_server_that_can_be_launched() {
+	let bytes = zip(&[("minecraftforge-universal-1.6.4-9.11.1.1345.jar", b"jar"), ("minecraft_server.1.6.4.jar", b"jar")]);
+	let analysis = analyze_zip(Cursor::new(bytes), ID).unwrap();
+	assert_eq!(analysis.loader.as_deref(), Some("forge"));
+	assert_eq!(analysis.launch_candidates[0].args, ["-jar", "minecraftforge-universal-1.6.4-9.11.1.1345.jar"]);
+}
+
+#[test]
 fn vanilla_server_jar_gives_its_version_and_a_jar_launch() {
 	let inner = zip(&[("version.json", br#"{"id":"1.21.4"}"#)]);
 	let bytes = zip(&[("server.jar", &inner)]);
