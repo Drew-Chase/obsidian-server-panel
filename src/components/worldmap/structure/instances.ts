@@ -1,9 +1,9 @@
 // A cell's faces as the browser draws them. Unit faces, merged or not, become instances that a shader expands; the rest become
-// explicit triangles, shaded the way the explicit path always was. Layers are opaque, cutout and translucent.
+// explicit triangles. Layers are opaque, cutout and translucent.
 
 import { mergeFaces } from "./cell-greedy";
-import { type Face, TANGENTS } from "./cell-mesh";
-import { type PreparedQuad, type PreparedTable, UNSHADED } from "./tables";
+import { type Face, type FaceLight, TANGENTS } from "./cell-mesh";
+import type { PreparedQuad, PreparedTable } from "./tables";
 
 /** Triangles of a quad split along its corner 0 to 2 diagonal, or its 1 to 3 diagonal, in quad order. */
 const ZERO_TWO = [0, 1, 2, 0, 2, 3];
@@ -19,15 +19,17 @@ export interface InstanceArrays {
   /** Blocks along the first and second tangent axes of the face, two per instance. */
   size: Uint8Array;
   direction: Uint8Array;
-  /** The shade index of each instance. Directional brightness is already in the corner light, so this is always unshaded. */
-  shade: Uint8Array;
   /** The texture symmetry (0 to 7), plus 8 when the faces split along the template's 0 to 2 diagonal. */
   pattern: Uint8Array;
   /** The top left texel of the texture cell in the atlas, two per instance. */
   cell: Uint16Array;
   tint: Uint8Array;
-  /** Corner brightness in template order, (0, 0), (1, 0), (1, 1), (0, 1), four per instance. */
-  light: Uint8Array;
+  /** Corner shade in template order, (0, 0), (1, 0), (1, 1), (0, 1), four per instance: ambient occlusion times the face's
+   * directional brightness. */
+  shade: Uint8Array;
+  /** Corner sky and block light in the same order, in sixteenths of a level. */
+  sky: Uint8Array;
+  block: Uint8Array;
 }
 
 export interface ExplicitArrays {
@@ -36,7 +38,10 @@ export interface ExplicitArrays {
   positions: Float32Array;
   /** Atlas coordinates with the half-texel inset, eight per quad. */
   uvs: Float32Array;
+  /** The tint times the corner's shade. */
   colours: Float32Array;
+  /** Sky and block light of each corner in sixteenths of a level, two per corner. */
+  levels: Uint8Array;
   indices: Uint32Array;
 }
 
@@ -49,12 +54,7 @@ export function buildLayers(faces: Face[], table: PreparedTable): LayerArrays[] 
   const builders = Array.from({ length: LAYERS }, () => new LayerBuilder());
   const merged = mergeFaces(faces);
   for (const rectangle of merged.rectangles) {
-    addInstance(builders[rectangle.quad.layer], rectangle.origin, rectangle.width, rectangle.height, rectangle.quad, rectangle.tint, [
-      rectangle.light,
-      rectangle.light,
-      rectangle.light,
-      rectangle.light,
-    ]);
+    addInstance(builders[rectangle.quad.layer], rectangle.origin, rectangle.width, rectangle.height, rectangle.quad, rectangle.tint, rectangle.light);
   }
   for (const face of merged.loose) {
     const builder = builders[face.quad.layer];
@@ -78,32 +78,45 @@ function addInstance(
   height: number,
   quad: PreparedQuad,
   tint: number[],
-  light: number[],
+  light: FaceLight,
 ): void {
   const [first, second] = TANGENTS[quad.direction];
-  const templateLight = [0, 0, 0, 0];
   const corner = quad.corners;
   const templateIndex: number[] = [];
+  const start = builder.count * 4;
   for (let index = 0; index < 4; index++) {
     const s = corner[index * 3 + first] > 8 ? 1 : 0;
     const t = corner[index * 3 + second] > 8 ? 1 : 0;
-    templateIndex.push(TEMPLATE_INDEX[s][t]);
-    templateLight[TEMPLATE_INDEX[s][t]] = light[index];
+    const template = TEMPLATE_INDEX[s][t];
+    templateIndex.push(template);
+    builder.shade[start + template] = light.shade[index];
+    builder.sky[start + template] = light.sky[index];
+    builder.block[start + template] = light.block[index];
   }
-  const zeroTwo = light[0] + light[2] >= light[1] + light[3];
-  const diagonal = zeroTwo ? [templateIndex[0], templateIndex[2]] : [templateIndex[1], templateIndex[3]];
+  const diagonal = splitsZeroTwo(light) ? [templateIndex[0], templateIndex[2]] : [templateIndex[1], templateIndex[3]];
   const splitsAlongZeroTwo = diagonal[0] + diagonal[1] === 2;
 
   builder.origin.push(origin[0], origin[1], origin[2]);
   builder.size.push(width, height);
   builder.direction.push(quad.direction);
-  builder.shade.push(UNSHADED);
   builder.pattern.push(quad.pattern | (splitsAlongZeroTwo ? 8 : 0));
   builder.cell.push(quad.cell[0], quad.cell[1]);
   builder.tint.push(tint[0], tint[1], tint[2]);
-  builder.light.push(...templateLight);
   builder.count++;
 }
+
+/** Whether a quad splits along its corner 0 to 2 diagonal: the brighter diagonal, as the game picks it, so a dark corner does
+ * not smear across the face. */
+function splitsZeroTwo(light: FaceLight): boolean {
+  return brightness(light, 0) + brightness(light, 2) >= brightness(light, 1) + brightness(light, 3);
+}
+
+function brightness(light: FaceLight, corner: number): number {
+  return light.shade[corner] * (Math.max(light.sky[corner], light.block[corner]) + DARK_WEIGHT);
+}
+
+/** Keeps the shade of an unlit corner in the comparison, so faces in the dark still split by their ambient occlusion. */
+const DARK_WEIGHT = 64;
 
 /** Template corners run (0, 0), (1, 0), (1, 1), (0, 1) across the face's first and second tangents. */
 const TEMPLATE_INDEX = [
@@ -123,11 +136,11 @@ function addExplicit(builder: LayerBuilder, face: Face, table: PreparedTable): v
     );
     builder.uvs.push(uvs[corner * 2], uvs[corner * 2 + 1]);
     for (const channel of face.tint) {
-      builder.colours.push((channel / 255) * (face.light[corner] / 255));
+      builder.colours.push((channel / 255) * (face.light.shade[corner] / 255));
     }
+    builder.levels.push(face.light.sky[corner], face.light.block[corner]);
   }
-  const light = face.light;
-  const split = light[0] + light[2] >= light[1] + light[3] ? ZERO_TWO : ONE_THREE;
+  const split = splitsZeroTwo(face.light) ? ZERO_TWO : ONE_THREE;
   for (const index of split) {
     builder.indices.push(base + index);
   }
@@ -156,15 +169,17 @@ class LayerBuilder {
   origin: number[] = [];
   size: number[] = [];
   direction: number[] = [];
-  shade: number[] = [];
   pattern: number[] = [];
   cell: number[] = [];
   tint: number[] = [];
-  light: number[] = [];
+  shade: number[] = [];
+  sky: number[] = [];
+  block: number[] = [];
   explicitQuads = 0;
   positions: number[] = [];
   uvs: number[] = [];
   colours: number[] = [];
+  levels: number[] = [];
   indices: number[] = [];
 
   finish(): LayerArrays {
@@ -174,17 +189,19 @@ class LayerBuilder {
         origin: Uint8Array.from(this.origin),
         size: Uint8Array.from(this.size),
         direction: Uint8Array.from(this.direction),
-        shade: Uint8Array.from(this.shade),
         pattern: Uint8Array.from(this.pattern),
         cell: Uint16Array.from(this.cell),
         tint: Uint8Array.from(this.tint),
-        light: Uint8Array.from(this.light),
+        shade: Uint8Array.from(this.shade),
+        sky: Uint8Array.from(this.sky),
+        block: Uint8Array.from(this.block),
       },
       explicit: {
         quads: this.explicitQuads,
         positions: Float32Array.from(this.positions),
         uvs: Float32Array.from(this.uvs),
         colours: Float32Array.from(this.colours),
+        levels: Uint8Array.from(this.levels),
         indices: Uint32Array.from(this.indices),
       },
     };

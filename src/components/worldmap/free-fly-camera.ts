@@ -25,11 +25,13 @@ const CONTROL_KEYS = new Set([
 export interface FlyInput {
   /** Called when the keys or the mouse move the camera, so a followed player can be let go. */
   onInput: () => void;
+  /** Called when the view takes or gives up the pointer. */
+  onCapture?: (captured: boolean) => void;
 }
 
 /**
  * Spectator-style camera: flies through blocks with no collision. Hold the right button to look around, or
- * double-click to keep the mouse captured until Escape.
+ * double-click to keep the mouse captured until Escape or Left Alt.
  */
 export class FreeFlyCamera {
   readonly position = new Vector3(0, 80, 0);
@@ -44,12 +46,13 @@ export class FreeFlyCamera {
 
   /**
    * Connects input to `element`. Holding the right button looks around until it is released; a double click locks the
-   * pointer until Escape. Keys move the camera while the view has focus or holds the pointer, so typing elsewhere is safe.
+   * pointer until Escape or Left Alt. Keys move the camera while the view has focus or holds the pointer, so typing elsewhere is safe.
    * The wheel sets the flying speed. The returned function removes every listener and releases the pointer.
    */
   attach(element: HTMLElement, input: FlyInput): () => void {
     let holding = false;
     let sticky = false;
+    let altFreedPointer = false;
     element.tabIndex = 0;
 
     const lock = () => {
@@ -68,6 +71,7 @@ export class FreeFlyCamera {
     };
     const onLockChange = () => {
       this.captured = document.pointerLockElement === element;
+      input.onCapture?.(this.captured);
       if (!this.captured) {
         holding = false;
         sticky = false;
@@ -106,6 +110,13 @@ export class FreeFlyCamera {
       this.pitch = clamp(this.pitch - event.movementY * LOOK_SENSITIVITY, -PITCH_LIMIT, PITCH_LIMIT);
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "AltLeft" && this.captured) {
+        // Alt alone opens the browser's menu on some systems, which would take the keys away from the view.
+        event.preventDefault();
+        altFreedPointer = true;
+        release();
+        return;
+      }
       if (!this.captured && document.activeElement !== element) {
         return;
       }
@@ -116,6 +127,10 @@ export class FreeFlyCamera {
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "AltLeft" && altFreedPointer) {
+        altFreedPointer = false;
+        event.preventDefault();
+      }
       this.keys.delete(event.code);
     };
     const onBlur = () => this.keys.clear();
@@ -173,6 +188,11 @@ export class FreeFlyCamera {
     camera.position.copy(this.position);
     camera.rotation.order = "YXZ";
     camera.rotation.set(this.pitch, this.yaw, 0);
+  }
+
+  /** Whether the view holds the pointer, so the mouse looks around and the middle of the view is where it points. */
+  holdsPointer(): boolean {
+    return this.captured;
   }
 
   /** Whether a movement key is held, which takes the camera back from a glide or a followed player. */

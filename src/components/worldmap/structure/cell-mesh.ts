@@ -1,6 +1,7 @@
 // Faces of one cell, lit and culled the way the game draws them: smooth lighting from the blocks around each corner, flat lighting
 // for models without ambient occlusion, the brightness of each face direction, and the heights and culling of fluids and bars.
-// Corners and texture coordinates stay in the server's integer packing, so the output can be compared with it exactly.
+// A corner carries its shade and its sky and block light apart, and the shader turns them into brightness, so the time of
+// day and the brightness setting change without meshing anything again.
 
 import { tintFor } from "./biome-tint";
 import { CELL_BLOCKS, type CellVoxels, PADDED, paddedIndex } from "./bundle";
@@ -37,7 +38,8 @@ const DOWN = 0;
 const UP = 1;
 const AIR_STATE = 0;
 const OPEN_SKY = 15;
-const FULL_LIGHT = 15;
+/** Light levels are kept in sixteenths, as the game packs them, so a blended corner keeps its fraction. */
+const LEVEL_STEPS = 16;
 const FULL_BLOCK_FACES = 0b111111;
 /** The shade a full-block neighbour gives a corner. Other blocks leave the corner bright. */
 const FULL_BLOCK_SHADE = 0.2;
@@ -55,8 +57,16 @@ export interface Face {
   /** The quad's corners, lowered to the fluid's surface where the quad is part of one. */
   corners: Float32Array;
   tint: number[];
-  /** Brightness of each corner, 0 to 255, with the face's directional brightness already in it. */
-  light: number[];
+  light: FaceLight;
+}
+
+/** The light of a face's four corners. */
+export interface FaceLight {
+  /** Ambient occlusion times the face's directional brightness, 0 to 255. */
+  shade: number[];
+  /** Sky and block light in sixteenths of a level, so 240 is level 15. */
+  sky: number[];
+  block: number[];
 }
 
 export function meshCell(voxels: CellVoxels, table: PreparedTable): Face[] {
@@ -166,7 +176,7 @@ function lowered(corners: Float32Array, height: number): Float32Array {
 
 /** The smooth lighting of a face, as the game computes it. Each corner averages the shade of the two blocks beside it, the block
  * diagonal to it and the block the face's own position is in, and blends their light the same way. */
-function smoothLight(voxels: CellVoxels, table: PreparedTable, index: number, block: PreparedBlock, quad: PreparedQuad): number[] {
+function smoothLight(voxels: CellVoxels, table: PreparedTable, index: number, block: PreparedBlock, quad: PreparedQuad): FaceLight {
   const out = DIRECTION_STEP[quad.direction];
   const cubic = isCubic(quad, block);
   const base = cubic ? index + out : index;
@@ -175,7 +185,7 @@ function smoothLight(voxels: CellVoxels, table: PreparedTable, index: number, bl
   const [first, second] = TANGENTS[quad.direction];
   const neighbours = OCCLUSION_NEIGHBOURS[quad.direction];
   const directional = directionalFactor(table, quad);
-  const light: number[] = [0, 0, 0, 0];
+  const light: FaceLight = { shade: [0, 0, 0, 0], sky: [0, 0, 0, 0], block: [0, 0, 0, 0] };
   for (let corner = 0; corner < 4; corner++) {
     const alongFirst = DIRECTION_STEP[AXIS_SIDES[first][quad.corners[corner * 3 + first] < 8 ? 0 : 1]];
     const alongSecond = DIRECTION_STEP[AXIS_SIDES[second][quad.corners[corner * 3 + second] < 8 ? 0 : 1]];
@@ -186,17 +196,20 @@ function smoothLight(voxels: CellVoxels, table: PreparedTable, index: number, bl
     const shadeValue =
       (shadeAt(voxels, table.blocks, sideFirst) + shadeAt(voxels, table.blocks, sideSecond) + shadeAt(voxels, table.blocks, diagonal) + ownShade) / 4;
     const blended = smoothBlend(lightCoords(voxels, sideFirst), lightCoords(voxels, sideSecond), lightCoords(voxels, diagonal), centre);
-    light[corner] = clampByte(255 * shadeValue * directional * lightCurve(Math.max(sky(blended), blockLevel(blended)), table.ambientLight));
+    light.shade[corner] = clampByte(255 * shadeValue * directional);
+    light.sky[corner] = (blended >> 16) & 0xff;
+    light.block[corner] = blended & 0xff;
   }
   return light;
 }
 
-/** The brightness of a model without ambient occlusion: one level for each face, from the block the face looks at. */
-function flatLight(voxels: CellVoxels, table: PreparedTable, index: number, block: PreparedBlock, quad: PreparedQuad): number[] {
+/** The light of a model without ambient occlusion: one level for each face, from the block the face looks at. */
+function flatLight(voxels: CellVoxels, table: PreparedTable, index: number, block: PreparedBlock, quad: PreparedQuad): FaceLight {
   const source = isCubic(quad, block) ? index + DIRECTION_STEP[quad.direction] : index;
-  const level = Math.max(skyAt(voxels, source), blockLightAt(voxels, source));
-  const value = clampByte(255 * directionalFactor(table, quad) * lightCurve(level, table.ambientLight));
-  return [value, value, value, value];
+  const shade = clampByte(255 * directionalFactor(table, quad));
+  const sky = skyAt(voxels, source) * LEVEL_STEPS;
+  const blockLight = blockLightAt(voxels, source) * LEVEL_STEPS;
+  return { shade: [shade, shade, shade, shade], sky: [sky, sky, sky, sky], block: [blockLight, blockLight, blockLight, blockLight] };
 }
 
 /** A cube's face: flat on its block's boundary, or flat against a block with a full collision. */
@@ -252,13 +265,6 @@ function replaceDark(value: number, centre: number): number {
     return centre;
   }
   return sky(value) === 0 ? value | (centre & 0xff0000) : value;
-}
-
-function lightCurve(level: number, ambient: number): number {
-  const t = Math.min(Math.max(Math.fround(level / FULL_LIGHT), 0), 1);
-  const numerator = Math.fround(Math.fround(1 - ambient) * t);
-  const denominator = Math.fround(4 - Math.fround(3 * t));
-  return Math.fround(ambient + Math.fround(numerator / denominator));
 }
 
 function clampByte(value: number): number {

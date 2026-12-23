@@ -48,10 +48,13 @@ function transferables(layer: LayerArrays): ArrayBuffer[] {
     instances.pattern.buffer,
     instances.cell.buffer,
     instances.tint.buffer,
-    instances.light.buffer,
+    instances.shade.buffer,
+    instances.sky.buffer,
+    instances.block.buffer,
     explicit.positions.buffer,
     explicit.uvs.buffer,
     explicit.colours.buffer,
+    explicit.levels.buffer,
     explicit.indices.buffer,
   ] as ArrayBuffer[];
 }

@@ -47,7 +47,10 @@ export interface BlockJson {
 export interface BlockTableJson {
   atlasWidth: number;
   atlasHeight: number;
+  /** The least light a block takes in the dimension, from 0 to 1. */
   ambientLight: number;
+  /** Whether the dimension's sky lights it. Tables written before the flag existed leave it out, and count as lit. */
+  skylight?: boolean;
   /** The brightness of each face direction: down, up, north, south, west, east. */
   cardinalLighting: number[];
   names: string[];
@@ -113,7 +116,6 @@ export interface PreparedTable {
   biomes: BiomeJson[];
   atlasWidth: number;
   atlasHeight: number;
-  ambientLight: number;
   cardinal: number[];
 }
 
@@ -152,7 +154,6 @@ export function prepareTable(blocks: BlockTableJson, biomes: BiomeJson[]): Prepa
     biomes,
     atlasWidth: blocks.atlasWidth,
     atlasHeight: blocks.atlasHeight,
-    ambientLight: Math.fround(blocks.ambientLight),
     cardinal: blocks.cardinalLighting.map((value) => Math.fround(value)),
   };
 }

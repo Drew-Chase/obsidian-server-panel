@@ -22,6 +22,8 @@ export interface WorldMapDimension {
 export interface WorldMapStatus {
   enabled: boolean;
   rendering: boolean;
+  /** How far the running render is, in words, such as "Rendering 12 of 80 regions". */
+  progress: string | null;
   lastError: string | null;
   packKey: string | null;
   lastFullPass: number | null;
@@ -81,7 +83,8 @@ export function useWorldMapStatus(instanceId: number, enabled = true) {
     queryKey: [...worldMapKey(instanceId), "status"] as const,
     queryFn: () => api.get<WorldMapStatus>(`/instances/${instanceId}/worldmap/status`),
     enabled: enabled && isInstanceId(instanceId),
-    refetchInterval: (query) => (query.state.data?.rendering ? 4000 : 30000),
+    // An empty map is a page someone is waiting on, so it looks as often as a running render does.
+    refetchInterval: (query) => (query.state.data && (query.state.data.rendering || query.state.data.regions === 0) ? 2000 : 30000),
   });
 }
 
@@ -97,7 +100,7 @@ export function useWorldMapManifest(instanceId: number, folder: string, revision
   return useQuery({
     queryKey: [...worldMapKey(instanceId), "manifest", folder, revision] as const,
     queryFn: () => api.get<WorldMapManifest>(`/instances/${instanceId}/worldmap/dimensions/${folder}`),
-    enabled: isInstanceId(instanceId),
+    enabled: isInstanceId(instanceId) && folder !== "",
     // The key names the render revision, so a manifest stays current until the revision moves.
     staleTime: Infinity,
     placeholderData: keepPreviousData,
@@ -184,7 +187,7 @@ export function dimensionLabel(id: string): string {
 }
 
 export function renderSummary(status: WorldMapStatus): string {
-  if (status.rendering) return "Rendering…";
+  if (status.rendering) return status.progress ?? "Rendering…";
   if (status.lastError) return "Last render failed";
   if (status.lastFullPass) return `Full render ${new Date(status.lastFullPass * 1000).toLocaleString()}`;
   return "Waiting for the first full render";

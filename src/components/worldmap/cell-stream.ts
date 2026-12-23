@@ -1,7 +1,10 @@
 import { NearestFilter, NearestMipmapNearestFilter, NoColorSpace, type Scene, type Texture, TextureLoader, Vector2, type Vector3 } from "three";
-import type { CellCoord, MapManifest, MapSource, SectionEntry } from "./map-source";
+import type { CellCoord, MapManifest, MapSource } from "./map-source";
+import { enterBox, pickLayers } from "./pick";
+import { CELL_BLOCKS, locate, type RegionCells, regionCells } from "./region-cells";
 import { CellMesher, MESH_VERSION, MesherClosedError, type MeshedCell, workerCount } from "./structure/cell-mesher";
 import { type CellMaterials, type CellObject, buildCell, createCellMaterials } from "./structure/cell-scene";
+import { applyDimensionLight, applyLightSettings, DEFAULT_LIGHT, type LightSettings } from "./structure/light-shader";
 import { type MeshCache, type MeshKey, openMeshCache } from "./structure/mesh-cache";
 import { type BiomeJson, type BlockTableJson, StaleTablesError } from "./structure/tables";
 
@@ -9,14 +12,12 @@ import { type BiomeJson, type BlockTableJson, StaleTablesError } from "./structu
 const LOAD_DISTANCE = 160;
 /** Loaded cells farther than LOAD_DISTANCE plus this margin are released. */
 const UNLOAD_MARGIN = 96;
-/** A cell is four chunks and four sections on each side: 64 blocks, the grid the server bundles by. */
-const CELL_BLOCKS = 64;
-/** Cells per region side, since a region is 32 chunks. */
-const CELLS_PER_REGION = 8;
 const MAX_CONCURRENT_LOADS = 6;
 const RETRY_MS = 30_000;
 const FETCH_TIMEOUT_MS = 20_000;
 const RELOAD_MS = 10_000;
+/** How far a click reaches, in blocks. */
+const PICK_REACH = 512;
 
 type CellState = "idle" | "queued" | "loading";
 
@@ -56,9 +57,13 @@ export interface CellStreamOptions {
 /**
  * Streams one dimension's cells into the scene around the camera. A mesh stays on screen until its replacement is built, so a
  * refresh, a table swap or a new pack never empties the scene. Only cells that leave the map are removed.
+ *
+ * The manifest says which cells exist as one bit each, so only the cells near the camera are ever tracked, however large the
+ * world is.
  */
 export class CellStream {
   private readonly cells = new Map<string, Cell>();
+  private regions = new Map<string, RegionCells>();
   private readonly meshCache: MeshCache = openMeshCache();
   private manifest?: MapManifest;
   private atlas?: Texture;
@@ -68,6 +73,8 @@ export class CellStream {
   private mesher?: CellMesher;
   private tablesWanted?: string;
   private tablesLoaded?: string;
+  private light: LightSettings = DEFAULT_LIGHT;
+  private dimensionLight = { ambient: 0, skylight: true };
   private inFlight = 0;
   private reported = "";
   private disposed = false;
@@ -85,30 +92,19 @@ export class CellStream {
   apply(next: MapManifest): void {
     const packChanged = this.manifest !== undefined && this.manifest.packKey !== next.packKey;
     this.manifest = next;
-    const versions = new Map(next.tiles.map((tile) => [`${tile.x},${tile.z}`, tile.version]));
-    const coords = new Map<string, CellCoord>();
-    for (const section of next.sections) {
-      const coord = cellOf(section);
-      coords.set(coord.join(","), coord);
-    }
+    this.regions = regionCells(next);
     for (const [key, cell] of this.cells) {
-      if (!coords.has(key)) {
+      const version = this.versionOf(cell.coord);
+      if (version === undefined) {
         cell.generation++;
         this.release(cell);
         this.cells.delete(key);
-      }
-    }
-    for (const [key, coord] of coords) {
-      const version = versions.get(regionOf(coord)) ?? 0;
-      const existing = this.cells.get(key);
-      if (!existing) {
-        this.cells.set(key, { coord, version, generation: 0, state: "idle", retryAt: 0, stale: false, failed: false });
-      } else if (existing.version !== version || packChanged) {
-        existing.version = version;
-        existing.generation++;
-        existing.stale = existing.object !== undefined;
-        existing.retryAt = 0;
-        if (existing.state === "loading") existing.state = "idle";
+      } else if (cell.version !== version || packChanged) {
+        cell.version = version;
+        cell.generation++;
+        cell.stale = cell.object !== undefined;
+        cell.retryAt = 0;
+        if (cell.state === "loading") cell.state = "idle";
       }
     }
     const tables = tablesKeyOf(next);
@@ -121,7 +117,8 @@ export class CellStream {
   refresh(): void {
     if (!this.manifest) return;
     const now = performance.now();
-    for (const cell of this.cells.values()) {
+    this.track();
+    for (const [key, cell] of this.cells) {
       const distance = distanceToCell(cell.coord, this.options.position);
       if (cell.object && distance > LOAD_DISTANCE + UNLOAD_MARGIN) {
         this.release(cell);
@@ -130,9 +127,45 @@ export class CellStream {
       } else if (cell.state === "idle" && distance <= LOAD_DISTANCE && now >= cell.retryAt && (!cell.object || cell.stale)) {
         cell.state = "queued";
       }
+      if (!cell.object && cell.state === "idle" && distance > LOAD_DISTANCE + UNLOAD_MARGIN) {
+        this.cells.delete(key);
+      }
     }
     this.pump();
     this.report("Streaming");
+  }
+
+  /** Sets the brightness and the time of day. Nothing is meshed again: the materials read both. */
+  setLight(settings: LightSettings): void {
+    this.light = settings;
+    if (this.materials) applyLightSettings(this.materials.light, settings);
+  }
+
+  /** The block of the loaded cells that a ray from `origin` along `direction` hits first, in world blocks. */
+  pick(origin: Vector3, direction: Vector3): [number, number, number] | undefined {
+    const from: [number, number, number] = [origin.x, origin.y, origin.z];
+    const along: [number, number, number] = [direction.x, direction.y, direction.z];
+    const crossed: { cell: Cell; enter: number }[] = [];
+    for (const cell of this.cells.values()) {
+      if (!cell.object) continue;
+      const low = cell.coord.map((value) => value * CELL_BLOCKS) as [number, number, number];
+      const high = low.map((value) => value + CELL_BLOCKS) as [number, number, number];
+      const enter = enterBox(from, along, low, high);
+      if (enter < PICK_REACH) crossed.push({ cell, enter });
+    }
+    crossed.sort((a, b) => a.enter - b.enter);
+    let nearest = PICK_REACH;
+    let found: [number, number, number] | undefined;
+    for (const { cell, enter } of crossed) {
+      if (enter > nearest) break;
+      const base = cell.coord.map((value) => value * CELL_BLOCKS);
+      const local: [number, number, number] = [from[0] - base[0], from[1] - base[1], from[2] - base[2]];
+      const hit = pickLayers(cell.object!.layers, local, along, nearest);
+      if (!hit) continue;
+      nearest = hit.distance;
+      found = [hit.block[0] + base[0], hit.block[1] + base[1], hit.block[2] + base[2]];
+    }
+    return found;
   }
 
   stats(): StreamStats {
@@ -159,6 +192,32 @@ export class CellStream {
     this.meshCache.close();
     this.atlas?.dispose();
     if (this.materials) disposeMaterials(this.materials);
+  }
+
+  /** Starts tracking the cells within reach of the camera that hold structure. */
+  private track(): void {
+    const { x, y, z } = this.options.position;
+    const low = (value: number) => Math.floor((value - LOAD_DISTANCE) / CELL_BLOCKS);
+    const high = (value: number) => Math.floor((value + LOAD_DISTANCE) / CELL_BLOCKS);
+    for (let cx = low(x); cx <= high(x); cx++) {
+      for (let cz = low(z); cz <= high(z); cz++) {
+        for (let cy = low(y); cy <= high(y); cy++) {
+          const coord: CellCoord = [cx, cy, cz];
+          const key = coord.join(",");
+          if (this.cells.has(key)) continue;
+          const version = this.versionOf(coord);
+          if (version === undefined || distanceToCell(coord, this.options.position) > LOAD_DISTANCE) continue;
+          this.cells.set(key, { coord, version, generation: 0, state: "idle", retryAt: 0, stale: false, failed: false });
+        }
+      }
+    }
+  }
+
+  /** The render a cell belongs to, or `undefined` when the map holds nothing there. */
+  private versionOf(coord: CellCoord): number | undefined {
+    const { region, localX, localZ } = locate(coord);
+    const cells = this.regions.get(region);
+    return cells?.has(localX, coord[1], localZ) ? cells.version : undefined;
   }
 
   private readonly onVisibility = (): void => {
@@ -279,6 +338,8 @@ export class CellStream {
       .then(([blocks, biomes]) => {
         if (this.disposed || this.tablesWanted !== key) return;
         this.mesher?.dispose();
+        this.dimensionLight = { ambient: blocks.ambientLight, skylight: blocks.skylight ?? true };
+        this.lightMaterials();
         this.mesher = new CellMesher(blocks, biomes, workerCount());
         if (document.hidden) this.mesher.pause();
         this.tablesLoaded = key;
@@ -311,6 +372,7 @@ export class CellStream {
         bindAtlas(this.materials, texture, width, height);
       } else {
         this.materials = createCellMaterials(texture, width, height);
+        this.lightMaterials();
       }
       previous?.dispose();
       this.pump();
@@ -325,6 +387,12 @@ export class CellStream {
     texture.minFilter = NearestMipmapNearestFilter;
     texture.generateMipmaps = true;
     texture.flipY = false;
+  }
+
+  private lightMaterials(): void {
+    if (!this.materials) return;
+    applyLightSettings(this.materials.light, this.light);
+    applyDimensionLight(this.materials.light, this.dimensionLight.ambient, this.dimensionLight.skylight);
   }
 
   /** Asks for the manifest again after a moment, so a failed table or atlas load is tried once more. */
@@ -343,15 +411,6 @@ export class CellStream {
     this.reported = key;
     this.options.onProgress(message, busy);
   }
-}
-
-function cellOf(entry: SectionEntry): CellCoord {
-  return [Math.floor(entry.x / 4), Math.floor(entry.y / 4), Math.floor(entry.z / 4)];
-}
-
-/** The region a cell lies in, as the `x,z` key of the manifest's tiles. */
-function regionOf(coord: CellCoord): string {
-  return `${Math.floor(coord[0] / CELLS_PER_REGION)},${Math.floor(coord[2] / CELLS_PER_REGION)}`;
 }
 
 /** Distance in blocks from `point` to the nearest face of a cell, or zero when the point is inside it. */

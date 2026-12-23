@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   dimensionLabel,
   renderSummary,
+  useWorldMapManifest,
   useWorldMapPlayers,
   useWorldMapStatus,
   worldMapSkinBase,
@@ -14,9 +15,15 @@ import { EmptyState } from "../ui/EmptyState";
 import { useFullscreen } from "../ui/useFullscreen";
 import type { FollowMode, MapFocus } from "./map-focus";
 import { mapMemory, rememberView, type MapView } from "./map-memory";
+import type { MapWaypoint } from "./map-source";
+import { PinReadout } from "./PinReadout";
+import type { MapPlace, MapPoint } from "./waypoints";
+import { WaypointsPanel } from "./WaypointsPanel";
 import { MapStats } from "./map-stats";
 import { MapStatsCard } from "./MapStatsCard";
 import { DimensionsPanel } from "./DimensionsPanel";
+import { LightingPanel } from "./LightingPanel";
+import { DEFAULT_LIGHT, type LightSettings } from "./structure/light-shader";
 import { followTargetFolder } from "./dimension-follow";
 import { MapToolbarGroup } from "./MapToolbar";
 import { MapToolbarButton } from "./MapToolbarButton";
@@ -27,6 +34,7 @@ import { useViewerHeartbeat } from "./use-viewer-heartbeat";
 import { WorldMapViewer } from "./WorldMapViewer";
 
 const NO_PLAYERS: readonly LivePlayer[] = [];
+const NO_WAYPOINTS: readonly MapWaypoint[] = [];
 
 /** The built-in map: the top-down tiles or the free-fly 3D view, a dimension picker, the render status and the players. */
 export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: number; canViewPlayers: boolean }) {
@@ -44,6 +52,13 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
   const [playersOpen, setPlayersOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [dimensionsOpen, setDimensionsOpen] = useState(false);
+  const [lightingOpen, setLightingOpen] = useState(false);
+  const [waypointsOpen, setWaypointsOpen] = useState(false);
+  const [pin, setPin] = useState<(MapPoint & { folder: string }) | null>(null);
+  const [place, setPlace] = useState<MapPlace | null>(null);
+  /** Whether the 3D view opens standing on the ground: when it opens from the top-down view, not when the page loads. */
+  const [startOnGround, setStartOnGround] = useState(false);
+  const [light, setLightState] = useState<LightSettings>(() => mapMemory(instanceId).light ?? DEFAULT_LIGHT);
   const nonce = useRef(0);
   const frame = useRef<HTMLDivElement>(null);
   const stats = useMemo(() => new MapStats(), []);
@@ -55,6 +70,8 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
 
   const dimensions = status.data?.dimensions.filter((dimension) => dimension.regions > 0) ?? [];
   const dimension = dimensions.find((entry) => entry.folder === picked) ?? dimensions[0];
+  const manifest = useWorldMapManifest(instanceId, dimension?.folder ?? "", status.data?.revision ?? 0);
+  const waypoints = manifest.data?.waypoints ?? NO_WAYPOINTS;
   const reportView = useViewerHeartbeat(instanceId, {
     folder: dimension?.folder ?? "",
     mode: view,
@@ -86,10 +103,10 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
     return (
       <EmptyState
         icon="lucide:map"
-        title={status.data.rendering ? "Rendering the first map" : "Nothing rendered yet"}
+        title={status.data.rendering ? (status.data.progress ?? "Rendering the first map") : "Nothing rendered yet"}
         description={
           status.data.rendering
-            ? "Large worlds take a while. The map appears here once the first regions are done."
+            ? "The map appears here as soon as the first regions are done, and grows while the rest render."
             : "The map renders from the world files. Turn updates on in Settings, or render now."
         }
       />
@@ -104,10 +121,24 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
     setFollowing(null);
     showDimension(folder);
   };
+  const chooseLight = (next: LightSettings) => {
+    setLightState(next);
+    rememberView(instanceId, { light: next });
+  };
+  const hasSky = dimension.id !== "minecraft:the_nether" && dimension.id !== "minecraft:the_end";
   const chooseView = (next: MapView) => {
+    if (next === view) return;
+    setStartOnGround(next === "free");
     setViewState(next);
     rememberView(instanceId, { view: next });
   };
+  const chooseWaypoint = (waypoint: MapWaypoint) => {
+    setFollowing(null);
+    nonce.current += 1;
+    setPlace({ x: waypoint.x, y: waypoint.y, z: waypoint.z, nonce: nonce.current });
+  };
+  const pick = (point: MapPoint) => setPin({ ...point, folder: dimension.folder });
+  const shownPin = pin?.folder === dimension.folder ? pin : null;
   const focusPlayer = (player: LivePlayer) => {
     const home = dimensions.find((entry) => entry.id === player.dimension);
     if (home && home.folder !== dimension.folder) showDimension(home.folder);
@@ -144,6 +175,10 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
             track={track}
             revision={status.data.revision}
             focus={focus}
+            waypoints={waypoints}
+            pin={shownPin}
+            place={place}
+            onPick={pick}
             onPan={() => setFollowing(null)}
             onPlace={reportView}
           />
@@ -157,6 +192,12 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
             revision={status.data.revision}
             focus={focus}
             stats={stats}
+            light={light}
+            waypoints={waypoints}
+            pin={shownPin}
+            place={place}
+            startOnGround={startOnGround}
+            onPick={pick}
             onPlace={reportView}
             onInput={() => setFollowing(null)}
           />
@@ -179,6 +220,16 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
               pressed={dimensionsOpen}
               onPress={() => setDimensionsOpen((open) => !open)}
             />
+            <MapToolbarButton
+              label="Waypoints"
+              icon="lucide:flag"
+              pressed={waypointsOpen}
+              badge={waypoints.length}
+              onPress={() => setWaypointsOpen((open) => !open)}
+            />
+            {view === "free" && (
+              <MapToolbarButton label="Lighting" icon="lucide:sun" pressed={lightingOpen} onPress={() => setLightingOpen((open) => !open)} />
+            )}
             {canViewPlayers && (
               <MapToolbarButton
                 label="Players"
@@ -200,7 +251,8 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
             </MapToolbarGroup>
           )}
         </div>
-        {(statsOpen || dimensionsOpen || (canViewPlayers && playersOpen)) && (
+        {shownPin && <PinReadout point={shownPin} onClear={() => setPin(null)} />}
+        {(statsOpen || dimensionsOpen || waypointsOpen || (view === "free" && lightingOpen) || (canViewPlayers && playersOpen)) && (
           <div
             className={cn(
               "pointer-events-none absolute top-14 left-3 z-10 flex w-80 max-w-[calc(100%-1.5rem)] flex-col",
@@ -221,6 +273,10 @@ export function WorldMapPanel({ instanceId, canViewPlayers }: { instanceId: numb
                   onChoose={chooseDimension}
                   onClose={() => setDimensionsOpen(false)}
                 />
+              )}
+              {waypointsOpen && <WaypointsPanel waypoints={waypoints} onChoose={chooseWaypoint} onClose={() => setWaypointsOpen(false)} />}
+              {view === "free" && lightingOpen && (
+                <LightingPanel light={light} hasSky={hasSky} onChange={chooseLight} onClose={() => setLightingOpen(false)} />
               )}
               {canViewPlayers && playersOpen && (
                 <PlayersPanel
@@ -271,11 +327,17 @@ interface FreeViewProps {
   revision: number;
   focus: MapFocus | null;
   stats: MapStats;
+  light: LightSettings;
+  waypoints: readonly MapWaypoint[];
+  pin: MapPoint | null;
+  place: MapPlace | null;
+  startOnGround: boolean;
+  onPick: (point: MapPoint) => void;
   onPlace: (place: { x: number; y: number; z: number }) => void;
   onInput: () => void;
 }
 
-function FreeView({ instanceId, folder, dimensionId, players, track, revision, focus, stats, onPlace, onInput }: FreeViewProps) {
+function FreeView({ instanceId, folder, dimensionId, ...rest }: FreeViewProps) {
   const source = useMemo(() => worldMapSource(instanceId, folder), [instanceId, folder]);
   return (
     <WorldMapViewer
@@ -283,14 +345,8 @@ function FreeView({ instanceId, folder, dimensionId, players, track, revision, f
       instanceId={instanceId}
       folder={folder}
       dimensionId={dimensionId}
-      revision={revision}
-      players={players}
-      track={track}
       skinBase={worldMapSkinBase(instanceId)}
-      focus={focus}
-      stats={stats}
-      onPlace={onPlace}
-      onInput={onInput}
+      {...rest}
     />
   );
 }

@@ -1,8 +1,10 @@
 /**
- * What the built-in map remembers for each instance: the view it was on, the dimension, and for each dimension the block
- * the views centre on, the 3D camera's height and facing, and the top-down zoom. Changes land in memory at once, and reach
+ * What the built-in map remembers for each instance: the view it was on, the dimension, the lighting, and for each dimension
+ * the block the views centre on, the 3D camera's height and facing, and the top-down zoom. Changes land in memory at once, and reach
  * local storage a moment later, so a camera that moves every frame does not write every frame.
  */
+
+import { DEFAULT_LIGHT, type LightSettings } from "./structure/light-shader";
 
 export type MapView = "top" | "free";
 
@@ -21,6 +23,7 @@ export interface DimensionMemory {
 export interface MapMemory {
   view?: MapView;
   folder?: string;
+  light?: LightSettings;
   dimensions: Record<string, DimensionMemory>;
 }
 
@@ -43,7 +46,7 @@ export function dimensionMemory(instanceId: number, folder: string): DimensionMe
   return mapMemory(instanceId).dimensions[folder] ?? {};
 }
 
-export function rememberView(instanceId: number, patch: { view?: MapView; folder?: string }): void {
+export function rememberView(instanceId: number, patch: { view?: MapView; folder?: string; light?: LightSettings }): void {
   Object.assign(mapMemory(instanceId), patch);
   scheduleWrite(instanceId);
 }
@@ -113,6 +116,13 @@ function sanitize(value: unknown): MapMemory {
   }
   if (typeof value.folder === "string") {
     memory.folder = value.folder;
+  }
+  if (isRecord(value.light)) {
+    const { brightness, night } = value.light;
+    memory.light = {
+      brightness: typeof brightness === "number" && brightness >= 0 && brightness <= 1 ? brightness : DEFAULT_LIGHT.brightness,
+      night: night === true,
+    };
   }
   if (isRecord(value.dimensions)) {
     for (const [folder, entry] of Object.entries(value.dimensions)) {

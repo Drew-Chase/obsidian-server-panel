@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import {
   useWorldMapManifest,
   worldMapDetailUrl,
@@ -8,6 +8,10 @@ import {
   type WorldMapTile,
 } from "../../api/worldmap";
 import { easeFactor } from "./ease";
+import { HeightMaps } from "./heights";
+import type { MapWaypoint } from "./map-source";
+import { TilePin, TileWaypoint } from "./TilePins";
+import { type MapPlace, type MapPoint, waypointKey } from "./waypoints";
 import type { MapFocus } from "./map-focus";
 import { dimensionMemory, rememberDimension } from "./map-memory";
 import { PlayerTag } from "./PlayerTag";
@@ -41,6 +45,11 @@ const COMMIT_EVERY = 0.25;
 /** A glide ends once the centre is this close to its goal, in blocks, and the zoom this close to its goal. */
 const SETTLED_BLOCKS = 0.05;
 const SETTLED_ZOOM = 0.001;
+/** A press that moves less than this many pixels is a click, which picks the block under it. */
+const CLICK_SLOP = 4;
+/** Going to a place zooms in at least this far, and waypoint names show from this zoom. */
+const PLACE_ZOOM = 2;
+const LABEL_ZOOM = 0.35;
 
 /** The block at the centre of the view, and the zoom in screen pixels per block. */
 interface View {
@@ -83,6 +92,10 @@ export function TileView({
   track,
   revision,
   focus,
+  waypoints,
+  pin,
+  place,
+  onPick,
   onPan,
   onPlace,
 }: {
@@ -93,6 +106,12 @@ export function TileView({
   track: PlayerTrack;
   revision: number;
   focus: MapFocus | null;
+  waypoints: readonly MapWaypoint[];
+  /** The block the last click picked. */
+  pin: MapPoint | null;
+  /** A place to glide to, such as a chosen waypoint. */
+  place: MapPlace | null;
+  onPick: (point: MapPoint) => void;
   /** Called when the viewer drags the map, so following a player can stop. */
   onPan: () => void;
   onPlace: (place: ViewPlace) => void;
@@ -118,6 +137,19 @@ export function TileView({
   const following = useRef<{ name: string; damper: PoseDamper } | null>(null);
   const glide = useRef<Glide | null>(null);
   const appliedFocus = useRef(-1);
+  const appliedPlace = useRef(place?.nonce ?? -1);
+  const source = useMemo(() => worldMapSource(instanceId, folder), [instanceId, folder]);
+  const heights = useMemo(() => new HeightMaps(source), [source]);
+  useEffect(() => {
+    if (manifest.data) heights.apply(manifest.data);
+  }, [heights, manifest.data]);
+
+  useLayoutEffect(() => {
+    if (!place || place.nonce === appliedPlace.current) return;
+    appliedPlace.current = place.nonce;
+    const from = shown.current ?? latest.current.view;
+    glide.current = { centre: { x: place.x + 0.5, z: place.z + 0.5 }, zoom: Math.max(from.zoom, PLACE_ZOOM) };
+  }, [place]);
 
   useLayoutEffect(() => {
     if (!stored || stored === committed.current) return;
@@ -233,6 +265,8 @@ export function TileView({
       shown.current = next;
 
       if (layer.current) {
+        layer.current.style.setProperty("--map-unzoom", String(1 / next.zoom));
+        layer.current.dataset.labels = next.zoom >= LABEL_ZOOM ? "shown" : "hidden";
         layer.current.style.transform = `translate(${state.size.width / 2 - (next.x - state.origin.x) * next.zoom}px, ${state.size.height / 2 - (next.z - state.origin.z) * next.zoom}px) scale(${next.zoom})`;
       }
       const names = new Set<string>();
@@ -276,7 +310,13 @@ export function TileView({
     if (element) markerElements.current.set(name, element);
     else markerElements.current.delete(name);
   };
-  const source = worldMapSource(instanceId, folder);
+  const pick = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const current = shown.current ?? view;
+    const x = Math.floor(current.x + (event.clientX - rect.left - size.width / 2) / current.zoom);
+    const z = Math.floor(current.z + (event.clientY - rect.top - size.height / 2) / current.zoom);
+    void heights.at(x, z).then((height) => onPick({ x, y: height === undefined ? null : height - 1, z }));
+  };
   const skinBase = worldMapSkinBase(instanceId);
   const inDimension = players.filter((player) => player.dimension === dimensionId);
   const detail = manifest.data && view.zoom >= DETAIL_ZOOM ? detailTilesOnScreen(instanceId, folder, view, size, origin, tiles) : [];
@@ -302,7 +342,12 @@ export function TileView({
         committed.current = next;
         setStored(next);
       }}
-      onPointerUp={() => setDrag(null)}
+      onPointerUp={(event: PointerEvent<HTMLDivElement>) => {
+        if (drag && event.button === 0 && Math.hypot(event.clientX - drag.pointerX, event.clientY - drag.pointerY) < CLICK_SLOP) {
+          pick(event);
+        }
+        setDrag(null);
+      }}
       onPointerCancel={() => setDrag(null)}
       onWheel={(event: WheelEvent<HTMLDivElement>) => {
         const rect = event.currentTarget.getBoundingClientRect();
@@ -323,7 +368,7 @@ export function TileView({
       {manifest.isError && <p className="p-4 text-sm text-rose">{manifest.error.message}</p>}
       {manifest.data && (
         <>
-          <div ref={layer} className="absolute top-0 left-0 origin-top-left">
+          <div ref={layer} className="group/map absolute top-0 left-0 origin-top-left">
             {tiles.map((tile) => (
               <RetryingImage
                 key={`${tile.file}:${tile.version}`}
@@ -352,6 +397,10 @@ export function TileView({
                 style={{ left: tile.left, top: tile.top, width: DETAIL_BLOCKS, height: DETAIL_BLOCKS }}
               />
             ))}
+            {waypoints.map((waypoint) => (
+              <TileWaypoint key={waypointKey(waypoint)} waypoint={waypoint} left={waypoint.x + 0.5 - origin.x} top={waypoint.z + 0.5 - origin.z} />
+            ))}
+            {pin && <TilePin left={pin.x + 0.5 - origin.x} top={pin.z + 0.5 - origin.z} />}
           </div>
           <div className="pointer-events-none absolute inset-0">
             {inDimension.map((player) => (
@@ -365,8 +414,8 @@ export function TileView({
             ))}
           </div>
           <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-control border border-line bg-canvas/80 px-2.5 py-1.5 font-mono text-[11px] text-ink-2 shadow-lift backdrop-blur-md">
-            <span>X {Math.round(view.x)}</span>
-            <span>Z {Math.round(view.z)}</span>
+            <span>X {Math.floor(view.x)}</span>
+            <span>Z {Math.floor(view.z)}</span>
             <span className="text-ink-3">{view.zoom >= 1 ? `${view.zoom.toFixed(1)}×` : `1:${Math.round(1 / view.zoom)}`}</span>
           </div>
         </>

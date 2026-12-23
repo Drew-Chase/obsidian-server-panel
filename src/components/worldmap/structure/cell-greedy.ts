@@ -1,7 +1,7 @@
 // Greedy merging of a cell's faces into rectangles. Two faces merge only when they cover their block face exactly and share
-// a texture layout, a tint and a constant brightness, so every block of a rectangle would have been drawn identically.
+// a texture layout, a tint and a constant light, so every block of a rectangle would have been drawn identically.
 
-import { type Face, TANGENTS } from "./cell-mesh";
+import { type Face, type FaceLight, TANGENTS } from "./cell-mesh";
 import { CELL_BLOCKS } from "./bundle";
 import type { PreparedQuad } from "./tables";
 
@@ -14,8 +14,8 @@ export interface Rectangle {
   width: number;
   height: number;
   tint: number[];
-  /** The brightness shared by every corner of every block in the rectangle. */
-  light: number;
+  /** The light shared by every corner of every block in the rectangle. */
+  light: FaceLight;
 }
 
 export interface Merged {
@@ -104,15 +104,19 @@ function mergeGrid(
         width,
         height,
         tint: face.tint,
-        light: face.light[0],
+        light: face.light,
       });
     }
   }
 }
 
 function isMergeable(face: Face): boolean {
-  const [a, b, c, d] = face.light;
-  return face.quad.unit && face.quad.pattern >= 0 && a === b && b === c && c === d;
+  const { shade, sky, block } = face.light;
+  return face.quad.unit && face.quad.pattern >= 0 && isConstant(shade) && isConstant(sky) && isConstant(block);
+}
+
+function isConstant([a, b, c, d]: number[]): boolean {
+  return a === b && b === c && c === d;
 }
 
 function coordinate(face: Face, axis: number): number {
@@ -120,5 +124,5 @@ function coordinate(face: Face, axis: number): number {
 }
 
 function keyOf(face: Face): string {
-  return `${face.quad.layer}|${face.quad.pattern}|${face.quad.uvs.join(",")}|${face.tint.join(",")}|${face.light[0]}`;
+  return `${face.quad.layer}|${face.quad.pattern}|${face.quad.uvs.join(",")}|${face.tint.join(",")}|${face.light.shade[0]}|${face.light.sky[0]}|${face.light.block[0]}`;
 }
