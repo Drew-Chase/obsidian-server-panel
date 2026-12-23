@@ -8,6 +8,7 @@ use super::classes;
 use super::evidence;
 use super::model::Lean;
 use crate::archive;
+use crate::modpack::launcher;
 
 fn jar(entries: &[(&str, &[u8])]) -> Vec<u8> {
 	let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -92,11 +93,32 @@ fn server_pack_extraction_strips_the_root_and_skips_loader_artifacts() {
 		("ServerPack/server.jar", b"server"),
 	]);
 	let dir = tempfile::tempdir().unwrap();
-	let written = archive::extract_server_pack(Cursor::new(bytes), dir.path(), None).unwrap();
+	let written = archive::extract_server_pack(Cursor::new(bytes), dir.path(), false, None).unwrap();
 	assert_eq!(written, vec!["mods/a.jar".to_owned(), "config/c.toml".to_owned()]);
 	assert!(dir.path().join("mods/a.jar").is_file());
 	assert!(!dir.path().join("libraries").exists());
 	assert!(!dir.path().join("server.jar").exists());
+}
+
+#[test]
+fn a_pack_with_its_own_launcher_keeps_every_file() {
+	let script: &[u8] = b"java -Xmx6G @java9args.txt -jar lwjgl3ify-forgePatches.jar nogui\n";
+	let bytes = jar(&[
+		("mods/a.jar", b"jar"),
+		("libraries/net/x.jar", b"lib"),
+		("forge-1.7.10-10.13.4.1614-1.7.10-universal.jar", b"forge"),
+		("lwjgl3ify-forgePatches.jar", b"launcher"),
+		("java9args.txt", b"--add-opens\njava.base/java.io=ALL-UNNAMED\n"),
+		("startserver-java9.sh", script),
+	]);
+	let launcher = launcher::of_zip(&mut archive::open_reader(Cursor::new(bytes.clone())).unwrap()).unwrap();
+	assert_eq!(launcher.args, ["@java9args.txt", "-jar", "lwjgl3ify-forgePatches.jar"]);
+	assert_eq!(launcher.java_major, Some(21));
+
+	let dir = tempfile::tempdir().unwrap();
+	archive::extract_server_pack(Cursor::new(bytes), dir.path(), true, None).unwrap();
+	assert!(dir.path().join("libraries/net/x.jar").is_file());
+	assert!(dir.path().join("lwjgl3ify-forgePatches.jar").is_file());
 }
 
 #[test]
@@ -140,7 +162,7 @@ fn server_pack_root_is_stripped_when_the_zip_lists_its_folders() {
 	writer.write_all(b"jar").unwrap();
 	let bytes = writer.finish().unwrap().into_inner();
 	let dir = tempfile::tempdir().unwrap();
-	let written = archive::extract_server_pack(Cursor::new(bytes), dir.path(), None).unwrap();
+	let written = archive::extract_server_pack(Cursor::new(bytes), dir.path(), false, None).unwrap();
 	assert_eq!(written, vec!["mods/a.jar".to_owned()]);
 	assert!(dir.path().join("mods/a.jar").is_file());
 }

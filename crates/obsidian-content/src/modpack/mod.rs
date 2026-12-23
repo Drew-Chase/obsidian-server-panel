@@ -2,6 +2,7 @@
 mod tests;
 
 mod branding;
+pub(crate) mod launcher;
 mod manifest;
 mod mrpack;
 mod listing;

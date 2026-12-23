@@ -141,14 +141,21 @@ fn unwrapped<'a>(names: &'a [ZipName], wrapper: &str) -> impl Iterator<Item = (&
 	})
 }
 
-pub fn extract_server_pack(source: impl Read + Seek, directory: &Path, progress: Option<ByteProgress<'_>>) -> Result<Vec<String>> {
+/// A server pack's files, returned as the paths written. The mod loader's own files are left out, because the panel
+/// installs the loader itself, unless the pack is `complete` and starts through a launcher of its own.
+pub fn extract_server_pack(
+	source: impl Read + Seek,
+	directory: &Path,
+	complete: bool,
+	progress: Option<ByteProgress<'_>>,
+) -> Result<Vec<String>> {
 	let mut archive = open_reader(source)?;
 	let root = wrapper(&archive);
 	let names = unpack::zip_names(&mut archive)?;
 	let mut picks = Vec::new();
 	let mut written = Vec::new();
 	for (entry, relative) in unwrapped(&names, &root) {
-		if is_loader_artifact(relative) {
+		if !complete && is_loader_artifact(relative) {
 			continue;
 		}
 		picks.push((entry.index, directory.join(relative)));

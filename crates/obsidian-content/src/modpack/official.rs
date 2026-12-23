@@ -4,7 +4,7 @@ use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished, UserI
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
-use super::{InstallSource, InstallStep, Progress, loader_named, parse_pack};
+use super::{InstallSource, InstallStep, Progress, launcher, loader_named, parse_pack};
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::ContentManager;
@@ -227,6 +227,12 @@ impl ContentManager {
 		let staged = self.download_pack(request.platform, &request.project_id, &request.version_id).await?;
 		let pack = parse_pack(request.platform, staged.path().to_owned()).await?;
 		drop(staged);
+		let server_zip = archive_file.clone();
+		let own_launcher = archive::blocking(move || Ok(launcher::of_zip(&mut archive::open_file(&server_zip)?))).await?;
+		let java_component = own_launcher
+			.as_ref()
+			.and_then(|launcher| launcher.java_major)
+			.map(|major| obsidian_java::component_for_major(major).to_owned());
 		let name = request
 			.name
 			.clone()
@@ -244,10 +250,10 @@ impl ContentManager {
 					mc_version: pack.mc_version,
 					loader_version: pack.loader_version,
 					java_runtime_id: None,
-					java_component: None,
+					java_component,
 					port: None,
 					upnp_enabled: None,
-					imported: false,
+					imported: own_launcher.is_some(),
 					defer_install: true,
 				},
 				owner,
@@ -256,9 +262,12 @@ impl ContentManager {
 				progress,
 			)
 			.await?;
-		let warnings = self
+		let mut warnings = self
 			.apply_branding(instances, instance.id, provider.as_ref(), &request.project_id)
 			.await;
+		if let Some(launcher) = &own_launcher {
+			warnings.push(format!("This pack starts through its own launcher, {}, so its server files were used as shipped.", launcher.jar));
+		}
 		let installed = self.advance(instances, &mut tracked, &instance.directory, Some(&archive_file), task).await?;
 		self.settle(&tracked).await?;
 		Ok(json!({ "instance_id": instance.id, "installed": installed, "failed": [], "warnings": warnings }))
@@ -272,10 +281,16 @@ impl ContentManager {
 		task: &TaskHandle,
 	) -> Result<usize> {
 		let target = directory.to_path_buf();
-		let written = archive::on_task(task, 0.2, 0.55, move |progress| {
-			archive::extract_server_pack(archive::file_reader(&archive_file)?, &target, Some(progress))
+		let (written, own_launcher) = archive::on_task(task, 0.2, 0.55, move |progress| {
+			let own_launcher = launcher::of_zip(&mut archive::open_file(&archive_file)?);
+			let written =
+				archive::extract_server_pack(archive::file_reader(&archive_file)?, &target, own_launcher.is_some(), Some(progress))?;
+			Ok((written, own_launcher))
 		})
 		.await?;
+		if let Some(launcher) = own_launcher {
+			obsidian_loaders::import::write_launch_override(directory, &launcher.args).await?;
+		}
 		let mut installed = 0;
 		for relative in written.iter().filter(|path| is_pack_mod(path)) {
 			self.register_pack_mod(instance_id, relative, None, &directory.join(relative)).await?;
