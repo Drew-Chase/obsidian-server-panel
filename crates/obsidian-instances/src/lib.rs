@@ -46,6 +46,7 @@ mod store;
 mod suspension;
 mod usage;
 mod ticks;
+mod timezone;
 mod transfer;
 
 pub use geyser::{GEYSER_PORT_NAME, GeyserFlavor, GeyserStatus};

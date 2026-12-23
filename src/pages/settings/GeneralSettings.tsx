@@ -77,6 +77,7 @@ function GeneralForm({ settings }: { settings: SettingsView }) {
           onChange={(next) => next && setTimezone(next)}
           placeholder="Search timezones"
           emptyText="No timezone matches"
+          description="Schedules run in this timezone, and servers write their console and log times in it. A running server picks up a change at its next start."
         />
         {shown.publicUrl && (
           <FormField

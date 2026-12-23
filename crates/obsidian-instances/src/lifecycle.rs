@@ -31,8 +31,10 @@ const WAIT_POLL: Duration = Duration::from_millis(250);
 const RESTART_GRACE: Duration = Duration::from_secs(15);
 const CRASH_TAIL_LINES: usize = 300;
 
-fn jvm_arguments(instance: &Instance) -> Vec<String> {
+/// The panel's timezone goes before the server's own arguments, so a zone the server names itself wins.
+fn jvm_arguments(instance: &Instance, timezone: Option<String>) -> Vec<String> {
 	let mut args = vec![format!("-Xms{}M", instance.memory_min_mb), format!("-Xmx{}M", instance.memory_max_mb)];
+	args.extend(timezone);
 	args.extend(crate::args::parse_lenient(&instance.jvm_args));
 	args
 }
@@ -400,13 +402,14 @@ impl InstanceManager {
 			},
 			None => {
 				let runtime = self.resolve_java(instance).await?;
-				let mut jvm_args = jvm_arguments(instance);
+				let mut jvm_args = jvm_arguments(instance, self.timezone_flag());
 				jvm_args.extend(self.geyser_jvm_flag(instance.id).await);
 				let mut args = launch.args;
 				args.extend(minecraft_arguments(instance));
 				RunnerConfig { java: runtime.path, jvm_args, args, cwd: instance.directory.clone(), env: BTreeMap::new(), console, sandbox: None }
 			}
 		};
+		self.add_timezone(&mut config.env);
 		self.confine(instance, &mut config, java).await?;
 		config.save(&self.paths, instance.id).await?;
 		let mut child = obsidian_runner::spawn_detached(&self.paths, instance.id)?;

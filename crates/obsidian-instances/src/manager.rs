@@ -65,6 +65,7 @@ pub struct InstanceManager {
 	/// Held from a start's memory check until the server counts as running, so two starts cannot both fit the same room.
 	pub(crate) heap_gate: Arc<tokio::sync::Mutex<()>>,
 	pub(crate) route_sync: RouteSync,
+	pub(crate) timezone: Arc<std::sync::RwLock<Option<String>>>,
 }
 
 impl InstanceManager {
@@ -104,6 +105,7 @@ impl InstanceManager {
 			memory_limit: Arc::default(),
 			heap_gate: Arc::default(),
 			route_sync: RouteSync::default(),
+			timezone: Arc::default(),
 		}
 	}
 

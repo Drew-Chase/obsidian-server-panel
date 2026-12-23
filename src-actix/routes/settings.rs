@@ -359,6 +359,7 @@ pub async fn update_settings(
 		let tz = validate_timezone(timezone)?;
 		state.auth.set_setting(TIMEZONE_KEY, timezone).await?;
 		state.scheduler.set_tz(tz).await?;
+		state.instances.set_timezone(tz.name());
 	}
 	let stop_timeout_secs = body.stop_timeout_secs.map(validate_stop_timeout).transpose()?;
 	if let Some(retention) = &body.retention {

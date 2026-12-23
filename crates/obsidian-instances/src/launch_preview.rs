@@ -26,6 +26,7 @@ impl InstanceManager {
 		}
 		let java = self.installed_java(&instance).await.unwrap_or_else(|| "java".to_owned());
 		let mut command = vec![java, format!("-Xms{memory_min_mb}M"), format!("-Xmx{memory_max_mb}M")];
+		command.extend(self.timezone_flag());
 		command.extend(args::parse(jvm_args)?);
 		command.extend(self.geyser_jvm_flag(id).await);
 		command.extend(self.tmpdir_flag(id));

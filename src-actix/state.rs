@@ -128,6 +128,7 @@ impl AppState {
 		let offsite = Arc::new(OffsiteJobs::new(tasks.clone(), Arc::clone(&backups), bus.clone(), Arc::clone(&auth)));
 		let timezone = auth.setting(crate::routes::settings::TIMEZONE_KEY).await?.unwrap_or_else(|| config.timezone.clone());
 		let tz: Tz = timezone.parse().map_err(|_| eyre!("unknown timezone `{timezone}`"))?;
+		instances.set_timezone(tz.name());
 		let executor = Arc::new(ScheduleExecutor::new(
 			Arc::clone(&instances),
 			Arc::clone(&backups),

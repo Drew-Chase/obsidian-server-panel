@@ -106,6 +106,7 @@ pub async fn complete_setup(
 	if let (Some(timezone), Some(tz)) = (&body.timezone, tz) {
 		state.auth.set_setting(TIMEZONE_KEY, timezone).await?;
 		state.scheduler.set_tz(tz).await?;
+		state.instances.set_timezone(tz.name());
 	}
 	store_runtime_defaults(&state, body.upnp_default, stop_timeout_secs).await?;
 	if let Some(url) = public_url {
