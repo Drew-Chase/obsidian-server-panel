@@ -9,6 +9,7 @@ pub use obsidian_rcon::{REDACTED, is_properties_file as is_server_properties, re
 
 use crate::manager::InstanceManager;
 use crate::model::Instance;
+use crate::pack_defaults;
 use crate::properties;
 
 pub(crate) const PASSWORD_KEY: &str = "rcon.password";
@@ -61,9 +62,13 @@ impl InstanceManager {
 			.ok_or_else(|| CommonError::Other(format!("instance {} has no RCON port", instance.id)))?;
 		let mut current = properties::read(&instance.directory).await?;
 		let before = current.clone();
+		let adopted = pack_defaults::adopt(&instance.directory, &mut current).await?;
 		apply(&mut current, RconSettings { game_port: instance.port, enabled: instance.rcon_enabled, rcon_port });
 		if current != before {
 			properties::write(&instance.directory, &current).await?;
+		}
+		if adopted {
+			pack_defaults::mark_adopted(&instance.directory).await?;
 		}
 		Ok(())
 	}

@@ -28,7 +28,7 @@ pub async fn read(dir: &Path) -> Result<BTreeMap<String, String>> {
 	parse(&bytes)
 }
 
-fn parse(bytes: &[u8]) -> Result<BTreeMap<String, String>> {
+pub(crate) fn parse(bytes: &[u8]) -> Result<BTreeMap<String, String>> {
 	let text = properties_text::decode(bytes);
 	let mut properties = BTreeMap::new();
 	PropertiesIter::new_with_encoding(text.as_bytes(), UTF_8)

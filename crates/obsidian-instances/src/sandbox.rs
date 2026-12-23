@@ -12,6 +12,8 @@ use crate::manager::InstanceManager;
 use crate::model::Instance;
 
 const TMPDIR_ENV: &str = "TMPDIR";
+/// Libraries such as JNA unpack native code under `~/.cache`, which the sandbox refuses.
+const CACHE_ENV: &str = "XDG_CACHE_HOME";
 
 impl InstanceManager {
 	/// Confines the servers started from now on. The panel calls it unless `OBSIDIAN_SANDBOX=off`.
@@ -59,6 +61,7 @@ impl InstanceManager {
 			config.jvm_args.extend(self.tmpdir_flag(instance.id));
 		}
 		config.env.insert(TMPDIR_ENV.into(), tmp.display().to_string());
+		config.env.insert(CACHE_ENV.into(), tmp.display().to_string());
 		config.sandbox = Some(spec);
 		Ok(())
 	}

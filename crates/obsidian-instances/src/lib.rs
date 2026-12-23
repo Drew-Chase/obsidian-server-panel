@@ -26,6 +26,7 @@ mod model;
 mod monitor;
 mod mojang;
 mod operation;
+mod pack_defaults;
 mod players;
 mod ping;
 mod ports;
