@@ -107,19 +107,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 			.configure(webhooks::configure)
 			.configure(tasks::configure)
 			.configure(metrics::configure)
-			.configure(optional_routes)
+			.configure(crate::updates::configure)
 			.service(crate::ws::socket)
 			.default_service(web::to(not_found)),
 	);
 }
-
-#[cfg(feature = "updater")]
-fn optional_routes(cfg: &mut web::ServiceConfig) {
-	crate::updater::configure(cfg);
-}
-
-#[cfg(not(feature = "updater"))]
-fn optional_routes(_: &mut web::ServiceConfig) {}
 
 async fn not_found() -> HttpResponse {
 	HttpResponse::NotFound().json(json!({ "error": "not found" }))

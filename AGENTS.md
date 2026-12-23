@@ -748,6 +748,12 @@ Examples of what to record:
   - `RunnerInfo::sandboxed` tells the panel whether a runner confined its server. `RunnerVersion::isolation_pending` (and `restart_suggested`) is set for an unconfined runner while the panel isolates, which `RunnerNotice` shows. No protocol bump: old runners decode as unconfined.
   - `Support::current()` probes the ABI with a raw `landlock_create_ruleset` version call; this host (7.3) reports ABI 11, while landlock 0.4.8 knows up to V10. Tests: `obsidian-sandbox/tests/confinement.rs` and `obsidian-runner/tests/sandboxed.rs` use custom harnesses so the test binary can act as both `sandbox-exec` and the confined child.
 
+- **Update checking:** `src-actix/updates/`, in every build. Only `install.rs` (`self_update`, `POST /updates/apply`, `restart_soon`) is behind the `updater` feature.
+  - `Feed` (`feed.rs`) is one process-wide cache of the repository's GitHub releases: all pages of 100, no drafts or pre-releases, sorted by `semver`, bodies rendered with `obsidian_content::render::markdown`. A check sends the first page's `ETag`; routes use a list younger than 6 h, a failed check keeps the last good list, and GitHub is not asked again for 5 minutes.
+  - `check.rs` checks 30 s after boot and every 6 h, and notifies admins once per version (`update_notified_version` setting). Hosted panels get no notification.
+  - `GET /updates`, `/updates/releases` and `/updates/versions` take any signed-in user; only an administrator's `refresh=true` asks GitHub, at most once a minute. `method` is `managed` when hosted, else `docker`, `install` or `manual` by cargo feature.
+  - The `update_check` setting (`OBSIDIAN_UPDATE_CHECK`, default on) stops every request to GitHub. Debug builds read `OBSIDIAN_DEV_RELEASES_URL` to point the feed at a fixture; release builds ignore it.
+  - Frontend: `src/pages/changelog/`, the rail's `VersionLink` and `components/updates/InstallUpdate.tsx`. `showsUpdate` decides who sees "Update available". The version nav's scroll area is a child of the sticky `<nav>`, because OverlayScrollbars sets `position: relative` on the element it attaches to.
 - **Language picker:** hidden for 1.0 by `LANGUAGE_PICKER_ENABLED` in `src/i18n/index.ts`. While it is off, the app runs English only: the other locales are bundled but not registered, and the language detector is not used, so a choice saved in `obsidian.language` survives for when it returns. Only about 10 of 203 components use `t()`, so translate every page before turning it on.
 - **Hosting contract:** `crates/obsidian-hosting-api` holds the types the
   `obsidian-host` agent and hosted panels share. `docs/hosting-architecture.md`
@@ -1465,9 +1471,13 @@ Port those designs to HeroUI v3 tokens and Tailwind v4 in `src/css/index.css`.
     `MINECRAFT_EULA` set to `true`.
   - A **GitHub Release** for the tag with every artifact and checksums
     attached.
+- **Update checking:** every build, Docker included, reads the repository's
+  GitHub releases and shows them on the `/changelog` page. Administrators see
+  "Update available" on the version number in the rail and get one
+  notification per new version.
 - **Automatic updates:** desktop/standalone builds (Windows, macOS, Linux)
-  check GitHub Releases with the `self_update` crate and can update in place.
+  can update in place with the `self_update` crate (the `updater` feature).
   Because servers run under detached runners (§5), updating the panel never
   stops running Minecraft servers. **Docker builds never self-update**; they
-  are updated by pulling a new image (compile-time `docker` feature disables
-  the updater).
+  check for releases like every build, show the `docker compose` commands,
+  and are updated by pulling a new image.

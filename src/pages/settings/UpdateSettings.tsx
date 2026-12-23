@@ -1,104 +1,97 @@
 import { Icon } from "@iconify-icon/react";
-import { useEffect, useState } from "react";
-import { ConfirmDialog } from "../../components/files/ConfirmDialog";
+import { Link } from "react-router";
+import { useSettings, useUpdateSettings } from "../../api/settings";
+import { useCheckUpdates, useUpdateStatus, type UpdateMethod } from "../../api/updates";
+import { InstallUpdate } from "../../components/updates/InstallUpdate";
 import { Chip } from "../../components/ui/Chip";
 import { GhostButton } from "../../components/ui/GhostButton";
 import { Panel } from "../../components/ui/Panel";
-import { PrimaryButton } from "../../components/ui/PrimaryButton";
-import { useApplyUpdate, useCheckUpdates, useUpdateStatus, panelStart, waitForPanel } from "../../api/updates";
+import { SwitchGroup, SwitchRow } from "../../components/ui/SwitchRow";
 import { Feedback } from "../account/Feedback";
 import { errorMessage } from "../account/errorMessage";
 
-const RESTART_TIMEOUT_MESSAGE = "The panel did not come back within 60 seconds. Refresh the page to check the version.";
+const HOW: Record<UpdateMethod, string> = {
+  install:
+    "The new release is downloaded and the panel restarts in place. Running Minecraft servers keep running, and each one suggests a restart when its supervisor is too old for the new panel.",
+  docker:
+    "A Docker container never updates itself. Pull the new image and create the container again; the changelog lists the commands. Updating the container stops the servers it runs.",
+  managed: "Your hosting provider updates this panel.",
+  manual: "This build has no installer. Download the new release from GitHub and replace the binary.",
+};
 
 export function UpdateSettings() {
   const status = useUpdateStatus();
   const check = useCheckUpdates();
-  const apply = useApplyUpdate();
-  const [confirming, setConfirming] = useState(false);
-  const [restartFrom, setRestartFrom] = useState<string | null>(null);
-  const [restartTimedOut, setRestartTimedOut] = useState(false);
+  const settings = useSettings();
+  const save = useUpdateSettings();
 
-  const info = check.data ?? status.data;
-  const restarting = restartFrom !== null && !restartTimedOut;
-  const failure = check.error ?? status.error;
-
-  useEffect(() => {
-    if (restartFrom === null) return;
-    let active = true;
-    waitForPanel(restartFrom).then((back) => {
-      if (!active) return;
-      if (back) window.location.reload();
-      else setRestartTimedOut(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [restartFrom]);
-
-  const install = async () => {
-    if (!info) return;
-    const start = await panelStart();
-    const result = await apply.mutateAsync();
-    if (result.restarting) setRestartFrom(start);
-    else check.mutate();
-  };
+  const info = status.data;
+  const failure = check.error ?? status.error ?? save.error;
+  const checkLocked = settings.data?.update_check_source === "env";
 
   return (
-    <>
-      <Panel
-        title="Updates"
-        actions={
-          <GhostButton size="sm" isPending={check.isPending} onPress={() => check.mutate()}>
+    <Panel
+      title="Updates"
+      actions={
+        <div className="flex items-center gap-2">
+          <Link
+            to="/changelog"
+            className="inline-flex h-8 items-center gap-1.5 rounded-control border border-line-strong px-3 text-sm font-medium text-ink-1 transition-colors hover:bg-raised"
+          >
+            <Icon icon="lucide:scroll-text" width={14} height={14} />
+            Changelog
+          </Link>
+          <GhostButton size="sm" isPending={check.isPending} isDisabled={info?.check_enabled === false} onPress={() => check.mutate()}>
             <Icon icon="lucide:refresh-cw" width={14} height={14} />
             Check now
           </GhostButton>
-        }
-      >
-        {info && (
-          <div className="mb-4">
-            {info.update_available ? (
-              <Chip tone="accent" pulse>
-                Update available
-              </Chip>
-            ) : (
-              <Chip tone="green">Up to date</Chip>
-            )}
-          </div>
-        )}
-        <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-3 text-sm">
-          <Row label="Current" value={info?.current_version ?? "…"} />
-          <Row label="Latest" value={info ? (info.latest_version ?? "None published") : "…"} />
-          <Row label="Checked" value={info ? new Date(info.checked_at).toLocaleString() : "…"} />
-        </dl>
-        <p className="mt-4 text-xs leading-relaxed text-ink-3">
-          The new release is downloaded and the panel restarts in place. Running Minecraft servers keep running, and each one suggests a restart when its supervisor is too old for the new panel.
-        </p>
-        <div className="mt-5 flex flex-col gap-4">
-          <Feedback
-            error={restartTimedOut ? RESTART_TIMEOUT_MESSAGE : failure ? errorMessage(failure) : null}
-            saved={restarting ? "Update installed. Restarting the panel…" : null}
-          />
-          {info?.update_available && (
-            <div>
-              <PrimaryButton isDisabled={restarting || apply.isPending} onPress={() => setConfirming(true)}>
-                Install update
-              </PrimaryButton>
-            </div>
-          )}
         </div>
-      </Panel>
-      {confirming && info && (
-        <ConfirmDialog
-          title={`Install ${info.latest_version ?? "update"}?`}
-          description="The panel restarts to finish the update. Running Minecraft servers keep running because they live in detached runners."
-          confirmLabel="Install update"
-          onConfirm={install}
-          onClose={() => setConfirming(false)}
-        />
+      }
+    >
+      {info && (
+        <div className="mb-4">
+          <StatusChip enabled={info.check_enabled} available={info.update_available} known={info.latest_version !== null} />
+        </div>
       )}
-    </>
+      <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-3 text-sm">
+        <Row label="Current" value={info?.current_version ?? "…"} />
+        <Row label="Latest" value={info ? (info.latest_version ?? "Unknown") : "…"} />
+        <Row label="Checked" value={info ? (info.checked_at ? new Date(info.checked_at).toLocaleString() : "Never") : "…"} />
+      </dl>
+      {info && <p className="mt-4 text-xs leading-relaxed text-ink-3">{HOW[info.method]}</p>}
+      <div className="mt-5 flex flex-col gap-4">
+        <Feedback error={failure ? errorMessage(failure) : null} saved={null} />
+        {info?.update_available && info.method === "install" && <InstallUpdate version={info.latest_version} />}
+        {settings.data && (
+          <SwitchGroup>
+            <SwitchRow
+              label="Check for updates"
+              description={
+                checkLocked
+                  ? "Set by OBSIDIAN_UPDATE_CHECK."
+                  : "Asks GitHub for new releases every six hours. Turn it off on a host with no outbound access."
+              }
+              isSelected={settings.data.update_check}
+              isDisabled={checkLocked || save.isPending}
+              onChange={(update_check) => save.mutate({ update_check }, { onSuccess: () => void status.refetch() })}
+            />
+          </SwitchGroup>
+        )}
+      </div>
+    </Panel>
   );
+}
+
+function StatusChip({ enabled, available, known }: { enabled: boolean; available: boolean; known: boolean }) {
+  if (!enabled) return <Chip>Checks are off</Chip>;
+  if (available) {
+    return (
+      <Chip tone="accent" pulse>
+        Update available
+      </Chip>
+    );
+  }
+  return known ? <Chip tone="green">Up to date</Chip> : <Chip tone="amber">Not checked</Chip>;
 }
 
 function Row({ label, value }: { label: string; value: string }) {

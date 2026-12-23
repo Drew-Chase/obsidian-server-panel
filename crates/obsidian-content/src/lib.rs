@@ -8,7 +8,7 @@ mod metadata;
 mod platform;
 mod platforms;
 mod range;
-mod render;
+pub mod render;
 mod serverimport;
 mod serverpack;
 #[cfg(test)]

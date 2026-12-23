@@ -254,10 +254,11 @@ Then mount it with `-v ./obsidian-data:/data`, or in Compose with
   inside the container too, when the host kernel supports it (Linux 5.19 or
   later) and the container's seccomp profile allows it. Each server's Settings
   tab shows what applies. See [Server isolation](SECURITY.md#server-isolation).
-- **Updates:** Docker builds never update themselves. Pull a new image and
-  recreate the container. Because the servers live in the same container,
-  recreating it stops them cleanly; the panel restarts instances marked
-  *auto start* when it boots.
+- **Updates:** Docker builds never update themselves. The panel still checks
+  for new releases and shows the commands in its changelog, see
+  [Updates](#updates). Pull a new image and recreate the container. Because
+  the servers live in the same container, recreating it stops them cleanly;
+  the panel restarts instances marked *auto start* when it boots.
 
 ## Windows
 
@@ -470,6 +471,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_PORT_RANGES`       | *unset*    | Port ranges per username, for example `alice=30000-30019,bob=30020-30039`. Each user's servers and web maps get ports only from their range, other users stay out of it, and servers outside it are moved in on boot. A range set here can't be changed in the UI; without one, admins set ranges in the user dialog. Allow each range in the host firewall. In `config.toml` use a `[port_ranges]` table such as `alice = "30000-30019"`. |
 | `OBSIDIAN_METRICS_ENABLED`   | *unset*    | `true` or `false`: whether `/api/v1/metrics` answers Prometheus scrapes. Overrides the panel setting on every boot. See [Metrics](#metrics). |
 | `OBSIDIAN_DISK_WARN_GB`      | `5`        | Free space in gigabytes below which administrators get a notification, from 0 to 100000. `0` turns the warning off. Overrides the panel setting. |
+| `OBSIDIAN_UPDATE_CHECK`      | *unset*    | `true` or `false`: whether the panel asks GitHub for new releases. `false` suits a host with no outbound access. Overrides the panel setting. See [Updates](#updates). |
 | `OBSIDIAN_MEMORY_LIMIT_MB`   | *unset*    | Total maximum heap, in megabytes, that running servers and servers that start with the panel may add up to. A start or memory change that would go over it is refused. Administrators can also set limits per user and per server. |
 | `OBSIDIAN_DISK_QUOTA_GB`     | *unset*    | Gigabytes the data directory and the backups may hold together. When full, uploads, SFTP writes, installs, extraction and local backups are refused. |
 | `OBSIDIAN_SFTP_PUBLIC_PORT`  | *unset*    | The SFTP port users connect to, when a firewall or container maps a different one to `OBSIDIAN_SFTP_PORT`. Shown in the Files tab. |
@@ -552,6 +554,7 @@ trusted_proxies = ["127.0.0.1", "10.0.0.0/8"]
 upnp_default = false
 stop_timeout_secs = 30
 metrics_enabled = false
+update_check = true
 
 [smtp]
 host = "smtp.example.com"
@@ -1047,15 +1050,37 @@ docker compose start obsidian
 
 ## Updates
 
-Desktop and standalone builds check GitHub Releases every six hours and can
-update in place from the panel. Running Minecraft servers keep running during
-the update.
+Every build, the Docker image included, asks GitHub for new releases shortly
+after it starts and every six hours. When a newer one exists, the version
+number in the side bar turns purple and reads **Update available** for
+administrators, who also get one notification per new version. The version
+number opens the **Changelog** page (`/changelog`), which shows the notes of
+every release and, for the new one, how to update. `/changelog#v0.4.2` links
+to one version.
 
-Docker images never update themselves. Pull the new image instead:
+The check is a plain request to GitHub's public API, which sees the panel's
+version and address and nothing else. Turn it off in
+**Settings → Updates**, or with `OBSIDIAN_UPDATE_CHECK=false` on a host with
+no outbound access; the changelog then stays empty.
 
-```bash
-docker compose pull && docker compose up -d
-```
+How the update itself happens depends on the build:
+
+- **Desktop, service and standalone builds** update in place: press
+  **Install update** on the changelog page or in **Settings → Updates**. The
+  panel downloads the release and restarts. Running Minecraft servers keep
+  running during the update.
+- **Docker images** never update themselves. Pull the new image and create
+  the container again, which stops the servers it runs:
+
+  ```bash
+  docker compose pull && docker compose up -d
+  ```
+
+  `docker compose restart` keeps the old image. When the service sets
+  `pull_policy: always`, `docker compose up -d` pulls the new image by
+  itself. If your compose file pins a version, such as
+  `ghcr.io/drew-chase/obsidian-server-panel:0.4.2`, change the tag first.
+- **Hosted panels** are updated by the hosting provider.
 
 ## Upgrading
 
@@ -1194,7 +1219,7 @@ Cargo features:
 | `desktop` | Default. `tray`, `service` and `updater`.           |
 | `tray`    | System tray icon that opens the panel.              |
 | `service` | `obsidian service …` commands.                      |
-| `updater` | In-place updates from GitHub Releases.              |
+| `updater` | In-place updates from GitHub Releases. The check for new releases and the changelog are in every build. |
 | `docker`  | Used by the Docker image. Build with `--no-default-features --features docker`. |
 
 ## License

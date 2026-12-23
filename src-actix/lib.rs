@@ -31,8 +31,7 @@ mod ws;
 
 #[cfg(feature = "tray")]
 mod tray;
-#[cfg(feature = "updater")]
-mod updater;
+mod updates;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, LazyLock};
@@ -182,8 +181,7 @@ async fn serve(config: Config, shutdown: oneshot::Receiver<()>) -> Result<()> {
 		}
 	});
 	let sftp = SftpSupervisor::spawn(state.clone(), SocketAddr::new(sftp_ip, sftp_port));
-	#[cfg(feature = "updater")]
-	updater::spawn_background_checks();
+	updates::spawn(state.clone());
 
 	let tls = https::prepare(&state)?;
 	let redirect = https::redirect::HttpsRedirect::from_config(&state.config).map(web::Data::new);

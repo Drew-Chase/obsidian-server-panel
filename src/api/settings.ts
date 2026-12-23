@@ -39,6 +39,9 @@ export interface SettingsView {
   two_factor_policy_source: "env" | "panel" | null;
   metrics_enabled: boolean;
   metrics_enabled_source: "env" | "panel" | null;
+  /** Whether the panel asks GitHub for new releases. */
+  update_check: boolean;
+  update_check_source: "env" | "panel" | null;
 }
 
 export interface RetentionView {
@@ -76,6 +79,7 @@ export interface SettingsUpdateInput {
   retention?: RetentionUpdateInput;
   two_factor_policy?: TwoFactorPolicy;
   metrics_enabled?: boolean;
+  update_check?: boolean;
 }
 
 export const settingsKey = ["settings"] as const;

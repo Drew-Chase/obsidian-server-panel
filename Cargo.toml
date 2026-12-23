@@ -134,6 +134,7 @@ wiremock = "0.6"
 ppp = "2.3"
 xz2 = "0.1"
 vite-actix = "0.2"
+semver = "1"
 self_update = { version = "1.3", default-features = false, features = ["reqwest", "rustls", "github", "archive-zip", "compression-zip-deflate", "compression-tar-gz"] }
 tray-icon = "0.26"
 tao = { version = "0.37", default-features = false, features = ["rwh_06"] }
@@ -215,6 +216,7 @@ utoipa = { workspace = true }
 utoipa-scalar = { workspace = true }
 vite-actix = { workspace = true }
 xz2 = { workspace = true }
+semver = { workspace = true }
 self_update = { workspace = true, optional = true }
 tray-icon = { workspace = true, optional = true }
 tao = { workspace = true, optional = true }
@@ -228,6 +230,7 @@ windows-service = { workspace = true, optional = true }
 [dev-dependencies]
 figment = { workspace = true, features = ["test"] }
 rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"] }
+wiremock = { workspace = true }
 
 [build-dependencies]
 chrono = { workspace = true }

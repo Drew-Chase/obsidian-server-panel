@@ -22,6 +22,7 @@ use crate::routes::retention::{self, RetentionUpdate, RetentionView};
 use crate::shutdown;
 use crate::routes::metrics::{self, METRICS_ENABLED_KEY};
 use crate::state::AppState;
+use crate::updates::{self, UPDATE_CHECK_KEY};
 
 pub const TIMEZONE_KEY: &str = "timezone";
 pub const DISK_WARN_KEY: &str = "disk_warn_gb";
@@ -88,6 +89,10 @@ pub struct SettingsView {
 	pub metrics_enabled: bool,
 	/// `env` when `OBSIDIAN_METRICS_ENABLED` or the config file pins it read-only, `panel` when stored in the panel.
 	pub metrics_enabled_source: Option<String>,
+	/// Whether the panel asks GitHub for new releases.
+	pub update_check: bool,
+	/// `env` when `OBSIDIAN_UPDATE_CHECK` or the config file pins it read-only, `panel` when stored in the panel.
+	pub update_check_source: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -111,6 +116,8 @@ pub struct SettingsUpdate {
 	pub two_factor_policy: Option<TwoFactorPolicy>,
 	/// Turns the Prometheus endpoint on or off. Ignored when the environment sets it.
 	pub metrics_enabled: Option<bool>,
+	/// Turns the check for new releases on or off. Ignored when the environment sets it.
+	pub update_check: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -271,6 +278,7 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		state.config.metrics_enabled.is_some(),
 		state.auth.setting(METRICS_ENABLED_KEY).await?.is_some(),
 	);
+	let update_check_source = source(state.config.update_check.is_some(), state.auth.setting(UPDATE_CHECK_KEY).await?.is_some());
 	let public_url = state.public_url.get();
 	let public_url_source = match (&state.config.public_url, &public_url) {
 		_ if hosted => hosting_source(),
@@ -303,6 +311,8 @@ async fn view(state: &AppState) -> ApiResult<SettingsView> {
 		two_factor_policy_source,
 		metrics_enabled: metrics::enabled(state).await?,
 		metrics_enabled_source,
+		update_check: updates::check_enabled(state).await?,
+		update_check_source,
 	})
 }
 
@@ -381,6 +391,9 @@ pub async fn update_settings(
 	}
 	if let Some(enabled) = body.metrics_enabled.filter(|_| state.config.metrics_enabled.is_none()) {
 		state.auth.set_setting(METRICS_ENABLED_KEY, bool_value(enabled)).await?;
+	}
+	if let Some(enabled) = body.update_check.filter(|_| state.config.update_check.is_none()) {
+		state.auth.set_setting(UPDATE_CHECK_KEY, bool_value(enabled)).await?;
 	}
 	match body.public_url.as_deref().map(str::trim) {
 		Some("") => state.public_url.save(&state.auth, None).await?,

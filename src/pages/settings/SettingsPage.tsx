@@ -56,12 +56,11 @@ export function SettingsPage() {
   const currentUser = useCurrentUser();
   const smoothScroll = useSmoothScroll();
   const isAdmin = currentUser.data?.is_admin === true;
-  const showUpdates = health.data?.updater_enabled === true && isAdmin;
   const { provisioning } = useVisibility();
   const sections = useMemo<Record<string, Section>>(
     () => ({
       ...SECTIONS,
-      ...(showUpdates ? { updates: UPDATES_SECTION } : {}),
+      ...(isAdmin ? { updates: UPDATES_SECTION } : {}),
       ...(isAdmin
         ? {
             users: USERS_SECTION,
@@ -77,7 +76,7 @@ export function SettingsPage() {
         : {}),
       account: ACCOUNT_SECTION,
     }),
-    [showUpdates, isAdmin, provisioning],
+    [isAdmin, provisioning],
   );
   const keys = Object.keys(sections);
   const keysKey = keys.join("|");

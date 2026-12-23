@@ -151,7 +151,7 @@ pub async fn cancel_restore(_admin: AdminUser, state: web::Data<AppState>) -> Ap
 
 #[cfg(feature = "updater")]
 fn restart(state: &AppState) -> bool {
-	crate::updater::restart_soon(state.db.clone());
+	crate::updates::restart_soon(state.db.clone());
 	true
 }
 

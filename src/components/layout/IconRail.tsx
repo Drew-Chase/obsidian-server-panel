@@ -1,9 +1,12 @@
 import { Button, cn } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
-import { NavLink, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { useCurrentUser, useHealth } from "../../api/session";
+import { useUpdateStatus } from "../../api/updates";
+import { showsUpdate } from "../../pages/changelog/changelog";
 import { ActivityMenu } from "../activity/ActivityMenu";
 import { Logo } from "../ui/Logo";
+import { StatusDot } from "../ui/StatusDot";
 import { Tip } from "../ui/Tip";
 import { initialsOf } from "../ui/UserAvatar";
 
@@ -86,10 +89,32 @@ export function IconRail() {
             <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-green ring-2 ring-rail" />
           </Button>
         </Tip>
-        {health?.version && (
-          <span className="hidden font-mono text-[10px] leading-none text-ink-4 md:block">v{health.version}</span>
-        )}
+        <VersionLink version={health?.version} isAdmin={user?.is_admin === true} />
       </div>
     </nav>
+  );
+}
+
+function VersionLink({ version, isAdmin }: { version: string | undefined; isAdmin: boolean }) {
+  const { data: status } = useUpdateStatus();
+  if (!version) return null;
+  const update = showsUpdate(status, isAdmin);
+  const label = update && status?.latest_version ? `Update available: v${status.latest_version}` : "Changelog";
+  return (
+    <Tip label={label}>
+      <Link
+        to="/changelog"
+        aria-label={`${label}. This panel runs v${version}`}
+        className={cn(
+          "hidden flex-col items-center gap-1 rounded-control px-1 py-1.5 text-center font-mono text-[10px] leading-none transition-colors md:flex",
+          update ? "text-accent hover:bg-accent-tint" : "text-ink-4 hover:bg-raised hover:text-ink-1",
+        )}
+      >
+        <span className="flex items-center gap-1.5">
+          {update && <StatusDot pulse />}v{version}
+        </span>
+        {update && <span className="text-[9px] leading-tight font-medium">Update available</span>}
+      </Link>
+    </Tip>
   );
 }
