@@ -51,6 +51,22 @@ fn an_old_forge_jar_is_a_forge_server_that_can_be_launched() {
 	let analysis = analyze_zip(Cursor::new(bytes), ID).unwrap();
 	assert_eq!(analysis.loader.as_deref(), Some("forge"));
 	assert_eq!(analysis.launch_candidates[0].args, ["-jar", "minecraftforge-universal-1.6.4-9.11.1.1345.jar"]);
+	assert_eq!(analysis.mc_version.as_deref(), Some("1.6.4"));
+	assert_eq!(analysis.loader_version.as_deref(), Some("9.11.1.1345"));
+	assert!(analysis.missing.is_empty());
+}
+
+#[test]
+fn forge_jar_names_give_the_versions_in_every_spelling() {
+	let suffixed = zip(&[("forge-1.7.10-10.13.4.1614-1.7.10-universal.jar", b"jar")]);
+	let analysis = analyze_zip(Cursor::new(suffixed), ID).unwrap();
+	assert_eq!(analysis.mc_version.as_deref(), Some("1.7.10"));
+	assert_eq!(analysis.loader_version.as_deref(), Some("10.13.4.1614"));
+
+	let vanilla_only = zip(&[("minecraft_server.1.5.2.jar", b"jar"), ("forge-notes.jar", b"jar")]);
+	let analysis = analyze_zip(Cursor::new(vanilla_only), ID).unwrap();
+	assert_eq!(analysis.mc_version.as_deref(), Some("1.5.2"));
+	assert_eq!(analysis.loader_version, None);
 }
 
 #[test]

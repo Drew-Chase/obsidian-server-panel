@@ -14,6 +14,8 @@ const JSON_LIMIT: u64 = 4 << 20;
 const JAR_LIMIT: u64 = 64 << 20;
 /// Forge named its server jar `minecraftforge-universal-…` until Minecraft 1.7.
 const FORGE_JARS: &[&str] = &["forge-", "minecraftforge-universal-"];
+/// Mojang's own name for the server jar that old Forge installs keep beside theirs.
+const VANILLA_JAR: &str = "minecraft_server.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct LaunchCandidate {
@@ -191,7 +193,11 @@ fn read_root_file(file: &str, found: &mut Found) {
 	} else if file.starts_with("neoforge-") && file.ends_with(".jar") {
 		found.set_loader(Loader::NeoForge, None);
 	} else if FORGE_JARS.iter().any(|prefix| file.starts_with(prefix)) && file.ends_with(".jar") {
-		found.set_loader(Loader::Forge, None);
+		let versions = forge_jar_versions(file);
+		found.set_mc(versions.as_ref().map(|(mc, _)| mc.clone()));
+		found.set_loader(Loader::Forge, versions.map(|(_, build)| build));
+	} else if let Some(mc) = file.strip_prefix(VANILLA_JAR).and_then(|rest| rest.strip_suffix(".jar")) {
+		found.set_mc(Some(mc.to_owned()).filter(|mc| is_version(mc)));
 	} else if file.starts_with("paper-") && file.ends_with(".jar") {
 		found.set_loader(Loader::Paper, None);
 	} else if file.starts_with("purpur-") && file.ends_with(".jar") {
@@ -201,6 +207,19 @@ fn read_root_file(file: &str, found: &mut Found) {
 	} else if file.starts_with("spigot-") && file.ends_with(".jar") {
 		found.set_loader(Loader::Spigot, None);
 	}
+}
+
+/// `forge-1.12.2-14.23.5.2860.jar`, `forge-1.7.10-10.13.4.1614-1.7.10-universal.jar` and
+/// `minecraftforge-universal-1.6.4-9.11.1.1345.jar` all name the Minecraft version, then the build.
+fn forge_jar_versions(file: &str) -> Option<(String, String)> {
+	let stem = file.strip_suffix(".jar")?;
+	let rest = FORGE_JARS.iter().find_map(|prefix| stem.strip_prefix(prefix))?;
+	let mut parts = rest.split('-').filter(|part| is_version(part));
+	Some((parts.next()?.to_owned(), parts.next()?.to_owned()))
+}
+
+fn is_version(text: &str) -> bool {
+	text.contains('.') && text.split('.').all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn server_jar_version<R: Read + Seek>(zip: &mut ZipArchive<R>, root: &str, names: &[String]) -> Option<String> {

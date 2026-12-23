@@ -255,6 +255,13 @@ impl TaskHandle {
 		self.shared.controls().remove(&self.id);
 	}
 
+	/// Fails a task that created a server and left it in place, naming it in the result so the server can be opened
+	/// or removed from where the failure is shown.
+	pub fn fail_leaving(&self, error: impl Display, instance: InstanceId) {
+		self.change(|task| task.result = Some(json!({ "instance_id": instance })));
+		self.fail(error);
+	}
+
 	fn update(&self, change: impl FnOnce(&mut TaskRecord)) {
 		if let Some(task) = self.change(change) {
 			self.shared.emit(&task);

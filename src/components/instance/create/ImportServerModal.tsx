@@ -17,6 +17,7 @@ import { FileDropZone } from "../../files/FileDropZone";
 import { uploadFile } from "../../files/uploadFile";
 import { CheckboxRow } from "../../ui/CheckboxRow";
 import { GhostButton } from "../../ui/GhostButton";
+import { LeftoverServer } from "./LeftoverServer";
 import { PrimaryButton } from "../../ui/PrimaryButton";
 import { ProgressBar } from "../../ui/ProgressBar";
 import { ScriptRiskContent } from "../../ui/ScriptRiskDialog";
@@ -62,6 +63,7 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
   const done = useRef(false);
   const task = useTaskById(taskId);
   const result = task?.status === "finished" ? (task.result as ImportResult | null) : null;
+  const leftover = task?.status === "failed" ? ((task.result as ImportResult | null)?.instance_id ?? null) : null;
 
   useEffect(() => {
     if (!result || done.current) return;
@@ -281,7 +283,10 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
                 {phase === "running" && (
                   <div className="space-y-3">
                     {task?.status === "failed" ? (
-                      <p className="text-sm text-rose">{task.error ?? "The server could not be installed."}</p>
+                      <>
+                        <p className="text-sm text-rose">{task.error ?? "The server could not be installed."}</p>
+                        {leftover !== null && <LeftoverServer instanceId={leftover} onDone={close} />}
+                      </>
                     ) : (
                       <>
                         <ProgressBar value={(task?.progress ?? 0) * 100} />

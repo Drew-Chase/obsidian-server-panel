@@ -12,19 +12,20 @@ impl ContentManager {
 	pub(crate) async fn run_creation(&self, instances: &InstanceManager, task: &TaskHandle, work: impl Future<Output = Result<Value>>) {
 		match task.cancellable(work).await {
 			Ok(result) => task.finish(result),
-			Err(error) => {
-				match (&error, task.created()) {
-					(CommonError::Cancelled, Some(id)) => {
-						if let Err(error) = instances.discard(id).await {
-							tracing::warn!(%error, instance = id, "could not remove the server of a cancelled install");
-							self.stop_tracking(id, &CommonError::Cancelled).await;
-						}
+			Err(error) => match (&error, task.created()) {
+				(CommonError::Cancelled, Some(id)) => {
+					if let Err(error) = instances.discard(id).await {
+						tracing::warn!(%error, instance = id, "could not remove the server of a cancelled install");
+						self.stop_tracking(id, &CommonError::Cancelled).await;
 					}
-					(_, Some(id)) => self.stop_tracking(id, &error).await,
-					(_, None) => {}
+					task.fail(error);
 				}
-				task.fail(error);
-			}
+				(_, Some(id)) => {
+					self.stop_tracking(id, &error).await;
+					task.fail_leaving(error, id);
+				}
+				(_, None) => task.fail(error),
+			},
 		}
 	}
 
