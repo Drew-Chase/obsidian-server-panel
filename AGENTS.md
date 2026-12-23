@@ -527,7 +527,58 @@ Examples of what to record:
 - **World map renderer:** `RENDERER_VERSION` in
   `crates/obsidian-worldmap-service/src/job.rs` feeds the render's build hash.
   Bump it whenever render output changes, so existing renders are invalidated.
-- **Past logs and sharing:** `obsidian-instances/src/logbook/` (not `logs/`, which `.gitignore` swallows) lists `logs/*` and `crash-reports/*.txt` plus `hs_err_pid*.log`. It reads `.gz` archives, and filters, searches and pages lines in one pass. Levels come from the header line, and stack trace lines inherit it. `crash.rs` holds the plain-language hint rules. `redact.rs` strips IPs, emails, secrets and user folders, and sharing to mclo.gs always runs it on the server. The upload route needs `confirmed: true`, so the UI shows the preview first. Add a redaction rule with a test in `redact.rs`. `instances-reattach` fails in worktrees whose path is long, because the runner socket path exceeds the 108-byte limit.
+  - `obsidian-worldmap/src/render/pass.rs` reads each region once and yields
+    its pack, tile, height map, cell mask and named banners. The job renders a
+    pool-sized batch in parallel, nearest the viewer or the world spawn first,
+    and publishes after every batch (tables, packs, `state.json`, `revision`),
+    so the map fills in while it renders. Tables are written before any pack
+    that names their ids. Chunks that are not `full` are skipped.
+  - The manifest lists, per region, a base64 mask of 64-block cells
+    (`tiles[].cells`), not every section, plus `waypoints` (every named
+    banner) and `roofed` (Nether-like ceiling, so 3D starts on the ground).
+    `heights/r.X.Z.bin` is 512×512 little-endian i16 with the top of the
+    surface block and -32768 for a missing column; the ground start and the
+    top-down click readout use it.
+  - A section with no `SkyLight` array takes the bottom layer of the nearest
+    lit section above it, as the game does. The browser keeps shade, sky and
+    block light apart per corner and builds the final light in the shader
+    (`light-shader.ts`: `uAmbient`, `uGamma`, `uSky`), so brightness and
+    night change without re-meshing.
+  - The status query polls every 2 s while a render runs or the map is empty.
+  - Verify 3D in headless Chrome with the real GPU (`--headless=new
+    --use-angle=vulkan --enable-gpu`). SwiftShader stalls the page for tens of
+    seconds on a real scene and says nothing about real performance.
+- **Server timezone:** `obsidian-instances/src/timezone.rs`. Every server is
+  started with `-Duser.timezone=<panel zone>` before the user's own JVM
+  arguments, so those can still override it, and with `TZ` on Unix (Java on
+  Windows ignores `TZ`, and Windows programs read an IANA name as UTC).
+  `set_timezone` is called at boot, from setup and from the settings save. A
+  running server keeps its zone until it restarts.
+- **Old Forge and versions that cannot be installed:**
+  - Forge before Minecraft 1.6 has no installer.
+    `obsidian-loaders/src/forge_legacy.rs` lays the `-server.zip` (to 1.2.5)
+    or `-universal.zip` (1.3.2 to 1.5.2) over Mojang's server jar, leaving out
+    the zip's `META-INF`, and puts the libraries FML would fetch from its dead
+    host into `lib/`. FML checks their SHA-1, so the list is pinned; Maven
+    Central serves some, Prism Launcher's mirror the rest. All run on Java 8.
+  - Forge 1.6 to 1.7.2, and 1.7.10 before build 1217, crash on Java 8 while
+    sorting tweakers. The install adds Forge's own `legacyjavafixer` to `mods/`.
+  - Forge's Maven names carry suffixes (`1.7.10-10.13.4.1614-1.7.10`,
+    `1.7.2-10.12.2.1161-mc172`). `published_build` resolves a build named
+    without them, which is how packs and imports name it.
+  - NeoForge for 1.20.1 is the Forge fork under `net/neoforged/forge` with
+    Forge-style names (`NEOFORGE_FORK`).
+  - `ServerLoader::unavailable` says why a listed version cannot be installed
+    (Mojang has no server before 1.2.5, or does not know the id).
+    `GET /loaders/{kind}/unavailable` feeds the version picker, which shows
+    those versions disabled. `never_installable` is the part known without a
+    lookup; creating a server and changing software call it, so tests never
+    reach Mojang.
+  - The Forge installer for 1.17.1 to 1.21.1 fails on hosts whose `libz` is
+    zlib-ng (Arch, CachyOS, Fedora), because it checks compressed output.
+    `zlib.rs` only explains it. To test on such a host, start the panel with
+    `LD_LIBRARY_PATH` pointing at a folder with a standard `libz.so.1`.
+- **Past logs and sharing:** `obsidian-instances/src/logbook/` (not `logs/`, which `.gitignore` swallows) lists `logs/*` and `crash-reports/*.txt` plus `hs_err_pid*.log`, and for servers before 1.7 the root `server.log` and `ForgeModLoader-*.log`. Those servers write `2013-07-01 12:00:00 [INFO] message`; the level reader and the roster know that header, and the roster takes their joins from `logged in with entity id` and `lost connection` only, because 1.6 prints `joined the game` as well. It reads `.gz` archives, and filters, searches and pages lines in one pass. Levels come from the header line, and stack trace lines inherit it. `crash.rs` holds the plain-language hint rules. `redact.rs` strips IPs, emails, secrets and user folders, and sharing to mclo.gs always runs it on the server. The upload route needs `confirmed: true`, so the UI shows the preview first. Add a redaction rule with a test in `redact.rs`. `instances-reattach` fails in worktrees whose path is long, because the runner socket path exceeds the 108-byte limit.
 - **Activity log:** the `obsidian-activity` crate, `state.activity` in Actix.
   - Every mutating instance route records an entry after it succeeds:
     `state.activity.record(NewActivity::new(id, user.actor(), Action::…))`.
@@ -743,7 +794,7 @@ Examples of what to record:
 - **Server isolation (Landlock):** `crates/obsidian-sandbox`, `obsidian-instances/src/sandbox.rs`, `src-actix/routes/isolation.rs`.
   - The runner starts `<panel exe> sandbox-exec --rw=… --ro=… --bind-tcp=… -- <java>` when `RunnerConfig::sandbox` is set (Linux only). `sandbox-exec` is dispatched in `lib.rs` before logging or a runtime start, so no thread escapes the ruleset, then it `exec`s; the PID the runner reports stays Java's.
   - The panel sets the spec in `InstanceManager::confine` when `sandbox_applies()` (Linux, `OBSIDIAN_SANDBOX` not `off`, Landlock ABI 2+). ABI 1 is treated as none, because it refuses every rename between folders; the ruleset asks for `Refer` as a soft requirement, so such a kernel gets no ruleset at all.
-  - Rules: rw on the instance folder and `data/runners/<id>.tmp` (emptied at every start, `-Djava.io.tmpdir` and `TMPDIR`), rw `/dev/{null,zero,random,urandom,shm}`, ro on the Java home (the canonical `<home>/bin/java` when `<home>` has a `release`, `lib/modules` or `rt.jar` marker and holds neither server folder; otherwise only the executable, because `~/.local/bin/java` would open `~/.local`, the tray build's data dir), `/usr`, `/lib*`, `/bin`, `/etc`, `/proc`, `/sys`, `/nix/store`, plus the canonical targets of `/etc/resolv.conf` and a few other linked files. TCP bind is limited to the instance's `port_allocations` rows plus its game and RCON ports; `listen_ports` calls `maps()` and `stored_extra_ports()` first so a newly installed web map's port, or an extra port whose clash cleared, is recorded. A real Java 25 runtime was checked under `sandbox-exec` by hand: temp files, moves into the folder and the allowed port work, other writes and ports are refused, and the JVM prints no warning about `/tmp/hsperfdata`. Mods that listen on other TCP ports need an extra port.
+  - Rules: rw on the instance folder and `data/runners/<id>.tmp` (emptied at every start, `-Djava.io.tmpdir` and `TMPDIR`), rw `/dev/{null,zero,random,urandom,shm}`, ro on the Java home (the canonical `<home>/bin/java` when `<home>` has a `release`, `lib/modules` or `rt.jar` marker and holds neither server folder; otherwise only the executable, because `~/.local/bin/java` would open `~/.local`, the tray build's data dir), `/usr`, `/lib*`, `/bin`, `/etc`, `/proc`, `/sys`, `/nix/store`, plus the canonical targets of `/etc/resolv.conf` and a few other linked files. TCP bind is limited to the instance's `port_allocations` rows plus its game and RCON ports, and port 0 (any free port): Netty binds `[::1]:0` to learn whether IPv6 works, and when that is refused it gives an IPv4 socket the IPv6 wildcard, so Fabric, NeoForge and new Forge servers could not listen at all; `listen_ports` calls `maps()` and `stored_extra_ports()` first so a newly installed web map's port, or an extra port whose clash cleared, is recorded. A real Java 25 runtime was checked under `sandbox-exec` by hand: temp files, moves into the folder and the allowed port work, other writes and ports are refused, and the JVM prints no warning about `/tmp/hsperfdata`. Mods that listen on other TCP ports need an extra port.
   - Loader jars and libraries all live inside the instance folder (Forge `@libraries/…` args files included); installers, install scripts and BuildTools run in the panel, unconfined.
   - `RunnerInfo::sandboxed` tells the panel whether a runner confined its server. `RunnerVersion::isolation_pending` (and `restart_suggested`) is set for an unconfined runner while the panel isolates, which `RunnerNotice` shows. No protocol bump: old runners decode as unconfined.
   - `Support::current()` probes the ABI with a raw `landlock_create_ruleset` version call; this host (7.3) reports ABI 11, while landlock 0.4.8 knows up to V10. Tests: `obsidian-sandbox/tests/confinement.rs` and `obsidian-runner/tests/sandboxed.rs` use custom harnesses so the test binary can act as both `sandbox-exec` and the confined child.

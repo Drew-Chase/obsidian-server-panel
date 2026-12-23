@@ -456,7 +456,7 @@ variables, so a server can be provisioned without opening the UI.
 | `OBSIDIAN_ACME_EMAIL`        | *unset*    | Contact address for the Let's Encrypt account. Optional. |
 | `OBSIDIAN_ACME_STAGING`      | `false`    | `true` gets certificates from Let's Encrypt's staging service, which browsers don't trust, to test the setup without hitting rate limits. Turning it off orders a trusted certificate. |
 | `OBSIDIAN_HTTPS_PORT`        | `443`      | Port built-in HTTPS listens on. Used only with `OBSIDIAN_ACME_DOMAIN`. Let's Encrypt always connects on 443, so forward 443 to this port when it differs. |
-| `OBSIDIAN_TIMEZONE`          | `UTC`      | IANA timezone for schedules, for example `Europe/Berlin`. A timezone saved in the panel takes precedence. |
+| `OBSIDIAN_TIMEZONE`          | `UTC`      | IANA timezone for schedules and for the times servers print in their console and logs, for example `Europe/Berlin`. A timezone saved in the panel takes precedence. |
 | `OBSIDIAN_TRUSTED_PROXIES`   | *empty*    | Comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted, for example `127.0.0.1,10.0.0.0/8`. |
 | `OBSIDIAN_UPNP_DEFAULT`      | *unset*    | `true` or `false`: whether new instances have UPnP port forwarding on. Overrides the panel setting on every boot. |
 | `OBSIDIAN_STOP_TIMEOUT_SECS` | `30`       | Seconds to wait after sending `stop` before killing a server, from 5 to 600. Overrides the panel setting on every boot. |

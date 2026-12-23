@@ -9,6 +9,42 @@ Release notes for each version are also published on the
 
 ## [Unreleased]
 
+### Added
+
+- The panel checks GitHub for new releases in every build, Docker included. The version number in the rail opens a changelog page with every release and a side navigation, and reads "Update available" for administrators when a newer release exists. The page then shows the new release's notes and how to update: an install button on desktop and service builds, the `docker compose` commands in Docker. `OBSIDIAN_UPDATE_CHECK=false` or the Updates setting turns the check off.
+- World map: banners named in the game are waypoints. They show as pins in the top-down view and as labels in 3D, and a Waypoints panel lists them and moves the view to one.
+- World map: clicking the map shows the X, Y and Z of that spot with a copy button, in both views. The 3D view also shows the camera's position.
+- World map: a Lighting panel with a brightness slider and a night switch.
+- World map: Left Alt releases the pointer in 3D, like Esc.
+- Forge for Minecraft 1.2.5 to 1.5.2 can be installed. These versions have no installer, so the panel builds the server jar itself and adds the libraries Forge used to download from a host that no longer exists.
+- NeoForge for Minecraft 1.20.1 is listed and can be installed.
+- Versions that cannot be installed are shown as unavailable in the version picker with the reason, instead of failing after the server was created: vanilla and Forge before 1.2.5, for which Mojang published no server, and Forge versions Mojang does not list. `GET /api/v1/loaders/{kind}/unavailable` returns them.
+- A server can be downgraded to an older Minecraft version from its Settings tab. The panel warns that the world may not open and offers a backup first. The same "Back up the server first" choice appears for every version change there.
+- Past logs lists `server.log` and the `ForgeModLoader` logs of servers older than 1.7, with their levels. The Players tab follows joins, leaves and `list` on those servers, and `list` on 1.7 to 1.12.
+
+### Changed
+
+- The world map's first render reads each region once instead of three times and renders several regions at a time, nearest the viewer or the world spawn first. The map appears after the first batch and fills in while the rest renders. On a 256-region test world the first regions showed after 2 seconds instead of 204, and the whole render took 29 seconds instead of 204.
+- World map lighting follows the game. Torches, lava, glowstone and other light sources light their surroundings with the game's warm tint, and an ambient light keeps caves and unlit rooms readable instead of black. Deep sections with no stored sky light take it from the section above, as the game does.
+- Switching from the top-down view to 3D always puts the camera on the ground or the water surface at the spot you were looking at. In the Nether the first 3D view starts below the bedrock roof.
+- Chunks the game has not finished generating are no longer drawn on the map.
+- Servers run in the panel's timezone. The times in the console and logs match the panel instead of the host or the container. Your own `-Duser.timezone` in the JVM arguments still wins, and a running server picks the zone up at its next start.
+- Server isolation lets a server ask the kernel for any free port, which Minecraft's network library needs. A server still cannot name a port the panel did not give it. See [Server isolation](SECURITY.md#server-isolation).
+
+### Fixed
+
+- With server isolation on Linux 6.7 or later, Fabric 1.18 and newer, NeoForge and Forge 26 servers failed to start with "FAILED TO BIND TO PORT". The sandbox refused the network library's IPv6 test, which then used the wrong kind of socket.
+- The console and logs showed UTC, or the host's time, instead of the panel's timezone ([#17](https://github.com/Drew-Chase/obsidian-server-panel/issues/17)).
+- Forge 1.5.2 to 1.6.4 failed to install with "forge installer produced no launch configuration".
+- Forge 1.6, 1.7.2 and early 1.7.10 builds crashed at start on Java 8. The install now adds Forge's own fix for it.
+- Modpacks and imported servers that name a Forge build without the suffix Forge's download uses, such as `1.7.10-10.13.4.1614`, failed to install.
+- Modrinth modpacks with a server pack failed with "modpack is missing manifest.json".
+- A server zip that keeps everything in one folder was imported with that folder inside the server, so nothing was detected and the server could not start. The folder is now left out, and so is the `__MACOSX` folder macOS adds.
+- Importing a server with a `minecraftforge-universal` or `folia` jar did not offer that jar to launch.
+- The NeoForge version list showed `1.0.25w14craftmine`.
+- The world map page stayed on "Nothing rendered yet" for up to 30 seconds while a render was already running.
+- Opening the 3D map of a very large world could fail with a stack overflow.
+
 ## [0.4.2] - 2026-12-19
 
 ### Fixed
