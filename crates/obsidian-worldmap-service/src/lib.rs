@@ -15,7 +15,7 @@ mod service;
 mod settings;
 mod state;
 mod status;
-mod structure_job;
+mod tables;
 mod viewers;
 mod watch;
 
@@ -23,7 +23,7 @@ mod watch;
 mod tests;
 
 pub use live::{LivePlayer, LiveState, WorldMapPlayers};
-pub use manifest::{WorldMapManifest, WorldMapSection, WorldMapTile};
+pub use manifest::{WorldMapManifest, WorldMapTile, WorldMapWaypoint};
 pub use service::WorldMapService;
 pub use viewers::{ViewMode, ViewReport};
 pub use settings::WorldMapSettings;

@@ -37,6 +37,13 @@ pub async fn load(map_dir: &Path) -> RenderState {
 	}
 }
 
+/// Saves the state from a render thread, between batches.
+pub fn save_blocking(map_dir: &Path, state: &RenderState) -> Result<()> {
+	std::fs::create_dir_all(map_dir)?;
+	obsidian_worldmap::atomic::write(&map_dir.join(STATE_FILE), serde_json::to_vec(state)?)?;
+	Ok(())
+}
+
 pub async fn save(map_dir: &Path, state: &RenderState) -> Result<()> {
 	tokio::fs::create_dir_all(map_dir).await?;
 	let temp = map_dir.join("state.json.tmp");

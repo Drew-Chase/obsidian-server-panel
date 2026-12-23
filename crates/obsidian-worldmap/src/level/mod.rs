@@ -1,12 +1,16 @@
 //! Finds every dimension that stores region files, across the folder layouts vanilla, modded and
 //! Bukkit-style worlds use.
 
+mod spawn;
+
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use walkdir::WalkDir;
 
 use crate::error::Result;
+
+pub use spawn::spawn_column;
 
 const OVERWORLD: &str = "minecraft:overworld";
 const NETHER: &str = "minecraft:the_nether";
@@ -16,6 +20,12 @@ const END: &str = "minecraft:the_end";
 pub struct Dimension {
 	pub id: String,
 	pub region_dir: PathBuf,
+}
+
+/// Whether a dimension has a ceiling over its terrain, so a view from above must look under it. `dimension` is an id or the
+/// folder name made from one.
+pub fn has_ceiling(dimension: &str) -> bool {
+	matches!(dimension, "minecraft:the_nether" | "minecraft_the_nether")
 }
 
 /// Overworld first, then Nether and End, then every other dimension by id.

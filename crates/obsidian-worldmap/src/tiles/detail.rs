@@ -20,11 +20,12 @@ const CHUNK_BLOCKS: usize = 16;
 const CHUNKS_PER_TILE: usize = 2;
 
 /// The detail tile at `tile_x` and `tile_z` within `region`, each below [`TILES_PER_SIDE`]. Columns without a block stay
-/// transparent.
+/// transparent. `roofed` dimensions show the highest floor under their ceiling.
 pub fn render_detail_tile(
 	region: &RegionFile,
 	tile_x: usize,
 	tile_z: usize,
+	roofed: bool,
 	defaults: &BlockDefaults,
 	colours: &mut BlockColours,
 ) -> Result<RgbaImage> {
@@ -41,13 +42,13 @@ pub fn render_detail_tile(
 	let world = BlockWorld::new(chunks, defaults);
 	let mut image = RgbaImage::new(TILE_PIXELS, TILE_PIXELS);
 	for chunk in world.chunks() {
-		draw_chunk(&mut image, &world, chunk, origin_x, origin_z, colours);
+		draw_chunk(&mut image, &world, chunk, (origin_x, origin_z), roofed, colours);
 	}
 	Ok(image)
 }
 
-fn draw_chunk(image: &mut RgbaImage, world: &BlockWorld, chunk: &Chunk, origin_x: i32, origin_z: i32, colours: &mut BlockColours) {
-	let (offset_x, offset_z) = (chunk.x - origin_x, chunk.z - origin_z);
+fn draw_chunk(image: &mut RgbaImage, world: &BlockWorld, chunk: &Chunk, origin: (i32, i32), roofed: bool, colours: &mut BlockColours) {
+	let (offset_x, offset_z) = (chunk.x - origin.0, chunk.z - origin.1);
 	let inside = 0..CHUNKS_PER_TILE as i32;
 	if !inside.contains(&offset_x) || !inside.contains(&offset_z) {
 		return;
@@ -57,9 +58,9 @@ fn draw_chunk(image: &mut RgbaImage, world: &BlockWorld, chunk: &Chunk, origin_x
 		for local_x in 0..CHUNK_BLOCKS {
 			let world_x = chunk.x * CHUNK_BLOCKS as i32 + local_x as i32;
 			let world_z = chunk.z * CHUNK_BLOCKS as i32 + local_z as i32;
-			let Some((y, state)) = surface_top(world, colours, world_x, world_z) else { continue };
+			let Some((y, state)) = surface_top(world, colours, world_x, world_z, roofed) else { continue };
 			let biome = chunk.biome_at(local_x, y, local_z).map_or(&Biome::PLAINS, |id| biomes.get(id));
-			let factor = shade_factor(y) * slope_factor(y, top_height(world, colours, world_x, world_z - 1));
+			let factor = shade_factor(y) * slope_factor(y, top_height(world, colours, world_x, world_z - 1, roofed));
 			let (sprite, tint) = colours.texels(state, biome, world_x, world_z);
 			let left = ((offset_x as usize * CHUNK_BLOCKS + local_x) * SPRITE_SIZE as usize) as u32;
 			let top = ((offset_z as usize * CHUNK_BLOCKS + local_z) * SPRITE_SIZE as usize) as u32;
@@ -91,7 +92,7 @@ mod tests {
 		let assets = stone_assets();
 		let biomes = BiomeRegistry::default();
 		let mut colours = BlockColours::new(&assets, &biomes);
-		let image = render_detail_tile(&region, 0, 0, &BlockDefaults::default(), &mut colours).unwrap();
+		let image = render_detail_tile(&region, 0, 0, false, &BlockDefaults::default(), &mut colours).unwrap();
 		assert_eq!(image.dimensions(), (TILE_PIXELS, TILE_PIXELS));
 		let lit = (120.0 * shade_factor(0)) as u8;
 		assert_eq!(image.get_pixel(SPRITE_SIZE - 1, SPRITE_SIZE - 1), &Rgba([lit, lit, lit, 255]));
@@ -108,7 +109,7 @@ mod tests {
 		let assets = stone_assets();
 		let biomes = BiomeRegistry::default();
 		let mut colours = BlockColours::new(&assets, &biomes);
-		let image = render_detail_tile(&region, 0, 0, &BlockDefaults::default(), &mut colours).unwrap();
+		let image = render_detail_tile(&region, 0, 0, false, &BlockDefaults::default(), &mut colours).unwrap();
 		let lit = (120.0 * shade_factor(0)) as u8;
 		assert_eq!(image.get_pixel(SPRITE_SIZE - 1, SPRITE_SIZE - 1), &Rgba([lit, lit, lit, 255]));
 		assert_eq!(image.get_pixel(16 * SPRITE_SIZE + 1, 1)[3], 0);

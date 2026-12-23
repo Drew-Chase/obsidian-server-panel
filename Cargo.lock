@@ -5889,6 +5889,7 @@ dependencies = [
 name = "obsidian-worldmap"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "fastnbt",
  "flate2",
  "image",

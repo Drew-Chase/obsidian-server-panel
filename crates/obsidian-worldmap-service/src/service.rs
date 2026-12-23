@@ -46,7 +46,11 @@ struct Slot {
 	pending: Option<BuildMode>,
 	last_error: Option<String>,
 	forget: bool,
+	/// What the running render last reported, such as "Rendering 12 of 80 regions".
+	progress: Option<String>,
 }
+
+type Slots = Arc<Mutex<HashMap<InstanceId, Slot>>>;
 
 pub struct WorldMapService {
 	db: Db,
@@ -55,7 +59,7 @@ pub struct WorldMapService {
 	instances: InstanceManager,
 	tasks: TaskRegistry,
 	bus: EventBus,
-	slots: Mutex<HashMap<InstanceId, Slot>>,
+	slots: Slots,
 	live: Arc<LiveService>,
 	packs: Arc<PackCache>,
 	draw_gates: DrawGates,
@@ -84,7 +88,7 @@ impl WorldMapService {
 			instances,
 			tasks,
 			bus,
-			slots: Mutex::new(HashMap::new()),
+			slots: Slots::default(),
 			live,
 			packs: Arc::new(PackCache::default()),
 			draw_gates: Mutex::new(HashMap::new()),
@@ -146,14 +150,15 @@ impl WorldMapService {
 		let instance = self.instances.get(id).await?;
 		let map_dir = instance.directory.join(OUTPUT_FOLDER);
 		let render_state = state::load(&map_dir).await;
-		let (rendering, last_error) = {
+		let (rendering, last_error, progress) = {
 			let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-			slots.get(&id).map_or((false, None), |slot| (slot.running, slot.last_error.clone()))
+			slots.get(&id).map_or((false, None, None), |slot| (slot.running, slot.last_error.clone(), slot.progress.clone()))
 		};
 		let dimensions = dimension_statuses(&instance.directory, &render_state).await?;
 		Ok(WorldMapStatus {
 			enabled: settings::load(&self.db, id).await?.enabled,
 			rendering,
+			progress: progress.filter(|_| rendering),
 			last_error,
 			pack_key: render_state.pack_key.clone(),
 			last_full_pass: render_state.last_full_pass,
@@ -271,22 +276,20 @@ impl WorldMapService {
 		last.is_none_or(|at| Utc::now().timestamp() - at >= i64::from(hours) * 3600)
 	}
 
-	/// Whether a build in `mode` would render anything in view. A frequent caller uses it, so it starts no task when nothing changed.
+	/// Whether a build in `mode` would render anything. A frequent caller uses it, so it starts no task when nothing changed.
 	pub(crate) async fn has_pending_regions(&self, id: InstanceId, mode: BuildMode) -> bool {
 		let Ok(instance) = self.instances.get(id).await else { return false };
 		let Ok(level) = level_name(&instance.directory).await else { return false };
 		let current_state = state::load(&instance.directory.join(OUTPUT_FOLDER)).await;
 		let directory = instance.directory.clone();
-		let views = self.viewers.active(id);
 		tokio::task::spawn_blocking(move || {
-			job::pending_regions(&directory, &level, &current_state, mode, Utc::now().timestamp())
-				.is_ok_and(|pending| pending.iter().any(|item| job::in_view(item, &views)))
+			job::pending_regions(&directory, &level, &current_state, mode, Utc::now().timestamp()).is_ok_and(|pending| !pending.is_empty())
 		})
 		.await
 		.unwrap_or(false)
 	}
 
-	/// Records a view's heartbeat. When the view is new or has moved, the regions it can now draw are rendered.
+	/// Records a view's heartbeat. When the view is new or has moved, the regions that are due are rendered, nearest it first.
 	pub async fn focus(self: &Arc<Self>, id: InstanceId, report: ViewReport) -> Result<()> {
 		report.validate()?;
 		self.instances.get(id).await?;
@@ -299,12 +302,10 @@ impl WorldMapService {
 		Ok(())
 	}
 
-	/// Stops counting a view. When it was flying, the regions it held back may now be due.
-	pub async fn unfocus(self: &Arc<Self>, id: InstanceId, viewer: &str) -> Result<()> {
+	/// Stops counting a view.
+	pub async fn unfocus(&self, id: InstanceId, viewer: &str) -> Result<()> {
 		self.instances.get(id).await?;
-		if self.viewers.remove(id, viewer) {
-			self.schedule_view_scan(id);
-		}
+		self.viewers.remove(id, viewer);
 		Ok(())
 	}
 
@@ -422,11 +423,13 @@ impl WorldMapService {
 			}
 			let result = self.build(id, next).await;
 			let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
-			slots.entry(id).or_default().last_error = result.err().map(|error| error.to_string());
+			let slot = slots.entry(id).or_default();
+			slot.last_error = result.err().map(|error| error.to_string());
+			slot.progress = None;
 		}
 	}
 
-	/// Whether a build in `mode` has anything to do: the pack changed, or a region in view is due. A build with nothing to do
+	/// Whether a build in `mode` has anything to do: the pack changed, or a region is due. A build with nothing to do
 	/// starts no task, so quiet checks do not fill the task list.
 	async fn has_work(&self, id: InstanceId, instance: &Instance, mode: BuildMode) -> bool {
 		let Ok(sources) = self.sources(instance).await else { return true };
@@ -495,10 +498,15 @@ impl WorldMapService {
 			viewers: Arc::clone(&self.viewers),
 		};
 		let progress = task.clone();
-		let outcome = background::spawn(move || job::run(job, &mut |fraction, message| {
-			progress.progress(fraction, message);
-			progress.check_cancelled().is_ok()
-		}))
+		let slots = Arc::clone(&self.slots);
+		let id = instance.id;
+		let outcome = background::spawn(move || {
+			job::run(job, &mut |fraction, message| {
+				slots.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default().progress = Some(message.clone());
+				progress.progress(fraction, message);
+				progress.check_cancelled().is_ok()
+			})
+		})
 		.await?;
 		state::save(&map_dir, &outcome.state).await?;
 		task.check_cancelled()?;

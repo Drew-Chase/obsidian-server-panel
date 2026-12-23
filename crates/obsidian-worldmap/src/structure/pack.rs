@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -20,20 +20,62 @@ const ENTRY_LEN: usize = 24;
 pub type SectionKey = [i32; 3];
 
 /// Writes a pack at `destination`. `fill` pushes the records, and the file appears only once it is complete.
+#[cfg(test)]
 pub(super) fn write_pack(destination: &Path, fill: impl FnOnce(&mut PackWriter) -> Result<()>) -> Result<usize> {
+    let staged = stage_pack(destination, fill)?;
+    let sections = staged.sections();
+    staged.commit()?;
+    Ok(sections)
+}
+
+/// Writes a complete pack beside `destination` without replacing it yet. `fill` pushes the records.
+pub fn stage_pack(destination: &Path, fill: impl FnOnce(&mut PackWriter) -> Result<()>) -> Result<StagedPack> {
     let temporary = destination.with_extension("obsr.tmp");
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut writer = PackWriter::create(&temporary)?;
-    let result = fill(&mut writer).and_then(|()| writer.finish(&temporary, destination));
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    let mut staged = StagedPack {
+        temporary,
+        destination: destination.to_path_buf(),
+        sections: 0,
+        committed: false,
+    };
+    let mut writer = PackWriter::create(&staged.temporary)?;
+    fill(&mut writer)?;
+    staged.sections = writer.finish()?;
+    Ok(staged)
 }
 
-pub(super) struct PackWriter {
+/// A finished pack waiting to take its place, so the tables that give its ids meaning can be written first. Dropping it
+/// without committing removes it.
+pub struct StagedPack {
+    temporary: PathBuf,
+    destination: PathBuf,
+    sections: usize,
+    committed: bool,
+}
+
+impl StagedPack {
+    pub fn sections(&self) -> usize {
+        self.sections
+    }
+
+    pub fn commit(mut self) -> Result<()> {
+        replace_file(&self.temporary, &self.destination)?;
+        self.committed = true;
+        Ok(())
+    }
+}
+
+impl Drop for StagedPack {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_file(&self.temporary);
+        }
+    }
+}
+
+pub struct PackWriter {
     file: File,
     entries: Vec<(SectionKey, u64, u32)>,
     position: u64,
@@ -53,7 +95,7 @@ impl PackWriter {
         })
     }
 
-    pub(super) fn push(&mut self, key: SectionKey, record: &[u8]) -> Result<()> {
+    pub fn push(&mut self, key: SectionKey, record: &[u8]) -> Result<()> {
         let length = u32::try_from(record.len()).map_err(|_| WorldmapError::Structure("section record is too large".into()))?;
         self.file.write_all(record)?;
         self.entries.push((key, self.position, length));
@@ -61,7 +103,7 @@ impl PackWriter {
         Ok(())
     }
 
-    fn finish(mut self, temporary: &Path, destination: &Path) -> Result<usize> {
+    fn finish(mut self) -> Result<usize> {
         let count = u32::try_from(self.entries.len()).map_err(|_| WorldmapError::Structure("region pack has too many sections".into()))?;
         let index_offset = self.position;
         let mut index = Vec::with_capacity(self.entries.len() * ENTRY_LEN);
@@ -77,8 +119,6 @@ impl PackWriter {
         self.file.write_all(&count.to_le_bytes())?;
         self.file.write_all(&index_offset.to_le_bytes())?;
         self.file.sync_all()?;
-        drop(self.file);
-        replace_file(temporary, destination)?;
         Ok(self.entries.len())
     }
 }

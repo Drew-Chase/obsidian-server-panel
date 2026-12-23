@@ -3,6 +3,7 @@
 use fastnbt::ByteArray;
 
 const PACKED_LEN: usize = 2048;
+const LAYER: usize = 256;
 /// The level open sky gives every cell that nothing covers.
 pub const OPEN_SKY: u8 = 15;
 
@@ -56,11 +57,30 @@ pub struct SectionLight {
 }
 
 impl SectionLight {
-	/// Missing arrays mean open sky and no block light, which is what chunks without light data are drawn with.
-	pub fn new(sky: Option<ByteArray>, block: Option<ByteArray>) -> Self {
-		Self {
-			sky: sky.and_then(Light::from_nibbles).unwrap_or(Light::Uniform(OPEN_SKY)),
+	/// The light of a section, and whether it stored sky light. A missing sky array reads as open sky until `inherit_sky`
+	/// settles it, and a missing block array as no block light.
+	pub fn new(sky: Option<ByteArray>, block: Option<ByteArray>) -> (Self, bool) {
+		let sky = sky.and_then(Light::from_nibbles);
+		let stored = sky.is_some();
+		let light = Self {
+			sky: sky.unwrap_or(Light::Uniform(OPEN_SKY)),
 			block: block.and_then(Light::from_nibbles).unwrap_or(Light::Uniform(0)),
+		};
+		(light, stored)
+	}
+}
+
+/// Gives each section without sky light of its own the light the game reads for it: the bottom layer of the nearest section
+/// above that stored some, repeated down the section. Sections with nothing stored above them stay at open sky, which also
+/// covers chunks and dimensions that store no sky light at all. `sections` runs from the highest section down.
+pub fn inherit_sky<'a>(sections: impl Iterator<Item = (&'a mut Light, bool)>) {
+	let mut above: Option<Vec<u8>> = None;
+	for (sky, stored) in sections {
+		if stored {
+			above = Some((0..LAYER).map(|index| sky.at(index & 15, 0, index >> 4)).collect());
+		} else if let Some(layer) = &above {
+			let levels: Vec<u8> = (0..LAYER * 16).map(|index| layer[index % LAYER]).collect();
+			*sky = Light::from_levels(&levels);
 		}
 	}
 }
@@ -90,6 +110,28 @@ mod tests {
 		let light = Light::from_levels(&levels);
 		assert_eq!(light.at(5, 3, 9), levels[(3 << 8) | (9 << 4) | 5]);
 		assert_eq!(Light::from_levels(&[7; 4096]), Light::Uniform(7));
+	}
+
+	#[test]
+	fn a_section_without_sky_light_takes_the_bottom_layer_of_the_one_above() {
+		let mut levels = vec![15_u8; 4096];
+		levels[(4 << 4) | 3] = 6;
+		let mut top = Light::Uniform(OPEN_SKY);
+		let mut lit = Light::from_levels(&levels);
+		let mut below = Light::Uniform(OPEN_SKY);
+		let mut deepest = Light::Uniform(OPEN_SKY);
+		inherit_sky([(&mut top, false), (&mut lit, true), (&mut below, false), (&mut deepest, false)].into_iter());
+		assert_eq!(top, Light::Uniform(OPEN_SKY), "nothing stored above it");
+		assert_eq!((below.at(3, 0, 4), below.at(3, 15, 4), below.at(0, 9, 0)), (6, 6, 15));
+		assert_eq!(deepest, below);
+	}
+
+	#[test]
+	fn sections_under_dark_ground_inherit_darkness() {
+		let mut ground = Light::Uniform(0);
+		let mut cave = Light::Uniform(OPEN_SKY);
+		inherit_sky([(&mut ground, true), (&mut cave, false)].into_iter());
+		assert_eq!(cave, Light::Uniform(0));
 	}
 
 	#[test]

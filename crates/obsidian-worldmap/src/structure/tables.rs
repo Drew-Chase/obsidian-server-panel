@@ -2,6 +2,7 @@
 //! so stored volumes stay valid as the tables grow. Id 0 is air in the state table and plains in the biome table.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::{PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -113,6 +114,55 @@ impl BiomeTable {
     }
 }
 
+/// A dimension's tables while regions are read on several threads. An id is handed out the first time a state or biome is seen,
+/// so a region needs no pass of its own to collect what it uses.
+pub struct SharedTables {
+    states: RwLock<StateTable>,
+    biomes: RwLock<BiomeTable>,
+}
+
+impl SharedTables {
+    pub fn new(states: StateTable, biomes: BiomeTable) -> Self {
+        Self {
+            states: RwLock::new(states),
+            biomes: RwLock::new(biomes),
+        }
+    }
+
+    pub fn state_id(&self, state: &BlockState) -> u32 {
+        if let Some(id) = self.states.read().unwrap_or_else(PoisonError::into_inner).id(state) {
+            return id;
+        }
+        let mut states = self.states.write().unwrap_or_else(PoisonError::into_inner);
+        states.extend([state.clone()]);
+        states.id(state).unwrap_or(AIR_ID)
+    }
+
+    pub fn biome_id(&self, name: &str) -> u16 {
+        if let Some(id) = self.biomes.read().unwrap_or_else(PoisonError::into_inner).id(name) {
+            return id;
+        }
+        let mut biomes = self.biomes.write().unwrap_or_else(PoisonError::into_inner);
+        biomes.extend([name.to_owned()]);
+        biomes.id(name).unwrap_or(PLAINS_ID)
+    }
+
+    /// How many states and biomes the tables hold, which only ever grows.
+    pub fn sizes(&self) -> (usize, usize) {
+        (
+            self.states.read().unwrap_or_else(PoisonError::into_inner).states().len(),
+            self.biomes.read().unwrap_or_else(PoisonError::into_inner).names().len(),
+        )
+    }
+
+    /// Reads both tables at once, for writing them out.
+    pub fn read<T>(&self, read: impl FnOnce(&StateTable, &BiomeTable) -> T) -> T {
+        let states = self.states.read().unwrap_or_else(PoisonError::into_inner);
+        let biomes = self.biomes.read().unwrap_or_else(PoisonError::into_inner);
+        read(&states, &biomes)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +188,16 @@ mod tests {
         table.extend([stone()]);
         let restored = StateTable::from_json(&table.to_json().unwrap()).unwrap();
         assert_eq!(restored.states(), table.states());
+    }
+
+    #[test]
+    fn shared_tables_hand_out_an_id_on_first_sight_and_keep_it() {
+        let tables = SharedTables::new(StateTable::default(), BiomeTable::with_plains());
+        assert_eq!(tables.state_id(&stone()), 1);
+        assert_eq!(tables.state_id(&stone()), 1);
+        assert_eq!(tables.biome_id("minecraft:swamp"), 1);
+        assert_eq!(tables.biome_id("minecraft:plains"), PLAINS_ID);
+        assert_eq!(tables.sizes(), (2, 2));
     }
 
     #[test]

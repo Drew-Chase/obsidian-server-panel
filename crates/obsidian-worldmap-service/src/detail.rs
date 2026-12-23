@@ -6,6 +6,7 @@ use std::sync::PoisonError;
 
 use obsidian_common::{CommonError, Result};
 use obsidian_worldmap::atomic;
+use obsidian_worldmap::level::has_ceiling;
 use obsidian_worldmap::region::RegionFile;
 use obsidian_worldmap::tiles::{detail::TILES_PER_SIDE, encode_png};
 
@@ -44,12 +45,13 @@ pub fn region_path(instance_dir: &Path, level: &str, folder: &str, region: (i32,
 /// one tile is drawn, so PNG encoding and file writes never hold it. Runs on a blocking thread.
 pub fn draw_region(pack: &PackHandle, map_dir: &Path, folder: &str, region: &Path, coords: (i32, i32), version: i64) -> Result<()> {
     let region_file = RegionFile::open(region).map_err(other)?;
+    let roofed = has_ceiling(folder);
     for tile_z in 0..TILES_PER_SIDE {
         for tile_x in 0..TILES_PER_SIDE {
             let image = {
                 let mut surfaces = pack.surfaces.lock().unwrap_or_else(PoisonError::into_inner);
                 pack.pack
-                    .render_detail_tile(&mut surfaces, &region_file, tile_x, tile_z)
+                    .render_detail_tile(&mut surfaces, &region_file, (tile_x, tile_z), roofed)
                     .map_err(other)?
             };
             let location = tile_path(map_dir, folder, coords, (tile_x, tile_z), version)?;

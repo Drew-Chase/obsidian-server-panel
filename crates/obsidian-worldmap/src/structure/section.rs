@@ -1,23 +1,17 @@
 //! Converts a parsed section into the volume record stored for it.
 
-use super::tables::{BiomeTable, PLAINS_ID, StateTable};
+use super::cell::OPEN_SKY;
+use super::tables::{PLAINS_ID, SharedTables};
 use super::volume::{BIOME_CELLS, Biomes, Light, Volume};
-use crate::chunk::{BlockState, Light as ChunkLight, Section};
-use crate::error::{Result, WorldmapError};
+use crate::chunk::{BlockState, Light as ChunkLight, Section, is_invisible};
 
-/// Converts a section into its volume. Each overlay replaces the voxel at its index with the state it names, which the section's own
-/// palette need not hold.
-pub fn section_volume(
-    section: &Section,
-    origin: [i32; 3],
-    states: &StateTable,
-    biomes: &BiomeTable,
-    overlays: &[(usize, BlockState)],
-) -> Result<Volume> {
-    let mut palette = section.palette().iter().map(|state| state_id(states, state)).collect::<Result<Vec<u32>>>()?;
+/// Converts a section into its volume, giving ids to the states and biomes the tables have not seen yet. Each overlay replaces
+/// the voxel at its index with the state it names, which the section's own palette need not hold.
+pub fn section_volume(section: &Section, origin: [i32; 3], tables: &SharedTables, overlays: &[(usize, BlockState)]) -> Volume {
+    let mut palette: Vec<u32> = section.palette().iter().map(|state| tables.state_id(state)).collect();
     let mut indices = section.indices().to_vec();
     for (index, state) in overlays {
-        let id = state_id(states, state)?;
+        let id = tables.state_id(state);
         let slot = match palette.iter().position(|&existing| existing == id) {
             Some(slot) => slot,
             None => {
@@ -27,21 +21,21 @@ pub fn section_volume(
         };
         indices[*index] = slot as u16;
     }
-    Ok(Volume {
+    Volume {
         origin,
         size: [16; 3],
         palette,
         indices,
         sky: light(section.sky_light()),
         block: light(section.block_light()),
-        biomes: Some(biome_cells(section, biomes)?),
-    })
+        biomes: Some(biome_cells(section, tables)),
+    }
 }
 
-fn state_id(states: &StateTable, state: &BlockState) -> Result<u32> {
-    states
-        .id(state)
-        .ok_or_else(|| WorldmapError::Structure(format!("{} is missing from the state table", state.name)))
+/// An all-air section with open-sky light reads back as the air a missing section already gives, so it is not stored.
+pub fn is_open_air(section: &Section, volume: &Volume) -> bool {
+    section.palette().iter().all(|state| is_invisible(&state.name))
+        && (0..volume.voxels()).all(|index| volume.sky.at(index) == OPEN_SKY && volume.block.at(index) == 0)
 }
 
 fn light(light: &ChunkLight) -> Light {
@@ -51,32 +45,25 @@ fn light(light: &ChunkLight) -> Light {
     }
 }
 
-fn biome_cells(section: &Section, biomes: &BiomeTable) -> Result<Biomes> {
+fn biome_cells(section: &Section, tables: &SharedTables) -> Biomes {
     if section.biome_palette().is_empty() {
-        return Ok(Biomes {
+        return Biomes {
             palette: vec![PLAINS_ID],
             indices: vec![0; BIOME_CELLS],
-        });
+        };
     }
-    let palette = section
-        .biome_palette()
-        .iter()
-        .map(|name| {
-            biomes
-                .id(name)
-                .ok_or_else(|| WorldmapError::Structure(format!("{name} is missing from the biome table")))
-        })
-        .collect::<Result<Vec<u16>>>()?;
+    let palette = section.biome_palette().iter().map(|name| tables.biome_id(name)).collect();
     let indices = if section.biome_indices().is_empty() {
         vec![0; BIOME_CELLS]
     } else {
         section.biome_indices().to_vec()
     };
-    Ok(Biomes { palette, indices })
+    Biomes { palette, indices }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::tables::{BiomeTable, StateTable};
     use super::*;
     use crate::chunk::Chunk;
     use crate::test_support::chunk_nbt;
@@ -89,12 +76,10 @@ mod tests {
             name: "minecraft:cushion".into(),
             properties: Default::default(),
         };
-        let mut states = StateTable::default();
-        states.extend(section.palette().iter().cloned());
-        states.extend([cushion.clone()]);
-        let volume = section_volume(section, [0, 0, 0], &states, &BiomeTable::with_plains(), &[(17, cushion.clone())]).unwrap();
-        assert_eq!(volume.palette[usize::from(volume.indices[17])], states.id(&cushion).unwrap());
+        let tables = SharedTables::new(StateTable::default(), BiomeTable::with_plains());
+        let volume = section_volume(section, [0, 0, 0], &tables, &[(17, cushion.clone())]);
+        assert_eq!(volume.palette[usize::from(volume.indices[17])], tables.state_id(&cushion));
         let stone = section.palette().iter().find(|state| state.name == "minecraft:stone").unwrap();
-        assert_eq!(volume.palette[usize::from(volume.indices[34])], states.id(stone).unwrap());
+        assert_eq!(volume.palette[usize::from(volume.indices[34])], tables.state_id(stone));
     }
 }

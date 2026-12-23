@@ -1,4 +1,5 @@
-//! What the viewer reads: one dimension's section list and the shared atlas, plus the checks that keep reads inside the map folder.
+//! What the viewer reads: one dimension's regions, waypoints and the shared atlas, plus the checks that keep reads inside the
+//! map folder.
 
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -16,24 +17,37 @@ pub struct WorldMapManifest {
 	pub atlas_height: u32,
 	/// Changes whenever a render rewrites the block or biome table. The browser keys its copies of them by it.
 	pub tables_version: String,
-	pub sections: Vec<WorldMapSection>,
+	/// Whether the dimension has a ceiling, as the Nether does. Its height maps then hold the floor under the roof.
+	pub roofed: bool,
 	pub tiles: Vec<WorldMapTile>,
+	/// Every banner a player named, as the game's own maps mark them.
+	pub waypoints: Vec<WorldMapWaypoint>,
 }
 
-#[derive(Debug, Serialize, ToSchema)]
-pub struct WorldMapSection {
-	pub x: i32,
-	pub y: i32,
-	pub z: i32,
-}
-
+/// One rendered region.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WorldMapTile {
 	pub x: i32,
 	pub z: i32,
 	pub file: String,
-	/// Unix milliseconds when the region was drawn. Cached copies of the tile and its sections are keyed by it.
+	/// The surface height of every column: 512 rows of 512 little-endian i16 from the north, each the top of the surface
+	/// block, and -32768 where the column holds nothing.
+	pub heights: String,
+	/// Which 64-block cells of the region hold structure. Base64 of 64 little-endian u64, one for each column of cells row
+	/// by row from the north, whose bit `b` stands for the cell layer `b - 32`.
+	pub cells: String,
+	/// Unix milliseconds when the region was drawn. Cached copies of the tile and its cells are keyed by it.
 	pub version: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct WorldMapWaypoint {
+	pub x: i32,
+	pub y: i32,
+	pub z: i32,
+	pub name: String,
+	/// The banner's dye colour, such as `light_blue`.
+	pub color: String,
 }
 
 #[derive(Deserialize)]
@@ -52,16 +66,15 @@ struct RegionFile {
 	x: i32,
 	z: i32,
 	tile: String,
-	sections: Vec<RegionSection>,
+	/// Regions drawn by an earlier renderer have neither heights nor cells until they are drawn again.
+	#[serde(default)]
+	heights: String,
+	#[serde(default)]
+	cells: String,
+	#[serde(default)]
+	banners: Vec<WorldMapWaypoint>,
 	#[serde(rename = "renderedAt", default)]
 	rendered_at: i64,
-}
-
-#[derive(Deserialize)]
-struct RegionSection {
-	x: i32,
-	y: i32,
-	z: i32,
 }
 
 #[derive(Deserialize)]
@@ -76,7 +89,7 @@ pub async fn dimension(map_dir: &Path, folder: &str) -> Result<WorldMapManifest>
 	let mut entries = tokio::fs::read_dir(folder_dir.join("regions"))
 		.await
 		.map_err(|_| CommonError::NotFound(format!("no render for {folder} yet")))?;
-	let mut sections = Vec::new();
+	let mut waypoints = Vec::new();
 	let mut tiles = Vec::new();
 	while let Some(entry) = entries.next_entry().await? {
 		if entry.path().extension().is_none_or(|extension| extension != "json") {
@@ -87,15 +100,13 @@ pub async fn dimension(map_dir: &Path, folder: &str) -> Result<WorldMapManifest>
 			x: region.x,
 			z: region.z,
 			file: format!("{folder}/{}", region.tile),
+			heights: if region.heights.is_empty() { String::new() } else { format!("{folder}/{}", region.heights) },
+			cells: region.cells,
 			version: region.rendered_at,
 		});
-		sections.extend(region.sections.into_iter().map(|section| WorldMapSection {
-			x: section.x,
-			y: section.y,
-			z: section.z,
-		}));
+		waypoints.extend(region.banners);
 	}
-	sections.sort_by_key(|section| (section.x, section.y, section.z));
+	waypoints.sort_by(|a, b| a.name.cmp(&b.name).then((a.x, a.z, a.y).cmp(&(b.x, b.z, b.y))));
 	tiles.sort_by_key(|tile| (tile.x, tile.z));
 	Ok(WorldMapManifest {
 		pack_key: pack.pack_key,
@@ -103,8 +114,9 @@ pub async fn dimension(map_dir: &Path, folder: &str) -> Result<WorldMapManifest>
 		atlas_width: pack.atlas_width,
 		atlas_height: pack.atlas_height,
 		tables_version: tables_version(&folder_dir.join("structure")).await,
-		sections,
+		roofed: obsidian_worldmap::level::has_ceiling(folder),
 		tiles,
+		waypoints,
 	})
 }
 

@@ -19,6 +19,8 @@ pub struct BlockTable {
     pub atlas_height: u32,
     /// The least light a block takes in its dimension, from 0 to 1.
     pub ambient_light: f32,
+    /// Whether the dimension has a sky that lights it. Without one, the viewer leaves sky light out.
+    pub skylight: bool,
     /// The brightness of a face by direction (down, up, north, south, west, east), as the dimension's type sets it.
     pub cardinal_lighting: [f32; 6],
     pub names: Vec<String>,
@@ -93,6 +95,7 @@ pub struct BiomeEntry {
 /// The light a dimension's type gives its blocks.
 pub struct Lighting {
     pub ambient: f32,
+    pub skylight: bool,
     pub cardinal: [f32; 6],
 }
 
@@ -101,14 +104,17 @@ pub fn lighting(dimension: &str) -> Lighting {
     match dimension {
         "minecraft_the_nether" => Lighting {
             ambient: 0.1,
+            skylight: false,
             cardinal: [0.9, 0.9, 0.8, 0.8, 0.6, 0.6],
         },
         "minecraft_the_end" => Lighting {
             ambient: 0.25,
+            skylight: false,
             cardinal: [0.5, 1.0, 0.8, 0.8, 0.6, 0.6],
         },
         _ => Lighting {
             ambient: 0.0,
+            skylight: true,
             cardinal: [0.5, 1.0, 0.8, 0.8, 0.6, 0.6],
         },
     }
@@ -146,6 +152,7 @@ pub fn block_table(assets: &AssetStore, states: &[BlockState], atlas: &Atlas, li
         atlas_width,
         atlas_height,
         ambient_light: lighting.ambient,
+        skylight: lighting.skylight,
         cardinal_lighting: lighting.cardinal,
         names,
         states: entries,

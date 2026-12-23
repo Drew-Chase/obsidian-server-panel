@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::job::{BuildMode, dimension_folder, pack_key, pending_regions, take_next};
+use crate::job::{BuildMode, dimension_folder, pack_key, pending_regions, take_batch};
 use crate::manifest::{file_path, tables_version};
 use crate::settings::{MAX_FULL_PASS_HOURS, WorldMapSettings};
 use crate::state::{RegionState, RenderState, load, save};
@@ -77,11 +77,11 @@ async fn the_tables_version_moves_when_a_render_rewrites_a_table() {
 }
 
 #[test]
-fn a_changed_region_brings_its_neighbours_back_into_the_queue() {
+fn a_changed_region_brings_the_region_south_of_it_back_into_the_queue() {
 	let dir = tempfile::tempdir().unwrap();
 	let region_dir = dir.path().join("world").join("region");
 	std::fs::create_dir_all(&region_dir).unwrap();
-	let regions = [(0, 0), (1, 0), (5, 5)];
+	let regions = [(0, 0), (1, 0), (0, 1), (5, 5)];
 	for (x, z) in regions {
 		std::fs::write(region_dir.join(format!("r.{x}.{z}.mca")), b"x").unwrap();
 	}
@@ -94,7 +94,7 @@ fn a_changed_region_brings_its_neighbours_back_into_the_queue() {
 	edited.set_modified(SystemTime::now() + Duration::from_secs(120)).unwrap();
 	let pending = pending_regions(dir.path(), "world", &state, BuildMode::Changed, 0).unwrap();
 	let keys: Vec<&str> = pending.iter().map(|item| item.key.as_str()).collect();
-	assert_eq!(keys, ["minecraft_overworld/r.0.0", "minecraft_overworld/r.1.0"]);
+	assert_eq!(keys, ["minecraft_overworld/r.0.0", "minecraft_overworld/r.0.1"]);
 }
 
 #[test]
@@ -164,73 +164,55 @@ fn pending_at(folder: &str, x: i32, z: i32) -> crate::job::Pending {
 	}
 }
 
+fn drain(mut remaining: Vec<crate::job::Pending>, views: &[Viewer], spawn: (i32, i32), size: usize) -> Vec<Vec<String>> {
+	let mut batches = Vec::new();
+	while !remaining.is_empty() {
+		batches.push(take_batch(&mut remaining, views, spawn, size).into_iter().map(|item| item.key).collect());
+	}
+	batches
+}
+
 #[test]
-fn the_region_nearest_the_view_is_drawn_first() {
-	let mut remaining = vec![
+fn the_regions_nearest_the_view_are_drawn_first() {
+	let remaining = vec![
 		pending_at("minecraft_overworld", 5, 5),
 		pending_at("minecraft_overworld", 1, 0),
 		pending_at("minecraft_nether", 0, 0),
 		pending_at("minecraft_overworld", 0, 0),
 	];
-	let viewers = viewers_of(vec![report("a", "minecraft_overworld", (0, 0), ViewMode::Top)]);
-	let mut order = Vec::new();
-	while let Some(next) = take_next(&mut remaining, &viewers) {
-		order.push(next.key);
-	}
-	assert_eq!(order, ["minecraft_overworld/r.0.0", "minecraft_overworld/r.1.0", "minecraft_overworld/r.5.5", "minecraft_nether/r.0.0"]);
-}
-
-#[test]
-fn without_a_view_the_regions_keep_their_order() {
-	let mut remaining = vec![pending_at("minecraft_overworld", 5, 5), pending_at("minecraft_overworld", 1, 0)];
-	let first = take_next(&mut remaining, &[]).unwrap();
-	assert_eq!(first.key, "minecraft_overworld/r.5.5");
-}
-
-#[test]
-fn a_flying_view_waits_for_regions_outside_its_neighbourhood() {
-	let mut remaining = vec![
-		pending_at("minecraft_overworld", 0, 0),
-		pending_at("minecraft_overworld", 2, 0),
-		pending_at("minecraft_nether", 0, 0),
-		pending_at("minecraft_overworld", -1, -1),
-		pending_at("minecraft_overworld", 1, 1),
-	];
 	let viewers = viewers_of(vec![report("a", "minecraft_overworld", (0, 0), ViewMode::Free)]);
-	let mut order = Vec::new();
-	while let Some(next) = take_next(&mut remaining, &viewers) {
-		order.push(next.key);
-	}
-	assert_eq!(order, ["minecraft_overworld/r.0.0", "minecraft_overworld/r.-1.-1", "minecraft_overworld/r.1.1"]);
-	assert_eq!(remaining.len(), 2, "regions outside the view stay pending");
+	let batches = drain(remaining, &viewers, (9, 9), 2);
+	assert_eq!(batches, [["minecraft_overworld/r.0.0", "minecraft_overworld/r.1.0"], ["minecraft_overworld/r.5.5", "minecraft_nether/r.0.0"]]);
 }
 
 #[test]
-fn flying_views_draw_the_regions_around_each_of_them() {
-	let mut remaining = vec![
+fn without_a_view_the_regions_around_the_spawn_are_drawn_first() {
+	let remaining = vec![pending_at("minecraft_overworld", 5, 5), pending_at("minecraft_overworld", 1, 0), pending_at("minecraft_overworld", -3, 0)];
+	let batches = drain(remaining, &[], (1, 1), 1);
+	assert_eq!(batches, [["minecraft_overworld/r.1.0"], ["minecraft_overworld/r.-3.0"], ["minecraft_overworld/r.5.5"]]);
+}
+
+#[test]
+fn a_flying_view_holds_no_region_back() {
+	let remaining = vec![pending_at("minecraft_overworld", 9, 9), pending_at("minecraft_nether", 4, 4), pending_at("minecraft_overworld", 0, 0)];
+	let viewers = viewers_of(vec![report("a", "minecraft_overworld", (0, 0), ViewMode::Free)]);
+	let batches = drain(remaining, &viewers, (0, 0), 8);
+	assert_eq!(batches, [["minecraft_overworld/r.0.0", "minecraft_overworld/r.9.9", "minecraft_nether/r.4.4"]]);
+}
+
+#[test]
+fn several_views_draw_the_regions_around_each_of_them() {
+	let remaining = vec![
 		pending_at("minecraft_overworld", 3, 0),
 		pending_at("minecraft_overworld", 5, 1),
-		pending_at("minecraft_overworld", 4, 1),
 		pending_at("minecraft_overworld", 0, 0),
 	];
 	let viewers = viewers_of(vec![
 		report("a", "minecraft_overworld", (0, 0), ViewMode::Free),
-		report("b", "minecraft_overworld", (5, 0), ViewMode::Free),
+		report("b", "minecraft_overworld", (5, 0), ViewMode::Top),
 	]);
-	let mut order = Vec::new();
-	while let Some(next) = take_next(&mut remaining, &viewers) {
-		order.push(next.key);
-	}
-	assert_eq!(order, ["minecraft_overworld/r.0.0", "minecraft_overworld/r.5.1", "minecraft_overworld/r.4.1"]);
-}
-
-#[test]
-fn top_views_hold_no_region_back() {
-	let mut remaining = vec![pending_at("minecraft_overworld", 9, 9), pending_at("minecraft_nether", 4, 4)];
-	let viewers = viewers_of(vec![report("a", "minecraft_overworld", (0, 0), ViewMode::Top)]);
-	assert_eq!(take_next(&mut remaining, &viewers).map(|next| next.key).as_deref(), Some("minecraft_overworld/r.9.9"));
-	assert_eq!(take_next(&mut remaining, &viewers).map(|next| next.key).as_deref(), Some("minecraft_nether/r.4.4"));
-	assert!(take_next(&mut remaining, &viewers).is_none());
+	let batches = drain(remaining, &viewers, (0, 0), 2);
+	assert_eq!(batches[1], ["minecraft_overworld/r.3.0"]);
 }
 
 #[test]
@@ -253,13 +235,12 @@ fn a_view_reports_when_it_enters_another_region() {
 }
 
 #[test]
-fn only_a_flying_view_leaving_releases_regions() {
+fn a_view_that_leaves_stops_counting() {
 	let viewers = Viewers::default();
-	viewers.report(1, report("top", "minecraft_overworld", (0, 0), ViewMode::Top));
 	viewers.report(1, report("free", "minecraft_overworld", (0, 0), ViewMode::Free));
-	assert!(!viewers.remove(1, "top"));
 	assert!(viewers.remove(1, "free"));
 	assert!(!viewers.remove(1, "free"));
+	assert!(viewers.active(1).is_empty());
 }
 
 fn report(viewer: &str, folder: &str, region: (i32, i32), mode: ViewMode) -> ViewReport {

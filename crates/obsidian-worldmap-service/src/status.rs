@@ -8,6 +8,8 @@ pub struct WorldMapStatus {
 	pub enabled: bool,
 	/// A render for this instance is running right now.
 	pub rendering: bool,
+	/// How far the running render is, in words, such as "Rendering 12 of 80 regions".
+	pub progress: Option<String>,
 	pub last_error: Option<String>,
 	pub pack_key: Option<String>,
 	/// Unix seconds of the last full pass.

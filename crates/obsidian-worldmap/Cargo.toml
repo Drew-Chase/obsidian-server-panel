@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+base64 = "0.22"
 fastnbt = { workspace = true }
 flate2 = { workspace = true }
 image = { workspace = true }

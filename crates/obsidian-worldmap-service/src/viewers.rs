@@ -92,10 +92,10 @@ impl Viewers {
 		self.report_at(id, report, Instant::now())
 	}
 
-	/// Forgets a view. Returns whether it was flying, which is the only kind that holds regions back.
+	/// Forgets a view. Returns whether it was counted.
 	pub fn remove(&self, id: InstanceId, viewer: &str) -> bool {
 		let mut views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
-		views.get_mut(&id).and_then(|instance| instance.remove(viewer)).is_some_and(|gone| gone.mode == ViewMode::Free)
+		views.get_mut(&id).and_then(|instance| instance.remove(viewer)).is_some()
 	}
 
 	/// The views that have reported within the TTL.

@@ -407,7 +407,7 @@ const TOKEN_SCHEME: &str = "api_token";
 		obsidian_worldmap_service::WorldMapStatus,
 		obsidian_worldmap_service::WorldMapDimensionStatus,
 		obsidian_worldmap_service::WorldMapManifest,
-		obsidian_worldmap_service::WorldMapSection,
+		obsidian_worldmap_service::WorldMapWaypoint,
 		obsidian_worldmap_service::WorldMapTile,
 		obsidian_worldmap_service::WorldMapPlayers,
 		obsidian_worldmap_service::LivePlayer,

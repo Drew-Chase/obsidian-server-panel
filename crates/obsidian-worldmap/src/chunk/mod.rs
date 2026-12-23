@@ -1,15 +1,18 @@
+mod banner;
 mod defaults;
 mod light;
-pub use light::Light;
 mod palette;
+mod raw;
 
 use std::collections::BTreeMap;
 
+pub use banner::Banner;
 pub use defaults::BlockDefaults;
+pub use light::Light;
 
-use fastnbt::{ByteArray, LongArray};
-use light::{OPEN_SKY, SectionLight};
-use serde::Deserialize;
+use fastnbt::LongArray;
+use light::{OPEN_SKY, SectionLight, inherit_sky};
+use raw::{RawBiomes, RawBlockState, RawChunk, RawSection, is_generated};
 
 use crate::error::{Result, WorldmapError};
 use crate::region::{CHUNKS_PER_SIDE, RegionFile};
@@ -88,12 +91,14 @@ pub struct Chunk {
 	pub z: i32,
 	pub data_version: i32,
 	sections: Vec<Section>,
+	generated: bool,
+	banners: Vec<Banner>,
 }
 
 impl Chunk {
 	pub fn parse(nbt: &[u8]) -> Result<Self> {
 		let raw: RawChunk = fastnbt::from_bytes(nbt)?;
-		let level = raw.level;
+		let mut level = raw.level;
 		let x = raw
 			.x_pos
 			.or(level.as_ref().and_then(|level| level.x_pos))
@@ -102,20 +107,52 @@ impl Chunk {
 			.z_pos
 			.or(level.as_ref().and_then(|level| level.z_pos))
 			.ok_or_else(|| WorldmapError::Chunk("chunk has no zPos".into()))?;
+		let status = raw.status.or_else(|| level.as_mut().and_then(|level| level.status.take()));
+		let mut block_entities = raw.block_entities;
+		if let Some(level) = level.as_mut() {
+			block_entities.append(&mut level.block_entities);
+		}
 		let raw_sections = raw.sections.or_else(|| level.map(|level| level.sections)).unwrap_or_default();
 		let spanning = raw.data_version < PACKED_WITHOUT_SPANNING;
-		let mut sections = raw_sections
+		let mut decoded = raw_sections
 			.into_iter()
 			.filter_map(|section| decode_section(section, spanning).transpose())
 			.collect::<Result<Vec<_>>>()?;
-		sections.sort_by_key(|section| std::cmp::Reverse(section.y));
+		decoded.sort_by_key(|(section, _)| std::cmp::Reverse(section.y));
+		let mut stored_sky = Vec::with_capacity(decoded.len());
+		let mut sections = Vec::with_capacity(decoded.len());
+		for (section, has_sky) in decoded {
+			stored_sky.push(has_sky);
+			sections.push(section);
+		}
+		inherit_sky(sections.iter_mut().map(|section| &mut section.light.sky).zip(stored_sky));
 		raise_sky_to_open_columns(&mut sections);
-		Ok(Self {
+		let mut chunk = Self {
 			x,
 			z,
 			data_version: raw.data_version,
 			sections,
-		})
+			generated: is_generated(status.as_deref()),
+			banners: Vec::new(),
+		};
+		chunk.banners = block_entities
+			.iter()
+			.filter_map(|entity| {
+				let block = chunk.state_at(entity.x.rem_euclid(16) as usize, entity.y, entity.z.rem_euclid(16) as usize);
+				banner::named_banner(entity, block.map(|state| state.name.as_str()))
+			})
+			.collect();
+		Ok(chunk)
+	}
+
+	/// Whether the game finished generating this chunk. Unfinished chunks hold raw terrain without light and are never shown.
+	pub fn is_generated(&self) -> bool {
+		self.generated
+	}
+
+	/// The banners in this chunk that a player named.
+	pub fn banners(&self) -> &[Banner] {
+		&self.banners
 	}
 
 	pub fn sections(&self) -> &[Section] {
@@ -156,6 +193,33 @@ impl Chunk {
 	/// Highest visible block in a column, as (world y, block). `x` and `z` are section-local, 0..16.
 	pub fn column_top(&self, x: usize, z: usize) -> Option<(i32, &BlockState)> {
 		self.column_top_where(x, z, |_| true)
+	}
+
+	/// The block a top-down view shows in a column: the highest one, or under a ceiling the highest floor with open space
+	/// above it. A column that is solid all the way down under its ceiling shows the ceiling.
+	pub fn surface_where(&self, x: usize, z: usize, roofed: bool, mut keep: impl FnMut(&BlockState) -> bool) -> Option<(i32, &BlockState)> {
+		if roofed && let Some(floor) = self.column_floor_where(x, z, &mut keep) {
+			return Some(floor);
+		}
+		self.column_top_where(x, z, keep)
+	}
+
+	fn column_floor_where(&self, x: usize, z: usize, mut keep: impl FnMut(&BlockState) -> bool) -> Option<(i32, &BlockState)> {
+		let (mut under_ceiling, mut open) = (false, false);
+		for section in &self.sections {
+			for local_y in (0..SECTION_SIDE).rev() {
+				let state = section.state_at(x, local_y, z);
+				let empty = is_invisible(&state.name);
+				if !under_ceiling {
+					under_ceiling = !empty;
+				} else if !open {
+					open = empty;
+				} else if !empty && keep(state) {
+					return Some((section.y * SECTION_SIDE as i32 + local_y as i32, state));
+				}
+			}
+		}
+		None
 	}
 
 	/// Highest block in a column that is visible and accepted by `keep`, as (world y, block).
@@ -226,7 +290,8 @@ pub fn is_invisible(name: &str) -> bool {
 	)
 }
 
-fn decode_section(raw: RawSection, spanning: bool) -> Result<Option<Section>> {
+/// The section and whether it stored sky light of its own.
+fn decode_section(raw: RawSection, spanning: bool) -> Result<Option<(Section, bool)>> {
 	let (palette, longs) = match (raw.block_states, raw.palette) {
 		(Some(container), _) => (container.palette, container.data),
 		(None, Some(palette)) => (palette, raw.packed),
@@ -249,14 +314,16 @@ fn decode_section(raw: RawSection, spanning: bool) -> Result<Option<Section>> {
 		Some(biomes) => decode_biomes(biomes)?,
 		None => (Vec::new(), Vec::new()),
 	};
-	Ok(Some(Section {
+	let (light, has_sky) = SectionLight::new(raw.sky_light, raw.block_light);
+	let section = Section {
 		y: i32::from(raw.y),
 		palette,
 		indices,
 		biome_palette,
 		biome_indices,
-		light: SectionLight::new(raw.sky_light, raw.block_light),
-	}))
+		light,
+	};
+	Ok(Some((section, has_sky)))
 }
 
 fn decode_biomes(raw: RawBiomes) -> Result<(Vec<String>, Vec<u16>)> {
@@ -275,104 +342,12 @@ fn decode_biomes(raw: RawBiomes) -> Result<(Vec<String>, Vec<u16>)> {
 	Ok((raw.palette, indices))
 }
 
-#[derive(Deserialize)]
-struct RawChunk {
-	#[serde(rename = "DataVersion", default)]
-	data_version: i32,
-	#[serde(rename = "xPos", default)]
-	x_pos: Option<i32>,
-	#[serde(rename = "zPos", default)]
-	z_pos: Option<i32>,
-	#[serde(default)]
-	sections: Option<Vec<RawSection>>,
-	#[serde(rename = "Level", default)]
-	level: Option<RawLevel>,
-}
-
-/// Chunks from 1.13 to 1.17 nest everything under `Level`.
-#[derive(Deserialize)]
-struct RawLevel {
-	#[serde(rename = "xPos", default)]
-	x_pos: Option<i32>,
-	#[serde(rename = "zPos", default)]
-	z_pos: Option<i32>,
-	#[serde(rename = "Sections", default)]
-	sections: Vec<RawSection>,
-}
-
-#[derive(Deserialize)]
-struct RawSection {
-	#[serde(rename = "Y")]
-	y: i8,
-	/// 1.18 and later.
-	#[serde(default)]
-	block_states: Option<RawContainer>,
-	#[serde(default)]
-	biomes: Option<RawBiomes>,
-	/// 1.13 to 1.17 keep the palette and packed data beside `Y`.
-	#[serde(rename = "Palette", default)]
-	palette: Option<Vec<RawBlockState>>,
-	#[serde(rename = "BlockStates", default)]
-	packed: Option<LongArray>,
-	#[serde(rename = "SkyLight", default)]
-	sky_light: Option<ByteArray>,
-	#[serde(rename = "BlockLight", default)]
-	block_light: Option<ByteArray>,
-}
-
-#[derive(Deserialize)]
-struct RawContainer {
-	palette: Vec<RawBlockState>,
-	#[serde(default)]
-	data: Option<LongArray>,
-}
-
-#[derive(Deserialize)]
-struct RawBiomes {
-	palette: Vec<String>,
-	#[serde(default)]
-	data: Option<LongArray>,
-}
-
-/// Palette entries come in four shapes: a bare name, a `{"": name}` wrapper, 26.x's `{id, properties}`
-/// compound, and the classic `{Name, Properties}` compound used from 1.13 to 1.21.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawBlockState {
-	Name(String),
-	Anonymous {
-		#[serde(rename = "")]
-		name: String,
-	},
-	Compact {
-		id: String,
-		#[serde(default)]
-		properties: BTreeMap<String, String>,
-	},
-	Classic {
-		#[serde(rename = "Name")]
-		name: String,
-		#[serde(rename = "Properties", default)]
-		properties: BTreeMap<String, String>,
-	},
-}
-
-impl RawBlockState {
-	fn into_block_state(self) -> BlockState {
-		let (name, properties) = match self {
-			Self::Name(name) | Self::Anonymous { name } => (name, BTreeMap::new()),
-			Self::Compact { id: name, properties } | Self::Classic { name, properties } => (name, properties),
-		};
-		BlockState { name, properties }
-	}
-}
-
-/// The chunk at `local_x`, `local_z` of `region`, or `None` when it was never generated or cannot be read. A chunk that cannot
-/// be read is logged and treated as missing, so one damaged chunk never costs the rest of its region.
+/// The chunk at `local_x`, `local_z` of `region`, or `None` when the game has not finished generating it or it cannot be read.
+/// A chunk that cannot be read is logged and treated as missing, so one damaged chunk never costs the rest of its region.
 pub fn read_chunk(region: &RegionFile, local_x: usize, local_z: usize) -> Option<Chunk> {
 	let (region_x, region_z) = region.region_coords();
 	match region.chunk_nbt(local_x, local_z).and_then(|nbt| nbt.map(|nbt| Chunk::parse(&nbt)).transpose()) {
-		Ok(chunk) => chunk,
+		Ok(chunk) => chunk.filter(Chunk::is_generated),
 		Err(error) => {
 			tracing::warn!(region_x, region_z, local_x, local_z, %error, "skipping an unreadable chunk");
 			None
@@ -459,6 +434,68 @@ mod tests {
 		let nbt = chunk_nbt(0, 0, 3955, &[((5, 4, 5), "minecraft:barrier"), ((5, 3, 5), "minecraft:structure_void"), ((5, 2, 5), "minecraft:light"), ((5, 1, 5), "minecraft:dirt")]);
 		let chunk = Chunk::parse(&nbt).unwrap();
 		assert_eq!(chunk.column_top(5, 5).map(|(y, state)| (y, state.name.as_str())), Some((1, "minecraft:dirt")));
+	}
+
+	#[test]
+	fn under_a_ceiling_the_surface_is_the_highest_floor_with_air_above_it() {
+		let blocks = [
+			((0, 15, 0), "minecraft:bedrock"),
+			((0, 14, 0), "minecraft:netherrack"),
+			((0, 9, 0), "minecraft:soul_sand"),
+			((0, 2, 0), "minecraft:lava"),
+			((1, 15, 0), "minecraft:bedrock"),
+		];
+		let chunk = Chunk::parse(&chunk_nbt(0, 0, 3955, &blocks)).unwrap();
+		let name = |found: Option<(i32, &BlockState)>| found.map(|(y, state)| (y, state.name.clone()));
+		assert_eq!(name(chunk.surface_where(0, 0, true, |_| true)), Some((9, "minecraft:soul_sand".to_owned())));
+		assert_eq!(name(chunk.surface_where(0, 0, false, |_| true)), Some((15, "minecraft:bedrock".to_owned())));
+		assert_eq!(name(chunk.surface_where(1, 0, true, |_| true)), Some((15, "minecraft:bedrock".to_owned())), "nothing under the ceiling");
+	}
+
+	fn with_field(nbt: &[u8], key: &str, field: Value) -> Vec<u8> {
+		let mut value: Value = fastnbt::from_bytes(nbt).unwrap();
+		let Value::Compound(fields) = &mut value else { panic!("a chunk is a compound") };
+		fields.insert(key.to_owned(), field);
+		fastnbt::to_bytes(&value).unwrap()
+	}
+
+	#[test]
+	fn unfinished_chunks_are_not_generated() {
+		let nbt = chunk_nbt(0, 0, 3955, &[]);
+		assert!(Chunk::parse(&nbt).unwrap().is_generated(), "chunks without a status are complete");
+		let unfinished = with_field(&nbt, "status", Value::String("minecraft:features".into()));
+		assert!(!Chunk::parse(&unfinished).unwrap().is_generated());
+		let finished = with_field(&nbt, "Status", Value::String("minecraft:full".into()));
+		assert!(Chunk::parse(&finished).unwrap().is_generated());
+	}
+
+	#[test]
+	fn reads_the_named_banners_among_the_block_entities() {
+		let entity = |id: &str, name: Option<&str>| {
+			let mut entity = HashMap::from([
+				("id".to_owned(), Value::String(id.into())),
+				("x".to_owned(), Value::Int(35)),
+				("y".to_owned(), Value::Int(4)),
+				("z".to_owned(), Value::Int(21)),
+			]);
+			if let Some(name) = name {
+				entity.insert("CustomName".to_owned(), Value::String(name.into()));
+			}
+			Value::Compound(entity)
+		};
+		let entities = Value::List(vec![entity("minecraft:banner", Some("Docks")), entity("minecraft:chest", Some("Loot")), entity("minecraft:banner", None)]);
+		let nbt = with_field(&chunk_nbt(2, 1, 3955, &[((3, 4, 5), "minecraft:blue_banner")]), "block_entities", entities);
+		let chunk = Chunk::parse(&nbt).unwrap();
+		assert_eq!(
+			chunk.banners(),
+			[Banner {
+				x: 35,
+				y: 4,
+				z: 21,
+				name: "Docks".into(),
+				color: "blue".into(),
+			}]
+		);
 	}
 
 	#[test]

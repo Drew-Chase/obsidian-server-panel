@@ -1,6 +1,6 @@
 //! The blocking half of a render: finds the regions that need drawing, loads the pack and draws them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,24 +11,27 @@ use chrono::Utc;
 use obsidian_common::{CommonError, InstanceId, Result};
 use obsidian_worldmap::atlas::Atlas;
 use obsidian_worldmap::atomic;
-use obsidian_worldmap::level::discover;
+use obsidian_worldmap::level::{discover, has_ceiling, spawn_column};
 use obsidian_worldmap::render::Renderer;
 use obsidian_worldmap::tiles::encode_png;
+use rayon::prelude::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::background::pool;
 use crate::pacing::Pacer;
 use crate::pack_cache::PackCache;
-use crate::state::{RegionState, RenderState};
-use crate::structure_job;
-use crate::viewers::{ViewMode, Viewer, Viewers};
+use crate::state::{RegionState, RenderState, save_blocking};
+use crate::tables::DimensionTables;
+use crate::viewers::{Viewer, Viewers};
 
 pub const OUTPUT_FOLDER: &str = "obsidian-map";
 /// Raised whenever the renderer draws differently, so existing maps redraw in full instead of mixing old and new output.
-const RENDERER_VERSION: u32 = 11;
+const RENDERER_VERSION: u32 = 12;
 const COOLDOWN_SECS: i64 = 60;
-/// Offsets of the regions that share an edge with a region.
-const NEIGHBOURS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+const REGION_BLOCKS: i32 = 512;
+/// The region to the south shades its first row against this one, so it is drawn again with it.
+const SHADED_AGAINST: (i32, i32) = (0, 1);
 
 /// Least to most thorough, so queued requests can be merged by taking the larger one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,6 +90,9 @@ pub(crate) struct Pending {
 }
 
 /// `progress` answers whether to go on. Stopping early keeps the regions that are done.
+///
+/// Regions are drawn a batch at a time on the map pool, nearest the viewers first. Each batch is published as soon as it is
+/// drawn and the state is saved with it, so the map fills in while the render runs.
 pub fn run(job: Job, progress: &mut dyn FnMut(f32, String) -> bool) -> Result<Outcome> {
 	let map_dir = job.instance_dir.join(OUTPUT_FOLDER);
 	let mut state = job.state;
@@ -97,93 +103,100 @@ pub fn run(job: Job, progress: &mut dyn FnMut(f32, String) -> bool) -> Result<Ou
 		state.failed.clear();
 	}
 	let now = Utc::now().timestamp();
-	let views = job.viewers.active(job.instance);
-	let pending: Vec<Pending> = pending_regions(&job.instance_dir, &job.level_name, &state, mode, now)?
-		.into_iter()
-		.filter(|item| in_view(item, &views))
-		.collect();
+	let mut remaining = pending_regions(&job.instance_dir, &job.level_name, &state, mode, now)?;
 	state.pack_key = Some(job.pack_key.clone());
-	if pending.is_empty() {
+	if remaining.is_empty() {
 		return Ok(Outcome { state, rendered: 0, failed: Vec::new() });
 	}
 
 	progress(0.0, "Loading the assets".into());
 	let pack = job.packs.get(job.instance, &job.pack_key, &job.sources)?;
-	let mut renderer = Renderer::new(&pack.pack);
+	let renderer = Renderer::new(&pack.pack);
 	write_pack(&map_dir, &job.pack_key, renderer.atlas())?;
-	let skipped = structure_job::write(&pending, &pack.pack, renderer.atlas(), &job.pacer)?;
 	if mode == BuildMode::Full {
 		state.last_full_pass = Some(now);
 	}
-	let mut failed = Vec::new();
-	for skip in &skipped {
-		state.failed.insert(skip.key.clone(), skip.source_modified);
-		failed.push(format!("{}: {}", skip.key, skip.reason));
-	}
-	let mut remaining: Vec<Pending> = pending.into_iter().filter(|item| skipped.iter().all(|skip| skip.key != item.key)).collect();
+	let first_render = state.regions.is_empty();
+	let spawn = spawn_column(&job.instance_dir, &job.level_name).map_or((0, 0), |(x, z)| (x.div_euclid(REGION_BLOCKS), z.div_euclid(REGION_BLOCKS)));
 	let total = remaining.len();
-	let mut done = 0;
+	let mut tables: HashMap<PathBuf, DimensionTables> = HashMap::new();
+	let mut failed = Vec::new();
 	let mut rendered = 0;
-	while let Some(item) = take_next(&mut remaining, &job.viewers.active(job.instance)) {
-		job.pacer.wait_turn();
-		if !progress(done as f32 / total as f32, format!("Rendering {}", item.key)) {
+	while !remaining.is_empty() {
+		let done = total - remaining.len();
+		if !progress(done as f32 / total as f32, format!("Rendering {done} of {total} regions")) {
 			break;
 		}
-		done += 1;
-		match renderer.render_region(&item.region_path, &item.dimension_dir) {
-			Ok(_) => {
-				state.failed.remove(&item.key);
-				state.regions.insert(
-					item.key,
-					RegionState {
-						source_modified: item.source_modified,
-						rendered_at: Utc::now().timestamp(),
-					},
-				);
-				rendered += 1;
-			}
-			Err(error) => {
-				state.failed.insert(item.key.clone(), item.source_modified);
-				failed.push(format!("{}: {error}", item.key));
+		let views = job.viewers.active(job.instance);
+		let batch = take_batch(&mut remaining, &views, spawn, pool().current_num_threads());
+		for item in &batch {
+			if !tables.contains_key(&item.dimension_dir) {
+				tables.insert(item.dimension_dir.clone(), DimensionTables::open(&item.dimension_dir)?);
 			}
 		}
-	}
-	if rendered > 0 {
+		let paced = views.is_empty() && !first_render;
+		let drawn: Vec<_> = pool().install(|| {
+			batch
+				.par_iter()
+				.map(|item| {
+					if paced {
+						job.pacer.wait_turn();
+					}
+					renderer.render_region(&item.region_path, &item.dimension_dir, has_ceiling(&item.folder), tables[&item.dimension_dir].shared())
+				})
+				.collect()
+		});
+		for item in &batch {
+			if let Some(dimension) = tables.get_mut(&item.dimension_dir) {
+				dimension.flush(&pack.pack, renderer.atlas())?;
+			}
+		}
+		for (item, region) in batch.into_iter().zip(drawn) {
+			match region.and_then(|region| region.publish(&item.dimension_dir)) {
+				Ok(_) => {
+					state.failed.remove(&item.key);
+					state.regions.insert(
+						item.key,
+						RegionState {
+							source_modified: item.source_modified,
+							rendered_at: Utc::now().timestamp(),
+						},
+					);
+					rendered += 1;
+				}
+				Err(error) => {
+					state.failed.insert(item.key.clone(), item.source_modified);
+					failed.push(format!("{}: {error}", item.key));
+				}
+			}
+		}
 		state.revision = Utc::now().timestamp_millis();
+		save_blocking(&map_dir, &state)?;
 	}
 	Ok(Outcome { state, rendered, failed })
 }
 
-/// A flying view draws the regions around it: its own and the eight beside it, in its dimension. With no flying view, every
-/// region is in view.
-pub(crate) fn in_view(item: &Pending, views: &[Viewer]) -> bool {
-	let flying = || views.iter().filter(|view| view.mode == ViewMode::Free);
-	flying().next().is_none()
-		|| flying().any(|view| view.folder == item.folder && (item.region.0 - view.region.0).abs() <= 1 && (item.region.1 - view.region.1).abs() <= 1)
+/// Takes the `size` pending regions that are nearest a view, so the regions being looked at are drawn first. Regions of other
+/// dimensions wait until the viewed dimension has none left. With no view, the regions around the world spawn come first.
+pub(crate) fn take_batch(remaining: &mut Vec<Pending>, views: &[Viewer], spawn: (i32, i32), size: usize) -> Vec<Pending> {
+	remaining.sort_by_cached_key(|item| std::cmp::Reverse(focus_rank(item, views, spawn)));
+	let keep = remaining.len().saturating_sub(size.max(1));
+	let mut batch = remaining.split_off(keep);
+	batch.reverse();
+	batch
 }
 
-/// Takes the pending region in view that is nearest a view, so the regions being looked at are drawn first. Regions of other
-/// dimensions wait until the viewed dimension has none left. Regions outside every flying view stay pending for a later build.
-pub(crate) fn take_next(remaining: &mut Vec<Pending>, views: &[Viewer]) -> Option<Pending> {
-	let index = remaining
-		.iter()
-		.enumerate()
-		.filter(|(_, item)| in_view(item, views))
-		.min_by_key(|(_, item)| focus_rank(item, views))?
-		.0;
-	Some(remaining.remove(index))
-}
-
-fn focus_rank(item: &Pending, views: &[Viewer]) -> (bool, i64) {
+fn focus_rank(item: &Pending, views: &[Viewer], spawn: (i32, i32)) -> (bool, i64) {
+	let distance = |(x, z): (i32, i32)| {
+		let dx = i64::from(item.region.0) - i64::from(x);
+		let dz = i64::from(item.region.1) - i64::from(z);
+		dx * dx + dz * dz
+	};
 	views
 		.iter()
-		.map(|view| {
-			let dx = i64::from(item.region.0) - i64::from(view.region.0);
-			let dz = i64::from(item.region.1) - i64::from(view.region.1);
-			(view.folder != item.folder, dx * dx + dz * dz)
-		})
+		.map(|view| (view.folder != item.folder, distance(view.region)))
 		.min()
-		.unwrap_or((false, 0))
+		.unwrap_or((false, distance(spawn)))
 }
 
 /// Names the pack by everything its renders depend on, so a new client, server, block report or mod set starts a full pass.
@@ -208,8 +221,8 @@ pub fn dimension_folder(id: &str) -> String {
 	id.replace([':', '/'], "_")
 }
 
-/// Regions due for a render. Culling reads the blocks along the edges a region shares with its neighbours, so a
-/// neighbour of a due region is due as well.
+/// Regions due for a render. A tile's first row is shaded against the region to its north, so the southern neighbour of a
+/// due region is due as well.
 pub(crate) fn pending_regions(
 	instance_dir: &Path,
 	level_name: &str,
@@ -246,8 +259,8 @@ pub(crate) fn pending_regions(
 			}
 			files.insert((x, z), (region_path, recorded));
 		}
-		let neighbours: Vec<(i32, i32)> = due.iter().flat_map(|&(x, z)| NEIGHBOURS.map(|(dx, dz)| (x + dx, z + dz))).collect();
-		due.extend(neighbours);
+		let shaded: Vec<(i32, i32)> = due.iter().map(|&(x, z)| (x + SHADED_AGAINST.0, z + SHADED_AGAINST.1)).collect();
+		due.extend(shaded);
 		for ((x, z), (region_path, source_modified)) in files {
 			if due.contains(&(x, z)) {
 				pending.push(Pending {
