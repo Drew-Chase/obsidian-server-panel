@@ -97,7 +97,7 @@ export function SearchSelect({
         <ComboBox.Trigger />
       </ComboBox.InputGroup>
       {description && <Description className="text-xs text-ink-3">{description}</Description>}
-      <ComboBox.Popover className="max-h-80">
+      <ComboBox.Popover className="max-h-80 w-(--trigger-width)">
         <ListBox renderEmptyState={() => <p className="px-3 py-2 text-sm text-ink-3">{emptyText}</p>}>
           {sectioned
             ? groups.map(([section, items]) => (
