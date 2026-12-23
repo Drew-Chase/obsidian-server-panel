@@ -20,7 +20,7 @@ pub struct IsolationView {
 	pub landlock_abi: u32,
 	/// Servers write only to their own folder (Linux 5.19).
 	pub filesystem: bool,
-	/// Servers listen only on their own TCP ports (Linux 6.7).
+	/// Servers can name only their own TCP ports to listen on (Linux 6.7). They may still ask for any free port.
 	pub tcp_bind: bool,
 	/// Servers cannot signal processes outside their sandbox, such as the panel (Linux 6.12).
 	pub signals: bool,

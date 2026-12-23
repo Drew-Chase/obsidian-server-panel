@@ -109,6 +109,7 @@ fn probe(args: &[OsString]) -> i32 {
 	if check_bind == "true" {
 		expect("listen on the server's port", TcpListener::bind(("127.0.0.1", port(allowed))).is_ok());
 		expect("refuse another port", denied(TcpListener::bind(("127.0.0.1", port(refused)))));
+		expect("take any free port", TcpListener::bind(("127.0.0.1", 0)).is_ok());
 	}
 
 	for failure in &failures {

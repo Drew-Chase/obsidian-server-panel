@@ -70,9 +70,9 @@ keep these rules and cannot gain privileges:
   `/sys` and `/nix/store`. The panel database, `secret.key`, backups and other
   servers' folders are out of reach. Landlock also keeps it from reading the
   memory or environment of processes outside its sandbox.
-- On Linux 6.7 and later it listens only on the TCP ports the panel gave it:
-  game, RCON, web map and extra ports. A plugin that needs another port needs an
-  extra port in the server's settings.
+- On Linux 6.7 and later the only TCP ports it can ask for by number are the
+  ones the panel gave it: game, RCON, web map and extra ports. A plugin that
+  needs another port needs an extra port in the server's settings.
 - On Linux 6.12 and later it cannot signal processes outside its sandbox, such
   as the panel or other servers, or reach abstract UNIX sockets outside it.
 - On Linux 7.1 and later it cannot connect to UNIX sockets outside its folder,
@@ -87,6 +87,11 @@ What isolation does not cover:
   and send it console commands, and before Linux 6.12 it can signal other
   processes of the panel's account. Use a newer kernel, or a separate account or
   container, for servers you do not trust.
+- A server may still ask the kernel for any free port (port 0), which Minecraft's
+  network library needs to start. The kernel picks that port from its ephemeral
+  range, 32768 to 60999 by default, so a server could end up listening on a
+  free port in that range. Keep server ports below it, as the panel's own
+  choices are.
 - Outgoing connections are not limited. A server can reach the panel's API,
   which still needs a login, and other servers' ports, whose RCON needs a
   password kept in that server's own folder.

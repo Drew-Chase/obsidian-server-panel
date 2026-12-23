@@ -46,9 +46,14 @@ mod platform {
 		SandboxError::Start { program: program.to_string_lossy().into_owned(), source }
 	}
 
+	/// Binding port 0 asks the kernel for any free port. Netty does that to learn whether IPv6 works, and when it is
+	/// refused it opens IPv4 sockets and gives them the IPv6 wildcard, so a server cannot listen at all.
+	const ANY_FREE_PORT: u16 = 0;
+
 	/// Linux 5.13's first Landlock ABI refuses every rename between folders, which would break world saves and plugin
 	/// updates, so on that kernel the whole ruleset is skipped instead.
 	fn restrict(args: &SandboxArgs) -> Result<RestrictionStatus, RulesetError> {
+		let ports = args.bind_tcp.iter().copied().chain([ANY_FREE_PORT]);
 		Ruleset::default()
 			.set_compatibility(CompatLevel::SoftRequirement)
 			.handle_access(AccessFs::Refer)?
@@ -59,7 +64,7 @@ mod platform {
 			.create()?
 			.add_rules(path_beneath_rules(&args.read_write, AccessFs::from_all(NEWEST)))?
 			.add_rules(path_beneath_rules(&args.read_only, AccessFs::from_read(NEWEST)))?
-			.add_rules(args.bind_tcp.iter().map(|port| Ok::<_, RulesetError>(NetPort::new(*port, AccessNet::BindTcp))))?
+			.add_rules(ports.map(|port| Ok::<_, RulesetError>(NetPort::new(port, AccessNet::BindTcp))))?
 			.restrict_self()
 	}
 }

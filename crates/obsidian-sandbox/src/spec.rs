@@ -20,7 +20,8 @@ pub struct SandboxSpec {
 	pub launcher: PathBuf,
 	pub read_write: Vec<PathBuf>,
 	pub read_only: Vec<PathBuf>,
-	/// TCP ports the server may listen on. Every other bind is refused where the kernel supports it.
+	/// TCP ports the server may listen on. Where the kernel supports it, the server can name no other port, though it may
+	/// still ask the kernel for any free one.
 	pub bind_tcp: Vec<u16>,
 }
 
