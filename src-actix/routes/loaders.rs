@@ -80,6 +80,35 @@ pub async fn loader_versions(_user: AuthUser, path: web::Path<(String, String)>)
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct UnavailableVersion {
+	version: String,
+	/// Why it cannot be installed, in a sentence.
+	reason: String,
+}
+
+#[utoipa::path(
+	get,
+	path = "/api/v1/loaders/{kind}/unavailable",
+	tag = "loaders",
+	params(("kind" = String, Path, description = "Loader kind, e.g. forge")),
+	responses(
+		(status = 200, description = "The listed Minecraft versions that cannot be installed, each with the reason", body = Vec<UnavailableVersion>),
+		(status = 400, description = "Unknown loader kind")
+	)
+)]
+#[get("/loaders/{kind}/unavailable")]
+pub async fn unavailable_versions(_user: AuthUser, kind: web::Path<String>) -> ApiResult<HttpResponse> {
+	let server_loader = loader(parse_kind(&kind)?);
+	let mut unavailable = Vec::new();
+	for version in server_loader.mc_versions().await? {
+		if let Some(reason) = server_loader.unavailable(&version).await? {
+			unavailable.push(UnavailableVersion { version, reason });
+		}
+	}
+	Ok(HttpResponse::Ok().json(unavailable))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct LoaderBuildBody {
 	version: String,
 	/// False for alpha, beta and experimental builds, which are only installed when chosen by name.
@@ -112,5 +141,5 @@ fn parse_kind(kind: &str) -> ApiResult<Loader> {
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
-	cfg.service(list_loaders).service(minecraft_versions).service(loader_versions).service(loader_builds);
+	cfg.service(list_loaders).service(minecraft_versions).service(unavailable_versions).service(loader_versions).service(loader_builds);
 }

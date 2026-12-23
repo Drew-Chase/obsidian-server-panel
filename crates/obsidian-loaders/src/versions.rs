@@ -19,6 +19,11 @@ pub fn sort_newest_first_by<T>(items: &mut [T], version: impl Fn(&T) -> &str) {
 	items.sort_by_cached_key(|item| Reverse(numeric_key(version(item))));
 }
 
+/// Whether a version comes before another given as its numbers, so `1.5.2` is older than `[1, 6]`.
+pub fn older_than(version: &str, than: &[u64]) -> bool {
+	numeric_key(version).as_slice() < than
+}
+
 fn numeric_key(version: &str) -> Vec<u64> {
 	version.split(|c: char| !c.is_ascii_digit()).filter_map(|part| part.parse().ok()).collect()
 }
@@ -51,6 +56,9 @@ pub fn neoforge_minecraft_version(version: &str) -> Option<String> {
 		return None;
 	}
 	let parts: Vec<&str> = release.split('.').collect();
+	if !parts.iter().all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())) {
+		return None;
+	}
 	match parts.as_slice() {
 		[major, minor, _build] if *minor == "0" => Some(format!("1.{major}")),
 		[major, minor, _build] => Some(format!("1.{major}.{minor}")),
@@ -77,6 +85,7 @@ mod tests {
 		assert_eq!(neoforge_minecraft_version("21.4.0-beta").as_deref(), Some("1.21.4"));
 		assert_eq!(neoforge_minecraft_version("26.1.2.129").as_deref(), Some("26.1.2"));
 		assert_eq!(neoforge_minecraft_version("26.1.0.0-alpha.1+snapshot-1"), None);
+		assert_eq!(neoforge_minecraft_version("0.25w14craftmine.3-beta"), None);
 	}
 
 	#[test]

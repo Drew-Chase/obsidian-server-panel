@@ -6,6 +6,8 @@ export interface SearchOption {
   label: string;
   detail?: string;
   section?: string;
+  /** Why the option cannot be chosen. An option with a reason is shown but disabled. */
+  unavailable?: string;
 }
 
 interface SearchSelectProps {
@@ -33,8 +35,16 @@ function groupBySection(options: SearchOption[]): [string, SearchOption[]][] {
 
 function OptionItem({ option }: { option: SearchOption }) {
   return (
-    <ListBox.Item id={option.id} textValue={option.label} className="flex items-center gap-3">
-      <span className="min-w-0 flex-1 truncate">{option.label}</span>
+    <ListBox.Item
+      id={option.id}
+      textValue={option.label}
+      isDisabled={option.unavailable !== undefined}
+      className="flex items-center gap-3"
+    >
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate">{option.label}</span>
+        {option.unavailable && <span className="text-xs whitespace-normal text-ink-3">{option.unavailable}</span>}
+      </span>
       {option.detail && <span className="shrink-0 font-mono text-[11px] tracking-wide text-ink-3 uppercase">{option.detail}</span>}
       <ListBox.ItemIndicator />
     </ListBox.Item>
@@ -65,7 +75,7 @@ export function SearchSelect({
     const match =
       options.find((option) => option.label.localeCompare(text, undefined, { sensitivity: "base" }) === 0) ??
       options.find((option) => contains(option.label, text));
-    if (match) onChange(match.id);
+    if (match && match.unavailable === undefined) onChange(match.id);
   };
 
   return (

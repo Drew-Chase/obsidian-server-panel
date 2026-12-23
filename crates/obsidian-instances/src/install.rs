@@ -145,6 +145,11 @@ impl InstanceManager {
 	}
 
 	async fn install_java_server(&self, instance: &Instance, task: &TaskHandle) -> Result<LaunchSpec> {
+		if !instance.imported
+			&& let Some(reason) = obsidian_loaders::loader(instance.loader).unavailable(&instance.mc_version).await?
+		{
+			return Err(CommonError::Unavailable(reason));
+		}
 		task.progress(0.02, "Resolving Java runtime");
 		let runtime = self.resolve_java(instance).await?;
 		if instance.java_runtime_id != Some(runtime.id) {

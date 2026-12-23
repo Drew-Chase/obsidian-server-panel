@@ -49,6 +49,21 @@ export function useMinecraftVersions(kind: LoaderKind | null, includeSnapshots =
   });
 }
 
+export interface UnavailableVersion {
+  version: string;
+  reason: string;
+}
+
+/** The listed versions that cannot be installed, such as releases Mojang never published a server for. */
+export function useUnavailableVersions(kind: LoaderKind | null) {
+  return useQuery({
+    queryKey: ["loaders", kind, "unavailable"],
+    queryFn: () => api.get<UnavailableVersion[]>(`/loaders/${kind}/unavailable`),
+    enabled: kind !== null,
+    staleTime: Infinity,
+  });
+}
+
 export interface LoaderBuild {
   version: string;
   stable: boolean;

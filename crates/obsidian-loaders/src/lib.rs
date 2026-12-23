@@ -7,6 +7,7 @@ mod custom;
 mod fabric;
 mod fill;
 mod forge;
+mod forge_legacy;
 mod http;
 pub mod import;
 mod process;
@@ -67,6 +68,15 @@ impl LaunchSpec {
 	}
 }
 
+/// Why a version can never be installed, where that is known without a lookup: Mojang published no server before 1.2.5,
+/// and Forge is built on Mojang's server.
+pub fn never_installable(loader: Loader, mc_version: &str) -> Option<String> {
+	match loader {
+		Loader::Vanilla | Loader::Forge => vanilla::predates_server(mc_version),
+		_ => None,
+	}
+}
+
 /// A loader build the upstream does not call stable (alpha, beta, experimental) is never picked unless the user names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoaderBuild {
@@ -98,6 +108,10 @@ pub trait ServerLoader: Send + Sync {
 	}
 	/// The Java major version a proxy release needs. Game servers take theirs from Mojang's version manifest instead.
 	async fn java_major(&self, _version: &str) -> Result<Option<u8>> {
+		Ok(None)
+	}
+	/// Why a listed Minecraft version cannot be installed, for the few that cannot.
+	async fn unavailable(&self, _mc_version: &str) -> Result<Option<String>> {
 		Ok(None)
 	}
 	async fn install(&self, request: &InstallRequest, task: &TaskHandle) -> Result<LaunchSpec>;

@@ -22,7 +22,7 @@ use crate::power::Restarts;
 use crate::settings::UPNP_DEFAULT_KEY;
 use crate::sleep::Sleepers;
 use crate::slugs;
-use crate::software::software_change;
+use crate::software::{ensure_installable, software_change};
 use crate::mojang::Mojang;
 use crate::model::{CreateInstance, Instance, SoftwareState, UpdateInstance};
 use crate::store::{self, instance_select};
@@ -150,6 +150,9 @@ impl InstanceManager {
 		let bedrock = request.loader.is_bedrock();
 		if bedrock && !obsidian_loaders::bedrock_supported() {
 			return Err(CommonError::NotImplemented(obsidian_loaders::BEDROCK_UNSUPPORTED_HOST.into()));
+		}
+		if !request.imported {
+			ensure_installable(request.loader, request.mc_version.trim())?;
 		}
 		self.ensure_quota(owner).await?;
 		self.refuse_upnp(request.upnp_enabled)?;
@@ -302,7 +305,8 @@ impl InstanceManager {
 		if patch.wake_on_join == Some(true) && current.loader.is_bedrock() {
 			return Err(CommonError::Invalid("wake on join answers Java Edition players only, so a Bedrock server cannot sleep".into()));
 		}
-		if software.is_some() {
+		if let Some(change) = &software {
+			ensure_installable(change.loader, &change.mc_version)?;
 			if self.is_installing(id) {
 				return Err(CommonError::Conflict("the server is already installing".into()));
 			}

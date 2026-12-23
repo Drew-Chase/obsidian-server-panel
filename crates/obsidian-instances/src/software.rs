@@ -8,6 +8,11 @@ pub(crate) struct SoftwareChange {
 	pub loader_version: Option<String>,
 }
 
+/// Refuses a version its loader can never install, such as a release Mojang published no server for.
+pub(crate) fn ensure_installable(loader: Loader, mc_version: &str) -> Result<()> {
+	obsidian_loaders::never_installable(loader, mc_version).map_or(Ok(()), |reason| Err(CommonError::Invalid(reason)))
+}
+
 pub(crate) fn software_change(current: &Instance, patch: &UpdateInstance) -> Result<Option<SoftwareChange>> {
 	let loader = patch.loader.unwrap_or(current.loader);
 	let mc_version = patch
@@ -125,6 +130,16 @@ mod tests {
 		};
 		let change = software_change(&imported, &forced).unwrap().unwrap();
 		assert_eq!(change.mc_version, "1.21.5");
+	}
+
+	#[test]
+	fn versions_older_than_mojangs_first_server_are_refused() {
+		for (loader, version) in [(Loader::Vanilla, "1.2.4"), (Loader::Vanilla, "1.0"), (Loader::Forge, "1.1")] {
+			assert!(matches!(super::ensure_installable(loader, version), Err(obsidian_common::CommonError::Invalid(_))), "{version}");
+		}
+		for (loader, version) in [(Loader::Vanilla, "1.2.5"), (Loader::Forge, "1.7.10"), (Loader::Vanilla, "26.4.1"), (Loader::Fabric, "1.0")] {
+			assert!(super::ensure_installable(loader, version).is_ok(), "{version}");
+		}
 	}
 
 	#[test]
