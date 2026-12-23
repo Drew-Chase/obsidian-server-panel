@@ -9,6 +9,9 @@ use utoipa::ToSchema;
 const LOG_DIRECTORY: &str = "logs";
 const CRASH_DIRECTORY: &str = "crash-reports";
 const JVM_CRASH_PREFIX: &str = "hs_err_pid";
+/// Minecraft before 1.7 has no `logs` folder: it writes `server.log`, and FML its own files, beside the jar.
+const LEGACY_LOG: &str = "server.log";
+const LEGACY_FML_PREFIX: &str = "ForgeModLoader-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -35,7 +38,9 @@ fn kind_of(folder: Option<&str>, name: &str) -> Option<LogKind> {
 	match folder {
 		Some(CRASH_DIRECTORY) => (extension == "txt").then_some(LogKind::Crash),
 		Some(LOG_DIRECTORY) => matches!(extension.as_str(), "log" | "gz" | "txt").then_some(LogKind::Log),
-		None => (name.starts_with(JVM_CRASH_PREFIX) && extension == "log").then_some(LogKind::Crash),
+		None if extension != "log" => None,
+		None if name.starts_with(JVM_CRASH_PREFIX) => Some(LogKind::Crash),
+		None => (name == LEGACY_LOG || name.starts_with(LEGACY_FML_PREFIX)).then_some(LogKind::Log),
 		Some(_) => None,
 	}
 }
@@ -139,6 +144,18 @@ mod tests {
 		assert_eq!(paths, ["crash-reports/crash-1.txt", "hs_err_pid42.log", "logs/2024-01-01-1.log.gz", "logs/latest.log"]);
 		let archive = list(dir.path()).into_iter().find(|file| file.compressed).unwrap();
 		assert_eq!(archive.kind, LogKind::Log);
+	}
+
+	#[test]
+	fn servers_before_1_7_keep_their_logs_beside_the_jar() {
+		let dir = instance();
+		for name in ["server.log", "ForgeModLoader-server-0.log", "ForgeModLoader-server-0.log.lck", "notes.log"] {
+			std::fs::write(dir.path().join(name), "x").unwrap();
+		}
+		assert_eq!(resolve(dir.path(), "server.log").unwrap().1, LogKind::Log);
+		assert_eq!(resolve(dir.path(), "ForgeModLoader-server-0.log").unwrap().1, LogKind::Log);
+		assert!(resolve(dir.path(), "ForgeModLoader-server-0.log.lck").is_err());
+		assert!(resolve(dir.path(), "notes.log").is_err());
 	}
 
 	#[test]
