@@ -9,6 +9,8 @@ Release notes for each version are also published on the
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 
 - The panel checks GitHub for new releases in every build, Docker included. The version number in the rail opens a changelog page with every release and a side navigation, and reads "Update available" for administrators when a newer release exists. The page then shows the new release's notes and how to update: an install button on desktop and service builds, the `docker compose` commands in Docker. `OBSIDIAN_UPDATE_CHECK=false` or the Updates setting turns the check off.
@@ -199,7 +201,8 @@ Back up your data folder before upgrading. Servers keep running through the upda
 - **Webhooks:** non-admins can't send them to private network addresses.
 - **Docs:** a trust model for Landlock and hosted containers is documented in `SECURITY.md`.
 
-[Unreleased]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Drew-Chase/obsidian-server-panel/compare/v0.3.4...v0.4.0
