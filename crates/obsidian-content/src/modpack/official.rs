@@ -4,7 +4,7 @@ use obsidian_common::{CommonError, Loader, Result, TaskHandle, Unfinished, UserI
 use obsidian_instances::{CreateInstance, InstanceManager};
 use serde_json::{Value, json};
 
-use super::{InstallSource, InstallStep, Progress, launcher, loader_named, parse_pack};
+use super::{InstallSource, InstallStep, Progress, launcher, loader_named, mrpack, parse_pack};
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::ContentManager;
@@ -94,6 +94,11 @@ impl ContentManager {
 			}
 			progress.script_digest = digest.map(str::to_owned);
 			return self.install_bootstrap(instances, owner, &request, &server, archive_file, progress, task).await;
+		}
+		let checked = archive_file.clone();
+		if archive::blocking(move || Ok(mrpack::is_mrpack(&archive::open_file(&checked)?))).await? {
+			progress.step = InstallStep::Files;
+			return self.install_listed(instances, owner, request, &archive_file, progress, task).await;
 		}
 		self.install_standard(instances, owner, &request, archive_file, progress, task).await
 	}

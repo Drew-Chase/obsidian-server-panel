@@ -30,6 +30,13 @@ fn mrpack_reads_loader_and_skips_server_unsupported_files() {
 	assert!(matches!(&pack.files[0].source, Source::Direct { sha1: Some(sha), .. } if sha == "abc"));
 }
 
+#[test]
+fn a_server_file_that_is_an_mrpack_is_told_from_a_server_zip() {
+	let open = |bytes| crate::archive::open_reader(Cursor::new(bytes)).unwrap();
+	assert!(mrpack::is_mrpack(&open(archive(&[("modrinth.index.json", b"{}"), ("overrides/mods/a.jar", b"jar")]))));
+	assert!(!mrpack::is_mrpack(&open(archive(&[("mods/a.jar", b"jar"), ("start.sh", b"java -jar server.jar")]))));
+}
+
 #[tokio::test]
 async fn a_pack_is_read_in_its_own_platforms_format() {
 	let index = br#"{"name":"Pack","dependencies":{"minecraft":"1.21.1","neoforge":"21.1.90"},"files":[]}"#;

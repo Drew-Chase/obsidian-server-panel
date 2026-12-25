@@ -86,13 +86,26 @@ impl ContentManager {
 			return self.install_server_pack(instances, owner, request, task).await;
 		}
 		task.progress(0.02, "Downloading modpack");
-		let provider = self.provider(request.platform)?;
 		let staged = self.download_pack(request.platform, &request.project_id, &request.version_id).await?;
-		let Pack { name, mc_version, loader, loader_version, files, .. } = parse_pack(request.platform, staged.path().to_owned()).await?;
-		let estimate = tokio::fs::metadata(staged.path()).await.map_or(0, |meta| meta.len()).saturating_add(files.len() as u64 * AVERAGE_MOD_BYTES);
+		let progress = Progress::new(InstallSource::Client, InstallStep::Files);
+		self.install_listed(instances, owner, request, staged.path(), progress, task).await
+	}
+
+	/// Installs a pack that lists its files instead of carrying them.
+	async fn install_listed(
+		&self,
+		instances: &InstanceManager,
+		owner: UserId,
+		request: ModpackRequest,
+		archive_file: &Path,
+		mut progress: Progress,
+		task: &TaskHandle,
+	) -> Result<Value> {
+		let provider = self.provider(request.platform)?;
+		let Pack { name, mc_version, loader, loader_version, files, .. } = parse_pack(request.platform, archive_file.to_owned()).await?;
+		let estimate = tokio::fs::metadata(archive_file).await.map_or(0, |meta| meta.len()).saturating_add(files.len() as u64 * AVERAGE_MOD_BYTES);
 		ensure_room(&self.paths.instances_dir, estimate, "this modpack")?;
 		task.progress(0.1, "Creating instance");
-		let mut progress = Progress::new(InstallSource::Client, InstallStep::Files);
 		progress.files = files.into_iter().enumerate().map(|(index, file)| file.pending(index)).collect();
 		let (instance, mut tracked) = self
 			.create_tracked(
@@ -120,7 +133,7 @@ impl ContentManager {
 		let warnings = self
 			.apply_branding(instances, instance.id, provider.as_ref(), &request.project_id)
 			.await;
-		let installed = self.advance(instances, &mut tracked, &instance.directory, Some(staged.path()), task).await?;
+		let installed = self.advance(instances, &mut tracked, &instance.directory, Some(archive_file), task).await?;
 		self.settle(&tracked).await?;
 		Ok(json!({
 			"instance_id": instance.id,

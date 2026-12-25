@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use obsidian_common::{CommonError, Result, TaskHandle, Unfinished};
 use obsidian_instances::InstanceManager;
 
-use super::{InstallStep, Tracked};
+use super::{InstallSource, InstallStep, Tracked};
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::ContentManager;
@@ -73,6 +73,7 @@ impl ContentManager {
 		let downloaded;
 		let source = match archive {
 			Some(path) => path.to_owned(),
+			None if tracked.progress.source == InstallSource::ServerPack => self.server_archive(tracked, task).await?,
 			None => {
 				downloaded = self.download_pack(tracked.platform, &tracked.project_id, &tracked.version_id).await?;
 				downloaded.path().to_owned()

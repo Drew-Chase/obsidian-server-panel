@@ -4,6 +4,7 @@ use std::io::{Read, Seek};
 use obsidian_common::{CommonError, Loader, Result};
 use reqwest::Url;
 use serde::Deserialize;
+use zip::ZipArchive;
 
 use super::{Pack, PackFile, Source, loader_named};
 use crate::archive;
@@ -42,6 +43,11 @@ pub(super) struct Hashes {
 pub(super) struct Env {
 	pub client: Option<String>,
 	pub server: Option<String>,
+}
+
+/// Some authors publish the server version of a Modrinth pack as a second `.mrpack` instead of a zip of the server.
+pub(super) fn is_mrpack<R: Read + Seek>(archive: &ZipArchive<R>) -> bool {
+	archive.index_for_name(INDEX_FILE).is_some()
 }
 
 pub(super) fn index(source: impl Read + Seek) -> Result<Index> {
