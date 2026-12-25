@@ -19,7 +19,7 @@ export function JoinAddressChip({ view, className }: JoinAddressChipProps) {
   const title = route ? `${address} · ${routeLabel(route)}` : address;
 
   return (
-    <span title={title} className="inline-flex min-w-0 max-w-full self-start" onClick={(event) => event.stopPropagation()}>
+    <span title={title} className="inline-flex w-fit min-w-0 max-w-full" onClick={(event) => event.stopPropagation()}>
       <CopyButton
         value={address}
         aria-label={`Copy the join address ${address}`}

@@ -1,4 +1,4 @@
-import { Input, Label, Modal, TextField } from "@heroui/react";
+import { cn, Input, Label, Modal, TextField } from "@heroui/react";
 import { Icon } from "@iconify-icon/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -26,6 +26,8 @@ interface ImportServerModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+const MISSING = "ring-1 ring-amber";
 
 interface ImportResult {
   instance_id: number;
@@ -163,6 +165,8 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
     }
   };
 
+  const missingMc = analysis?.missing.includes("mc_version") === true && mcVersion.trim() === "";
+  const missingLoader = analysis?.missing.includes("loader") === true && loader === "";
   const busy = phase === "uploading" || phase === "analyzing" || phase === "starting";
 
   return (
@@ -221,7 +225,7 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
                 {phase === "analyzing" && <p className="text-sm text-ink-3">Reading what is inside the zip…</p>}
                 {phase === "form" && analysis && (
                   <>
-                    {analysis.missing.length > 0 && (
+                    {(missingMc || missingLoader) && (
                       <p className="flex items-start gap-2 rounded-control border border-amber/40 bg-input px-3 py-2.5 text-sm text-ink-2">
                         <Icon icon="lucide:triangle-alert" width={16} height={16} className="mt-px shrink-0 text-amber" />
                         Obsidian could not find everything it needs in this zip. Fill in the highlighted fields.
@@ -233,14 +237,15 @@ export function ImportServerModal({ isOpen, onClose }: ImportServerModalProps) {
                     </TextField>
                     <TextField value={mcVersion} onChange={setMcVersion} className="flex flex-col gap-1.5">
                       <Label className="text-sm font-medium text-ink-2">Minecraft version</Label>
-                      <Input placeholder="1.21.4" />
+                      <Input placeholder="1.21.4" className={cn(missingMc && MISSING)} />
                     </TextField>
                     <label className="flex flex-col gap-1.5">
                       <span className="text-sm font-medium text-ink-2">Mod loader</span>
                       <select
                         value={loader}
                         onChange={(event) => setLoader(event.target.value)}
-                        className="rounded-control border border-line bg-input px-3 py-2 text-sm text-ink-1"
+                        aria-invalid={missingLoader}
+                        className={cn("rounded-control border border-line bg-input px-3 py-2 text-sm text-ink-1", missingLoader && MISSING)}
                       >
                         <option value="">Choose a loader</option>
                         {IMPORT_LOADERS.map((option) => (

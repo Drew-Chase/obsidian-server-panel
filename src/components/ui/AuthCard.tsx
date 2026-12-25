@@ -28,7 +28,7 @@ export function AuthCard({ headline, subtitle, children, footer }: AuthCardProps
         </div>
       )}
       <main className="grid flex-1 place-items-center px-4 py-12">
-        <GlassCard glow className="w-full max-w-md p-8">
+        <GlassCard glow className="w-full max-w-md overflow-clip p-8">
           <div className="space-y-6">
             <div className="flex items-center gap-4">
               <span className="grid size-14 place-items-center rounded-control border border-line-strong bg-input shadow-[0_0_24px_-4px_var(--accent-glow)]">
