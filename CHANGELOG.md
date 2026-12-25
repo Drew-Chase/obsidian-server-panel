@@ -57,6 +57,10 @@ Release notes for each version are also published on the
 - The world map page stayed on "Nothing rendered yet" for up to 30 seconds while a render was already running.
 - Opening the 3D map of a very large world could fail with a stack overflow.
 
+### Security
+
+- Updated the HTML sanitizer (`ammonia` 4.2.7) used for project descriptions and changelogs, which fixes a cross-site scripting flaw ([RUSTSEC-2026-0716](https://rustsec.org/advisories/RUSTSEC-2026-0716)).
+
 ## [0.4.2] - 2026-12-19
 
 ### Fixed
