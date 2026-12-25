@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 const ACTIVATION_RATIO = 0.35;
+const ROUNDING = 2;
 
 function scrollContainerOf(element: HTMLElement): HTMLElement | null {
   let node = element.parentElement;
@@ -21,8 +22,11 @@ function currentSection(ids: string[]): string {
 
   let active = ids[0];
   for (const id of ids) {
-    const element = document.getElementById(id);
-    if (element && element.getBoundingClientRect().top <= line) active = id;
+    const start = document.getElementById(id)?.getBoundingClientRect().top;
+    if (start === undefined || start > line) continue;
+    active = id;
+    // A section scrolled to the top wins over the ones below it, or a short one could never be selected.
+    if (start >= top - ROUNDING) break;
   }
   return active;
 }
