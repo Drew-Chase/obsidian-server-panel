@@ -677,6 +677,11 @@ Examples of what to record:
   - `tests/sso.rs` runs a fake provider on actix-web (`tests/fake_idp`, ES256
     ID tokens, PKCE check, userinfo).
 - **CurseForge server files:** packs such as FTB Evolution 2 list the server zip as an additional file. The main file's `alternateFileId` points at it, the files listing omits it, and `serverPackFileId` stays empty. `crates/obsidian-content/src/platforms/curseforge.rs` fetches each modpack's alternate and counts a matching server file as the server pack.
+- **Server packs that need care:**
+  - `modpack/official.rs` installs a Modrinth server file that is itself an `.mrpack` through `install_listed`, the same path as a client pack. On resume, `apply_overrides` reads `server_archive` for `InstallSource::ServerPack`.
+  - A pack whose start script launches its own jar beside the loader's (GT New Horizons) is unpacked whole and runs through the `import.json` override: `obsidian-loaders/src/import/own_launcher.rs` and `modpack/launcher.rs`.
+  - FTB's Default Server Properties mod swaps in its own `server.properties` at the first start, port included. `obsidian-instances/src/pack_defaults.rs` applies those defaults first and writes the mod's marker, so it stands down.
+  - CurseForge packs name a project and a file, not a path. `pack_file_path` asks for the project's class only when the file is not a jar, because old Forge also loads mods from zips.
 - **Unfinished modpack installs:** `crates/obsidian-content/src/modpack/unfinished/` tracks every modpack, server pack and builder install in `modpack_installs` from the moment its server exists (`create_tracked` creates both in one shielded step). The row holds the next step and the files still missing. Cancelling still deletes the server; any other failure, and a panel restart (`recover_installs`), leaves the row stopped for Resume or removal. The `running` flag is the lock: resume, manual uploads and `DELETE /instances/{id}` refuse while it is set. A builder install that stopped early cannot be resumed, because its draft is gone.
 - **Proxies (Velocity, Waterfall, BungeeCord):**
   - `Loader::is_proxy()` gates everything game-only: no `server.properties`

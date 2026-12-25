@@ -20,6 +20,7 @@ Release notes for each version are also published on the
 - NeoForge for Minecraft 1.20.1 is listed and can be installed.
 - Versions that cannot be installed are shown as unavailable in the version picker with the reason, instead of failing after the server was created: vanilla and Forge before 1.2.5, for which Mojang published no server, and Forge versions Mojang does not list. `GET /api/v1/loaders/{kind}/unavailable` returns them.
 - A server can be downgraded to an older Minecraft version from its Settings tab. The panel warns that the world may not open and offers a backup first. The same "Back up the server first" choice appears for every version change there.
+- When an import fails after the server was created, the dialog says so and offers to open or remove that server.
 - Past logs lists `server.log` and the `ForgeModLoader` logs of servers older than 1.7, with their levels. The Players tab follows joins, leaves and `list` on those servers, and `list` on 1.7 to 1.12.
 
 ### Changed
@@ -41,6 +42,17 @@ Release notes for each version are also published on the
 - Modrinth modpacks with a server pack failed with "modpack is missing manifest.json".
 - A server zip that keeps everything in one folder was imported with that folder inside the server, so nothing was detected and the server could not start. The folder is now left out, and so is the `__MACOSX` folder macOS adds.
 - Importing a server with a `minecraftforge-universal` or `folia` jar did not offer that jar to launch.
+- Server packs that ship their own launcher, such as GT New Horizons, are now started the way their start script does.
+- Packs with FTB's Default Server Properties mod, such as FTB Evolution 2, replaced `server.properties` at the first start and moved the server to another port. The panel now applies the pack's defaults itself and keeps the port.
+- Mods that unpack native code, such as those using JNA, could not do so under server isolation. Isolated servers now have their own cache folder.
+- Modrinth server files that are themselves an `.mrpack` failed with "this server pack has no mods or plugins".
+- Servers built from a CurseForge pack left out files that are not jars, with "modpack download host is not allowed". Resource and shader packs now also go to their own folders instead of `mods`.
+- A CurseForge pack whose author blocks other apps now says so and points to Import server zip.
+- Importing an old Forge server asked for a Minecraft version that its jar names already tell.
+- The server zip dialog asked to fill in "the highlighted fields" without highlighting any.
+- The Minecraft version list in the New server form is as wide as its field.
+- On project pages in Discover, the title and details were squeezed into a narrow column on medium-width windows.
+- In Settings, the HTTPS link selected Single sign-on, because short sections could not stay selected.
 - The NeoForge version list showed `1.0.25w14craftmine`.
 - The world map page stayed on "Nothing rendered yet" for up to 30 seconds while a render was already running.
 - Opening the 3D map of a very large world could fail with a stack overflow.
