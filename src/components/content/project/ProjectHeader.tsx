@@ -23,8 +23,8 @@ export function ProjectHeader({ detail, children }: ProjectHeaderProps) {
           <PlatformChip platform={project.platform} />
         </div>
       </ProjectBanner>
-      <div className="relative flex flex-col gap-6 px-5 pb-6 sm:px-7 sm:pb-7 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
+      <div className="relative flex flex-col gap-6 px-5 pb-6 sm:px-7 sm:pb-7 xl:flex-row xl:items-end xl:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
           <ProjectIcon src={project.icon_url} alt="" className="-mt-12 size-24 shrink-0 border-4 border-panel" />
           <div className="min-w-0 space-y-2.5 sm:pt-3">
             <p className="font-mono text-[11px] tracking-wider text-secondary uppercase">{KIND_LABELS[project.kind]}</p>
@@ -34,7 +34,7 @@ export function ProjectHeader({ detail, children }: ProjectHeaderProps) {
             <Stats detail={detail} />
           </div>
         </div>
-        {children && <div className="shrink-0">{children}</div>}
+        {children && <div className="xl:max-w-1/2 xl:shrink-0">{children}</div>}
       </div>
     </section>
   );
