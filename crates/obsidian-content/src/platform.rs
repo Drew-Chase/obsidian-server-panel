@@ -107,6 +107,10 @@ pub trait ContentPlatform: Send + Sync {
 	async fn server_pack(&self, _project_id: &str, _version_id: &str) -> Result<Option<ProjectVersion>> {
 		Ok(None)
 	}
+	/// The server folder a pack's file from this project belongs in.
+	async fn pack_folder(&self, _project_id: &str) -> Result<&'static str> {
+		Ok("mods")
+	}
 	async fn detail(&self, id: &str) -> Result<ProjectDetail> {
 		Ok(ProjectDetail::summary(self.project(id).await?))
 	}

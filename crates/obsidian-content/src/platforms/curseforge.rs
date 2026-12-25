@@ -151,6 +151,11 @@ impl ContentPlatform for CurseForge {
 		Ok(to_project(project.data))
 	}
 
+	async fn pack_folder(&self, project_id: &str) -> Result<&'static str> {
+		let project: Single<Mod> = http::json(self.get(&format!("mods/{}", numeric(project_id)?))).await?;
+		Ok(folder_of(project.data.class_id))
+	}
+
 	async fn versions(&self, id: &str, filter: &VersionFilter) -> Result<Vec<ProjectVersion>> {
 		let mut params = vec![("pageSize", PAGE_SIZE.to_string())];
 		if let Some(version) = &filter.mc_version {
@@ -411,6 +416,14 @@ fn class_id(kind: Kind) -> u32 {
 		Kind::ResourcePack => 12,
 		Kind::World => 17,
 		Kind::DataPack => 6945,
+	}
+}
+
+fn folder_of(class_id: u32) -> &'static str {
+	match class_id {
+		12 => "resourcepacks",
+		6552 => "shaderpacks",
+		_ => "mods",
 	}
 }
 

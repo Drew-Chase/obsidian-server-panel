@@ -174,7 +174,9 @@ impl ContentManager {
 	}
 
 	async fn fetch_extra(&self, extra: &ExtraFile, directory: &Path) -> Result<()> {
-		ensure_trusted(&extra.url)?;
+		if !extra.from_platform {
+			ensure_trusted(&extra.url)?;
+		}
 		let target = safe_join(directory, &extra.relative)?;
 		let checksums = Checksums { sha1: extra.sha1.as_deref(), sha256: None };
 		http::download_to(&self.http, &extra.url, &target, checksums).await?;

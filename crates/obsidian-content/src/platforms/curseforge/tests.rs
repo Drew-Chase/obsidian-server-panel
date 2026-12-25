@@ -1,4 +1,5 @@
-use super::{File, alternate_id, listing_versions, server_file_index, usable_alternates, version_token};
+use super::{File, alternate_id, class_id, folder_of, listing_versions, server_file_index, usable_alternates, version_token};
+use crate::platform::Kind;
 
 const MAIN: &str = r#"{"id":100,"modId":1,"displayName":"FTB Evolution 2 1.12.0","fileName":"ftb-evolution-2-1.12.0.zip","fileDate":"2026-12-01T10:00:00Z","gameVersions":["26.1.2","NeoForge"],"hashes":[]}"#;
 const LINKED_SERVER: &str = r#"{"id":200,"modId":1,"displayName":"FTB Evolution 2 1.12.0 Server","fileName":"ftb-evolution-2-1.12.0-server.zip","fileDate":"2026-12-02T16:41:00Z","gameVersions":["26.1.2","NeoForge"],"hashes":[],"parentProjectFileId":100,"isServerPack":false}"#;
@@ -82,4 +83,11 @@ fn alternate_that_is_not_a_server_file_is_ignored() {
 	let main = files(&[r#"{"id":100,"modId":1,"displayName":"FTB Evolution 2 1.12.0","fileName":"ftb-evolution-2-1.12.0.zip","fileDate":"2026-12-01T10:00:00Z","gameVersions":["26.1.2","NeoForge"],"hashes":[],"alternateFileId":700}"#]);
 	let alternate = files(&[r#"{"id":700,"modId":1,"displayName":"Client alternate 1.12.0","fileName":"ftb-evolution-2-1.12.0-alt.zip","fileDate":"2026-12-02T10:00:00Z","gameVersions":["26.1.2","NeoForge"],"hashes":[],"parentProjectFileId":100}"#]);
 	assert!(usable_alternates(&main, alternate).is_empty());
+}
+
+#[test]
+fn a_packs_zips_are_filed_by_project_type() {
+	assert_eq!(folder_of(12), "resourcepacks");
+	assert_eq!(folder_of(6552), "shaderpacks");
+	assert_eq!(folder_of(class_id(Kind::Mod)), "mods");
 }

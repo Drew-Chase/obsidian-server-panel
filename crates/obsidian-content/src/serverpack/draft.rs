@@ -15,6 +15,7 @@ pub(crate) struct ExtraFile {
 	pub relative: String,
 	pub url: String,
 	pub sha1: Option<String>,
+	pub from_platform: bool,
 }
 
 pub(crate) struct Draft {

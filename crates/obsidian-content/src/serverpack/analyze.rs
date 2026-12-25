@@ -14,7 +14,7 @@ use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::{ContentManager, safe_filename};
 use crate::model::HashMatch;
-use crate::modpack::{ListedFile, Listing, Origin, PackEnv, read as read_listing};
+use crate::modpack::{ListedFile, Listing, MANUAL_DOWNLOAD, Origin, PackEnv, read as read_listing};
 use crate::platform::{ContentPlatform, Kind, Platform};
 
 const FILE_CONCURRENCY: usize = 6;
@@ -69,7 +69,7 @@ impl ContentManager {
 		let url = version
 			.download_url
 			.as_deref()
-			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
+			.ok_or_else(|| CommonError::Conflict(MANUAL_DOWNLOAD.into()))?;
 		task.progress(0.05, "Downloading modpack");
 		let id = new_draft_id();
 		let job = Job {
@@ -122,6 +122,7 @@ impl ContentManager {
 					relative: file.relative.clone(),
 					url: url.clone(),
 					sha1: file.sha1.clone(),
+					from_platform: file.link.is_some(),
 				});
 			}
 		}
@@ -256,7 +257,7 @@ impl ContentManager {
 			Origin::CurseForge { project_id, file_id } => {
 				let version = provider.version(&project_id, &file_id).await?;
 				Ok(Resolved {
-					relative: format!("mods/{}", safe_filename(&version.file_name)?),
+					relative: self.pack_file_path(provider, &project_id, &version.file_name).await?,
 					declared: file.declared,
 					url: version.download_url,
 					sha1: version.sha1,

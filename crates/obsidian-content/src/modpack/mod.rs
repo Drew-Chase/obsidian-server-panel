@@ -23,11 +23,12 @@ use serde_json::{Value, json};
 use crate::archive;
 use crate::icon;
 use crate::manager::store;
-use crate::manager::{ContentManager, NewRecord};
+use crate::manager::{ContentManager, NewRecord, safe_filename};
 use crate::model::{ModpackRequest, PackSource};
-use crate::platform::{Kind, Platform};
+use crate::platform::{ContentPlatform, Kind, Platform};
 pub(crate) use unfinished::failures;
 
+pub(crate) const MANUAL_DOWNLOAD: &str = "the author of this modpack does not allow other apps to download it; if its page offers server files, download them there and use Import server zip";
 const FILE_CONCURRENCY: usize = 6;
 const AVERAGE_MOD_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -142,6 +143,13 @@ impl ContentManager {
 			"unfinished": !tracked.progress.files.is_empty(),
 			"warnings": warnings,
 		}))
+	}
+
+	/// CurseForge packs name a project and a file, not a path. Old Forge loads mods from zips too, so only the project tells.
+	pub(crate) async fn pack_file_path(&self, provider: &dyn ContentPlatform, project_id: &str, file_name: &str) -> Result<String> {
+		let name = safe_filename(file_name)?;
+		let folder = if name.to_ascii_lowercase().ends_with(".jar") { "mods" } else { provider.pack_folder(project_id).await? };
+		Ok(format!("{folder}/{name}"))
 	}
 
 	pub(super) async fn register_pack_mod(

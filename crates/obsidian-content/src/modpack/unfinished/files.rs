@@ -8,7 +8,7 @@ use obsidian_common::{CommonError, Result, TaskHandle, Unfinished, ensure_room};
 use super::{FileOrigin, PendingFile, Tracked, UnfinishedInstall, store};
 use crate::archive;
 use crate::http::{self, Checksums};
-use crate::manager::{ContentManager, jar_filename, safe_filename, verify_checksums};
+use crate::manager::{ContentManager, jar_filename, verify_checksums};
 use crate::modpack::{FILE_CONCURRENCY, join_relative, mrpack};
 use crate::platform::Platform;
 
@@ -77,10 +77,11 @@ impl ContentManager {
 				self.register_pack_mod(instance_id, &relative, None, &path).await
 			}
 			FileOrigin::Platform { platform, project_id, version_id } => {
-				let version = self.provider(platform)?.version(&project_id, &version_id).await?;
+				let provider = self.provider(platform)?;
+				let version = provider.version(&project_id, &version_id).await?;
 				let relative = match file.target.clone() {
 					Some(target) => target,
-					None => format!("mods/{}", safe_filename(&version.file_name)?),
+					None => self.pack_file_path(provider.as_ref(), &project_id, &version.file_name).await?,
 				};
 				file.target = Some(relative.clone());
 				file.label = version.file_name.clone();

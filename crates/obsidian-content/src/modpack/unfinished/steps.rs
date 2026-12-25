@@ -7,7 +7,7 @@ use super::{InstallSource, InstallStep, Tracked};
 use crate::archive;
 use crate::http::{self, Checksums};
 use crate::manager::ContentManager;
-use crate::modpack::{join_relative, parse_pack};
+use crate::modpack::{MANUAL_DOWNLOAD, join_relative, parse_pack};
 use crate::platform::Platform;
 use crate::serverimport::{archive_path, load_prepared};
 
@@ -60,7 +60,7 @@ impl ContentManager {
 		let url = version
 			.download_url
 			.as_deref()
-			.ok_or_else(|| CommonError::Conflict("this modpack must be downloaded manually".into()))?;
+			.ok_or_else(|| CommonError::Conflict(MANUAL_DOWNLOAD.into()))?;
 		let staged = self.staged_download();
 		let checksums = Checksums { sha1: version.sha1.as_deref(), sha256: version.sha256.as_deref() };
 		http::download_to(&self.http, url, staged.path(), checksums).await?;
